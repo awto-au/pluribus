@@ -48,7 +48,7 @@ Diagnostics (all zero-cost unless called):
     immortalize.stats()           # what has been frozen, from where
 
 VENDORED COPY of the `immortalize` package v0.2.0
-(https://github.com/awtoau/immortalize) so the pipeline has no pip
+(https://github.com/awto-au/immortalize) so the pipeline has no pip
 dependency.  Keep in sync with the package -- fix bugs THERE first, then
 re-vendor.  Local addition: `gil_disabled` alias (the pipeline's original
 name for is_free_threaded).

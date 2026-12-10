@@ -389,7 +389,7 @@ class Builder:
         The plain LE_LUT_INPUT/LI-LL lookup runs FIRST (F-020 pt2, #183): LE_USE_REGISTER_FEEDBACK (F-010) is a fact about the LUT's own
         comb DATAC pin, not about this LE's independent sload/ASDATA mux -- of 5,237 image LEs where the sload path has the bit set, 5,228
         have a plain lookup that resolves to a real, different signal (DJI AF3 SHA-1 engine's a..e/W-schedule feedback via M9K reads) that
-        LE_USE_REGISTER_FEEDBACK-first wrongly discarded as a self-loop (own Q tied to own D forever, awtoau/pluribus#183). Only the 9 image
+        LE_USE_REGISTER_FEEDBACK-first wrongly discarded as a self-loop (own Q tied to own D forever, awto-au/pluribus#183). Only the 9 image
         LEs the plain lookup can't resolve at all fall back to register feedback, same as it already did before F-020 added the two branches
         below it."""
         s = int(self.sel[lab, le, 2])

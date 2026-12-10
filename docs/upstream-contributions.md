@@ -1,13 +1,13 @@
 # Upstream contributions — MachXO2 open-source toolchain
 
-Tracking issue: https://github.com/awtoau/pluribus/issues/19
+Tracking issue: https://github.com/awto-au/pluribus/issues/19
 
 This document is the canonical record of all upstream work stemming from
 Pluribus's diamond-fuzz RE. It covers what we have, what each project needs,
 and the current status of each contribution.
 
 The prjtrellis check.py suite + the `nonrouting` check-functions are contributed
-directly to our fork (`awtoau/prjtrellis`: `fuzzers/machxo2/*/check.py`,
+directly to our fork (`awto-au/prjtrellis`: `fuzzers/machxo2/*/check.py`,
 `util/fuzz/nonrouting.py`) — pluribus no longer stages copies of them. (The old
 `deserialise_chip_forced` C++ patch is superseded by pluribus's native decoder
 and was not upstreamed; it survives in git history if ever needed.)

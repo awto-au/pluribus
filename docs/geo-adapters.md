@@ -38,4 +38,4 @@ One module per family under `scripts/geo_devices/`; `scripts/geo_data.py` dispat
 
 ## Status
 - Done: `cycloneiv`, `machxo2` (perimeter packages only; BGA / WLCSP of MachXO2 need a matrix package builder without the FBGA letter notes).
-- ECP5 adapter: awtoau/pluribus#154. Gowin adapter: awtoau/pluribus#155. Both need the page to open with an empty pin layer.
+- ECP5 adapter: awto-au/pluribus#154. Gowin adapter: awto-au/pluribus#155. Both need the page to open with an empty pin layer.

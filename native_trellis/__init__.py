@@ -18,7 +18,7 @@ Status: parity verified on every device in the database, all 16, both families -
 matching the `.so` exactly (scripts/rgraph_parity_sweep.py).  The lifters default
 to this package; `PLURIBUS_TRELLIS_BACKEND=so` selects the `.so` for A/B work.
 
-Ported faithfully from the awtoau/prjtrellis fork:
+Ported faithfully from the awto-au/prjtrellis fork:
   - geometry.py  <- Chip.cpp / Tile.cpp / Database.cpp
   - globalise.py <- RoutingGraph.cpp (globalise_net_machxo2, globalise_net_ecp5)
   - rgraph.py    <- Chip.cpp get_routing_graph_* + tiletype DBs

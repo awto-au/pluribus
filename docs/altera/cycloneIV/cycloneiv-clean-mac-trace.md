@@ -123,7 +123,7 @@ Tags: **V** structurally confirmed by the trace, **I** inferred/heuristic, **U**
   family's netlist shape. M9K chain semantics were not analysed (different task; M9K-M9K chains mix
   address-sharing and data-forwarding patterns that need their own classification, not reused here).
 - Cross-family (ECP5/MachXO2/Gowin/Cyclone V) generality is explicitly OUT of scope for this change —
-  see the separate scoping doc, `docs/functrace-cross-family-adapter.md` (awtoau/pluribus#180).
+  see the separate scoping doc, `docs/functrace-cross-family-adapter.md` (awto-au/pluribus#180).
 
 ## 6. Side-check: open-source RTL tooling as an independent cross-check (per Dan's "never rely on one
 source alone" ask, methodology doc principle 2) — attempted, inconclusive, not pursued further
@@ -166,6 +166,6 @@ source alone" ask, methodology doc principle 2) — attempted, inconclusive, not
   gitignored, local only).
 - Prior docs this re-verifies/extends: `awto-dji:fpga/m2001/docs/lightbridge-fpga.md` section 8 (M9K content), `docs/altera/cycloneIV/cycloneiv-clean-mac.md`
   (MAC decode), `docs/altera/cycloneIV/cycloneiv-image-prior-art.md` (FFT-hunt recommendation, Altera WiMAX comparison), `docs/signature-cores.md`
-  section 4 (known-core signatures). Cross-family scoping: `docs/functrace-cross-family-adapter.md` (awtoau/pluribus#180).
+  section 4 (known-core signatures). Cross-family scoping: `docs/functrace-cross-family-adapter.md` (awto-au/pluribus#180).
 - Issue: #177 item 4 ("FFT-in-logic hunt") — this doc is that item's result (negative: no >= 12-MAC
   chain anywhere in the image).

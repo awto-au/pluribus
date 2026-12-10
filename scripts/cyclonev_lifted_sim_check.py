@@ -93,7 +93,7 @@ SUPPORTED = {"cyclonev_lcell_comb", "cyclonev_io_ibuf", "cyclonev_io_obuf", "cyc
              "cyclonev_mac"}                                 # DSP: our model (lifters/data/cyclonev_mac_model.v)
 # Step limits (lift / iverilog / vvp), https://github.com/awto-au/awto-dan/issues/53:
 # - STALL_S: no CPU progress for 60 s = hung (primary guard).
-# - OVERALL_S: backstop = 3x the measured cold worst step; measurement in awtoau/pluribus#121.
+# - OVERALL_S: backstop = 3x the measured cold worst step; measurement in awto-au/pluribus#121.
 STALL_S = 60
 OVERALL_S = 125
 STEP_LOG = []       # (tool, seconds) of every finished step

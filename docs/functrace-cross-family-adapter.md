@@ -1,4 +1,4 @@
-# Cross-family adapter scoping for functrace.py (awtoau/pluribus#180)
+# Cross-family adapter scoping for functrace.py (awto-au/pluribus#180)
 
 Scoping only, no implementation, per #180. `functrace.py` (`lifters/cycloneiv_clean/functrace.py`,
 #165/#177/#179) is built and shipped scoped to Cyclone IV's `cycloneiv_clean.emit.Netlist` shape —

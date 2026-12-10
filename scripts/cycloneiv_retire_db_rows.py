@@ -2,7 +2,7 @@
 """Retire the DB rows of the banned Cyclone IV coordinate model from databases/cycloneiv/gx150.db (#165).
 
 - Dry-run by default; --apply deletes, in ONE transaction, only if every count matches EXPECTED.
-- Row list: https://github.com/awtoau/pluribus/issues/165#issuecomment-6499657750
+- Row list: https://github.com/awto-au/pluribus/issues/165#issuecomment-6499657750
 - Kept: raw specimen-pair evidence, gate_runs, gate_results, the 3 `ddb:*` vendor-ddb-v1 claims.
 - Log: tmp/logs/cycloneiv_retire_db_rows.log
 """
