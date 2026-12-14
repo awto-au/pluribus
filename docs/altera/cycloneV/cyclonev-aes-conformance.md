@@ -1,6 +1,8 @@
 # Cyclone V AES-256 conformance check
 
-Question: do the Cyclone V images the repo calls encrypted (`docs/fpga-encryption.md`) have the structure of Altera's AES-256 design-security output?
+Question: do the Cyclone V images classified as compressed-but-opaque
+(`docs/fpga-encryption.md`) have the structure of Altera's AES-256
+design-security output?
 Scope: structure only. No decryption, no key handling, no licence workaround. Tool: `scripts/cyclonev_aes_conformance.py`, log `tmp/logs/cyclonev_aes_conformance.log`. Images are named by label in a local untracked JSON config.
 
 ## What static analysis of Quartus 25.1 Lite gives (own words, format-level only)
@@ -33,7 +35,7 @@ Controls first: 2 MB uniform random passes every statistic; the Quartus-compress
 
 Reading:
 - Consistent with a strong cipher in a non-repeating mode (no ECB signature, no shared keystream between same-die images, no fixed prefix, no plaintext markers).
-- `len.block16` is the one finding that does not fit the Quartus padding rule above: 6 of 7 encrypted runs are not a 128-bit multiple.
+- `len.block16` is the one finding that does not fit the Quartus padding rule above: 6 of 7 opaque runs are not a 128-bit multiple.
   - Alternatives: the encrypted unit excludes a cleartext or differently padded tail; the configuration stream uses a stream mode with no padding; the images were not made by the Quartus encryptor.
   - Not distinguishable without a Quartus-encrypted reference.
 - Random-looking bytes alone cannot separate AES from any other good cipher or a PRNG stream.

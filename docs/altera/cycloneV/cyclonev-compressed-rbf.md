@@ -33,7 +33,57 @@ Offsets relative to the `jjjj` sync `S` (`S = 0x80` in every Quartus file).
 - **Die fingerprint without a device table**: strip 6 bits 19..26 = IDCODE byte (`0x02BXX0DD` -> `XX`), plus PRAM geometry (`F` x frame count) and CRAM frame count.
 - Frame sizes are found from the CRC16 chain, so the decoder needs no per-die table.
 - A stream shifted by whole bits (e.g. one extra leading `0xF` nibble from a container) is detected from the sync and realigned (`--realign-only` to do only that).
-- Encrypted streams: header and PRAM parse, CRAM does not. The decoder reports the coded-CRAM byte entropy (encrypted ≈ 8.0; Quartus-compressed CRAM ≤ 2.5 here). Evidence and open questions: [fpga-encryption.md](../../fpga-encryption.md).
+- Opaque/suspected-encrypted streams: `COMPRESSION_DIS=0`, header and PRAM parse,
+  but the decoded CRAM marker/CRC chain does not. The decoder reports entropy as
+  a secondary diagnostic only; it is not an encryption marker. Evidence and
+  open questions: [fpga-encryption.md](../../fpga-encryption.md).
+
+## PRAM-first reversing of opaque images
+
+An opaque CRAM does **not** make the whole Cyclone V image opaque. In all eight
+unique Lightbridge Cyclone V payloads checked on 2026-10-31:
+
+- the preamble, sync, option RAM and option CRC are clear;
+- every PRAM frame is clear and has a valid CRC16;
+- opacity begins at the CRAM boundary; the expected decoded first-CRAM marker
+  and frame chain are absent.
+
+PRAM is peripheral configuration RAM, so it is a useful reversing target rather
+than merely container overhead. However, the current semantic PRAM decoder is
+**not an independent ground truth**. `scripts/cyclonev_pram_core.py` directly
+loads Mistral's `data/<die>-pram.txt`, `*-mux.txt`, `models.txt`, package tables
+and `cvd-<die>.cc`. Mistral's public repository first contains the PRAM maps in
+its 2020 initial generator commit, but does not contain the experiments or
+vendor-source derivation that produced those tables.
+
+The current PRAM-only path never reads CRAM and can produce hypotheses for:
+
+- GPIO configuration such as drive strength, open-drain, slew and pull-up
+  fields (tile/pad identity; physical ball names additionally require the
+  correct package table);
+- enabled fPLLs, M/N ratios and output-counter divisors;
+- DQS16/LVDS-related groups and peripheral clock-mux fields;
+- PMA3/HSSI-side peripheral settings where present;
+- exact raw PRAM bit differences between image revisions; attribution of those
+  differences to named fields remains a hypothesis unless separately
+  oracle-backed.
+
+The all-image run is consistent with that imported map: every set PRAM bit is
+claimed and shifting the claims produces hundreds of misses. This is a useful
+alignment check but **not independent validation**, because the strip geometry,
+block placement and field claims all come through the same Mistral bootstrap.
+Details and validation tiers are in
+[cyclonev-pram.md](cyclonev-pram.md); the independent vendor-table derivation is
+in [cyclonev-clean-pram.md](cyclonev-clean-pram.md).
+
+This should still be the first lane of renewed Cyclone V work, but the first
+task is provenance: derive strip order/sizes and in-block field positions from
+Quartus vendor data or controlled one-setting bitstream pairs. Only then should
+the image reports be treated as recovered board-facing configuration. PRAM
+cannot recover LUT truth tables, FF configuration, core routing, M10K
+contents/modes or most DSP logic; those remain in CRAM. After the clean PRAM
+map and same-die oracles, return to the CRAM encryption boundary with a
+known-encrypted reference or hardware `KEY_VERIFY` result.
 
 ## Per-die geometry (Quartus SFL `.sof` per die, `quartus_cpf` only)
 
@@ -70,7 +120,7 @@ Measured 2026-10-24 on base commit `b7d1ce7f0`, Quartus 25.1std.0 Lite (`scripts
 
 - Compressed-side length field low bit (1427 vs 1428 above) not derived; the decoder never needs it.
 - Compressor not written; Quartus' explicit-zero-nibble choices not modelled.
-- Encrypted (AES) streams: no oracle — Quartus 25.1 Lite refuses `--key` (`Error 213052: Design security feature is not enabled`). Which option bits mean "encrypted" is unconfirmed: see [fpga-encryption.md](../../fpga-encryption.md).
+- Encrypted (AES) streams: no oracle — Quartus 25.1 Lite refuses `--key` (`Error 213052: Design security feature is not enabled`). Which option bits mean "encrypted" is unconfirmed, so the DJI streams are classified as compressed-and-opaque rather than definitively encrypted: see [fpga-encryption.md](../../fpga-encryption.md).
 - Container `0xFF` padding beyond 1024 bytes is treated as padding and trimmed to a 32-bit boundary; the length field then follows the trimmed length, not the original Quartus file.
 - `scripts/cyclonev_unpack.py` keeps the 0xFF preamble + sync, validates with this decoder and dies on a failed check (#114). Check: `scripts/cyclonev_unpack_check.py` -> 236/236 `.bt` identical to the stored `decomp.bt`.
 

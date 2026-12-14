@@ -4,7 +4,38 @@ Scope: the cleartext PRAM section of a `.rbf`, any Cyclone V die with tables. CR
 Tool: `scripts/cyclonev_pram_decode.py {cff,oracle,images,all}` (+ `scripts/cyclonev_pram_core.py`), log `tmp/logs/cyclonev_pram_decode.log`.
 Image-specific output stays in `vendor-analysis/altera/pram/` (gitignored); images are named by label in a local config.
 
+## Provenance and trust boundary
+
+The image decoder is exploratory and **Mistral-seeded**, not a cleanly derived
+Cyclone V PRAM decoder:
+
+- `cyclonev_pram_core.light_tables()` reads Mistral `cvd-<die>.cc`,
+  `data/<die>-pram.txt`, `data/<die>-iob.txt`, `data/models.txt`, package data
+  and the `*-mux.txt` block semantics through `cyclonev_native_tables.py`.
+- The exact checkout used is Ravenslofty/mistral commit
+  `d509238a203aadbb76291ab06543a401df91cf54`; its PRAM table first appears in
+  Olivier Galibert's initial public generator commit
+  `aa583a7ec8b5db0c5b7df516bf515ecbe94b2295` (2020-12-25). That repository
+  provides the tables and loader, but no experiment log or vendor-source
+  derivation for the original PRAM addresses or mux semantics.
+- `lifters/cyclonev_clean/pram.py` independently derives the total CFF address
+  space and per-block extents from Quartus-shipped `asmdb.ddb`. It reproduces
+  Mistral's extents, but does **not** yet independently derive strip sizes/order,
+  address reversal, block-instance coordinates, or in-block field positions.
+- The Quartus oracles below independently check only limited semantics: varying
+  e50f fPLL fields and selected e50f GPIO features. Constant fields do not pin a
+  position. All die-0x13 semantic fields remain tier T (table only).
+
+Consequently, clear PRAM framing/CRCs and raw byte/bit differences are facts;
+most named per-image settings are hypotheses inherited from Mistral. “Every set
+bit is claimed” is internal consistency with the imported map, not independent
+proof of that map.
+
 ## Geometry (container, validated by frame CRC16 on every file)
+
+The frame size/count and CRC chain are observed from the files. Per-strip sizes,
+strip order and the serial-bit-to-strip mapping below are Mistral-sourced and
+are not yet independently derived from the Quartus writer.
 
 - `S` = sync offset (0x80). Option RAM is 32 strips x 40 bits; PRAM follows. `fs` = die `frame_size` (words).
 - PRAM frame = `4*fs + 8` bytes (CRC16 in the last 2). First PRAM frame at file offset `pram_frame_bytes + 104`.
@@ -40,15 +71,60 @@ Corpus `corpus/cyclonev` (die 0x05, 15 builds with one enabled PLL), `defparam`s
 
 ## Tiers for decoded images
 
-- G: GPIO drive_strength / bus_hold / open_drain, die 0x05.
+- G: selected GPIO field families on die 0x05. This tag is coarser than the
+  evidence: the drive-strength fuzz validated 51 requested names, but did not
+  test every value appearing in the DJI images (including combined/default
+  names); bus-hold/open-drain were checked on the corpus.
 - V / C: FPLL fields from the oracle run above, die 0x05.
 - T: all other claimed fields, and every field on die 0x13 (same mux tables, tile offsets from the die's `pram.txt`).
 - U: set PRAM bit claimed by no mux.
-- Origin control (P3): over 7 cleartext images (2 die 0x05, 5 die 0x13) set bits claimed by no field = 0 with the geometry above; with every claim shifted by +1 / +2 / +3 positions: 235-376 (die 0x05) and 657-778 (die 0x13) set bits fall outside all claims. 4,661 (die 0x05) and 13,174 (die 0x13) PRAM positions belong to no field and are 0 in all 7 images.
+- Mistral-map alignment control (P3; dependent, not independent validation):
+  over all 8 unique Lightbridge Cyclone V images (3 die
+  0x05, 5 die 0x13), set bits claimed by no field = 0 with the geometry above;
+  with every claim shifted by +1 / +2 / +3 positions, 234-376 (die 0x05) and
+  657-778 (die 0x13) set bits fall outside all claims. 4,661 (die 0x05) and
+  13,174 (die 0x13) PRAM positions belong to no field and are 0 in all 8
+  images.
+
+## All Lightbridge Cyclone V revisions (exploratory, 2026-10-31)
+
+The image stage was rerun over the complete unique set using
+`tmp/lb_models/cyclonev_pram_images.json`; log:
+`tmp/logs/cyclonev_pram_decode.log`.
+
+The last column below is Mistral-seeded decoder output, not a cleanly proven
+recovery. Die 0x13 has no semantic Quartus oracle at all.
+
+| Image | Die | Set / claimed PRAM bits | Non-default fields | Mistral-seeded hypothesis |
+|---|---:|---:|---:|---|
+| m1900 2107 | 0x05 | 4,420 / 4,420 | 423 | two fPLLs: M/N 56/5 and 15/2 |
+| m1900 2144 | 0x05 | 4,426 / 4,426 | 425 | same PLL ratios; GPIO/DQS/clock-mux delta from 2107 |
+| m1900 2322 | 0x05 | 4,253 / 4,253 | 345 | same two PLL ratios, relocated instances/counters; fewer configured GPIO/DQS fields |
+| m2000 2107 | 0x13 | 8,132 / 8,132 | 329 | two fPLLs: M/N 42/5 and 15/2; PMA3 fields present |
+| m2000 2321 | 0x13 | 8,138 / 8,138 | 315 | two fPLLs; no non-default PMA3 fields reported |
+| m2000 2322 / m2003 2322 | 0x13 | 8,138 / 8,138 | 315 | same summary as 2321 |
+| m2002 2107 | 0x13 | 8,142 / 8,142 | 346 | two fPLLs; PMA3 fields present |
+| m2002 2109 | 0x13 | 8,139 / 8,139 | 344 | same PLL ratios; small peripheral delta from 2107 |
+
+The raw same-die difference counts are useful despite opaque CRAM. The block and
+field attribution in parentheses remains Mistral-seeded:
+
+- m2000 2321 -> 2322: **4 PRAM bits, 2 fields**, both `CMUXVG`.
+- m2002 2107 -> 2109: **49 PRAM bits, 21 fields** (GPIO, DQS16 and peripheral
+  clock muxes; no PLL-field difference).
+- m1900 2107 -> 2144: **322 PRAM bits, 120 fields**.
+- m1900 2107 -> LB2 2322: **353 PRAM bits**; the imported map attributes these
+  to 173 fields, including fPLL instance/counter placement.
+
+These are peripheral/configuration differences only. Equality or a small delta
+in PRAM does not imply equality of the opaque CRAM design, and the semantic
+attributions must not be promoted above their evidence tiers.
 
 ## Gaps
 
-- No hardware or Quartus pair for die 0x13; PRAM origin and claim fit are CRC- and claim-validated only.
+- No hardware or Quartus semantic pair for die 0x13; its named PRAM results are
+  Mistral-table hypotheses. Frame boundaries and CRCs are independent; the
+  claim fit is not.
 - Default values of GPIO fields depend on the package (bonded pin or not); decode assumes the model's package.
 - CRAM-resident parts of the peripheral configuration (PMA3 `c` muxes, inverters, core routing) need CRAM; not read for encrypted images.
 - Proposed Quartus set to close the IO gaps (<= 30 builds, one change per pair, same placement, predictions first): drive strength x I/O standard on one pin (~12), OCT series / parallel termination (~6), slew rate and weak pull-up (4), LVDS pair vs single-ended (2), DQS group usage (2), DLL on / off (2). Expected: only the field of the changed setting differs in the PRAM; no run yet.
