@@ -2,6 +2,29 @@
 
 Last reviewed 2026-12-15. Running numbers: [aw2-lift-status.md](../../aw2-lift-status.md). How to run the stages: [pipeline.md](../../pipeline.md).
 
+## The loop
+
+Two loops; the first makes the second trustworthy.
+
+### A. Sample loop: Diamond specimens until the lift is perfect
+
+1. Build small known designs with Diamond (fuzz 2,779 / constructs 208 / coverage 54 / globals 9; new specimens per construct when a gap shows).
+2. Lift each one; compare with Diamond's own placed/routed view (`scripts/machxo2_gate.py`).
+3. Fix the top fault class; add specimens for anything not exercised.
+4. Repeat until every category is 100% matched. Missing, extra and wrong are all faults.
+
+### B. Full V07 loop: bitstream → named → simplified → rebuilt
+
+| step | what | tool | state |
+|---|---|---|---|
+| 1. Examine | decode + lift the V07 bitstream | `scripts/run_pipeline.py --board boards/aw2-2d82auto --label V07` | works; fault rates from loop A |
+| 2. Name | apply the board's TSV maps (pins, nets, SPI registers, cell names) | `load.py` (pins/nets), `annotate.py` (spi_registers, cell_names), `auto_name.py` | works, but the TSVs date from 2026-07; refresh requested from awto-2000 (awto-2000#265) |
+| 3. Simplify | raise the gate netlist to readable RTL (counters, shift regs, muxes, FSMs, register file) | `reach3.py`, `patterns.py`, `chains.py` only find structures; **no MachXO2 RTL-raising stage yet** (Cyclone IV has one: `lifters/cycloneiv_clean/`, template matching #188) | gap |
+| 4. Rebuild | emit Verilog → Diamond → decode → compare with the original | `scripts/aw2_roundtrip.py` | LUT INIT 1,034 / (1,034 + 223 + 50 + 0) = 79.11% (2026-12-15) |
+
+- Done when the rebuilt image matches the original and the simplified RTL still rebuilds to it.
+- External input comes from awto-2000 (MCU firmware RE, `fpga_spi.h`, bench). Single source there; pluribus reads it, never copies (awto-2000#265).
+
 ## Goal
 
 The EFB SPI slave, for two consumers (#100, 2026-12-14):
@@ -44,7 +67,7 @@ decode → iomap → `load.py` (lift: cells/nets/arcs, hard IP) → `reach.py`�
 | #150 | shift-register detection | fixed 2026-12-15 (walk keyed by net instead of cell; 0 → 51 chains on V07, not oracle-checked) |
 | #105 | pips: 63% matched, the largest fault class | agent running (breakdown + Diamond per-net routing oracle) |
 | #37 | corpus formal equivalence, defect map | agent running |
-| #84 | LEC past depth 52 (EFB SPI readback model) | waits on EFB emitter |
+| #84 | LEC past depth 52 (EFB SPI readback model) | unblocked (EFB emitter landed) |
 | #49 / #38 | simulation with hard IP / structural round-trip | downstream of #113, #127, EFB emitter |
 
 ## Track 2: 2D82 gateware (Diamond)
@@ -53,7 +76,7 @@ decode → iomap → `load.py` (lift: cells/nets/arcs, hard IP) → `reach.py`�
 |---|---|
 | EFB SPI slave on silicon | works (awto-2000#257) |
 | PLL LOCK never asserts | cause found: `ICP_CURRENT` / `LPF_RESISTOR` must be synthesis attributes, else Diamond writes 0 (`pll_oracle.py --loop-filter`). Emitter fixed (52df25c4c). **Not yet bench-proven.** |
-| EFB SPI emission in lifted Verilog (BB pads, no TSMUX INV, 0x72 preload, WBCLKI from PLL CLKOS2) | agent running (#100) |
+| EFB SPI emission in lifted Verilog (BB pads, no TSMUX INV, 0x72 preload) | landed 25e46a8eb: rebuild reproduces the stock 0x72 SPI payload, lint passes, input side 20 / 21. Not bench-proven |
 | Safety lint (`SLAVE_SPI_PORT` ENABLE, no TSMUX INV on EFB SPI pads) | landed 2b030dd3a; run on every `.bit` before a CF write |
 | EBR init patching without resynthesis | agent running (#102) |
 | run_pluribus tilemap crash (removed `ebr_ports` table) | awto-2000#260, fixed in awto-2000 |
@@ -71,3 +94,5 @@ decode → iomap → `load.py` (lift: cells/nets/arcs, hard IP) → `reach.py`�
 
 - CLAUDE.md gate headline says "11 global-network designs"; there are 9. Correct with the next gate run.
 - `lift_summary.py` compares `n_patterns` across all pattern types; should be per type (#150 follow-up).
+- `annotate.py` reads `spi_registers.tsv` / `cell_names.tsv` only from the board dir; needs `board.toml [files]` entries so they can live in awto-2000.
+- Step 3 (simplify) has no MachXO2 stage: decide approach (port the Cyclone IV template matcher, or start from awto-2000 `fpga/hantek/replacement/aw2_scope.v`).
