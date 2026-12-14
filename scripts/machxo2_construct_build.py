@@ -168,7 +168,6 @@ def build_one(d, env, do_oracle):
             except (OR.ToolError, P.FormatError) as e:
                 res["oracle"] = "failed: " + str(e)
             anno = os.path.join(toolchain.diamond_root(), "ispfpga", "bin", "lin64", "ldbanno")
-            import heavy_guard
             a = heavy_guard.guarded([anno, "-n", "Verilog", "-o", "postpar.vo", "impl1/fuzz_impl1.ncd"],
                                     "ldbanno", overall_s=ANNO_TIMEOUT_S, cwd=d, env=env)  # #122
             res["postpar_vo"] = os.path.exists(os.path.join(d, "postpar.vo")) and not a.timed_out

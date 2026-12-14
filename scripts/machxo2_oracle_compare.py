@@ -753,6 +753,11 @@ def main():
     targets = args.only or sorted(
         t for t in os.listdir(args.out)
         if os.path.exists(os.path.join(args.out, t, "oracle.json")))
+    if not targets:
+        import db
+        db.die(f"machxo2_oracle_compare: 0 targets with oracle.json in {args.out} "
+               f"(targets-dir {args.targets_dir}); build them first, e.g. "
+               f"machxo2_construct_build.py --dir <set dir>")
     class _L:      # heavy_guard wants a logger
         info = staticmethod(lambda fmt, *a: log(fmt % a))
     heavy_guard.wait_available(_L, "oracle compare")   # #111: absolute free-RAM gate
