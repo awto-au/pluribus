@@ -2398,15 +2398,16 @@ def emit_plls(data: dict) -> list[str]:
         params = dict(params)
         for nl in not_lifted:
             lines.append(f"    // NOT LIFTED: {nl}")
-        attrs = ""
+        al = []
         if fin:
             fr = _pll_freqs(params, fin)
             if fr:
-                attrs = "(* " + ", ".join(
-                    [f'FREQUENCY_PIN_CLKI="{fin:.6f}"']
-                    + [f'FREQUENCY_PIN_{o}="{f:.6f}"' for o, f in fr.items()]) + " *)\n    "
+                al = ([f'FREQUENCY_PIN_CLKI="{fin:.6f}"']
+                      + [f'FREQUENCY_PIN_{o}="{f:.6f}"' for o, f in fr.items()])
         else:
             lines.append("    // NOT LIFTED: FIN (input frequency is off-chip; pass --pll-fin MHz)")
+        al += [f'{k}="{params[k]}"' for k in ("ICP_CURRENT", "LPF_RESISTOR") if k in params]
+        attrs = "(* " + ", ".join(al) + " *)\n    " if al else ""
         plist = [f".{k}({_vparam(v)})" for k, v in params.items()
                  if k in _PLL_PARAMS and k not in ("FIN", "INT_LOCK_STICKY")]   # sim-model-only
         conns = []

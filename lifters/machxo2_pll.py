@@ -20,8 +20,11 @@ _ENUM_PARAMS = ("CLKOP_ENABLE", "CLKOS_ENABLE", "CLKOS2_ENABLE", "CLKOS3_ENABLE"
                 "CLKOS_TRIM_DELAY", "VCO_BYPASS_A0", "VCO_BYPASS_B0", "VCO_BYPASS_C0",
                 "VCO_BYPASS_D0", "FRACN_ENABLE", "DPHASE_SOURCE",
                 "OUTDIVIDER_MUXA2", "OUTDIVIDER_MUXB2", "OUTDIVIDER_MUXC2", "OUTDIVIDER_MUXD2")
+# Loop-filter words Diamond takes as synthesis attributes, not #() parameters; left out, the
+# rebuild gets 0 and LOCK never asserts (#100: an attributed build's tile matched the source's).
+SYNTH_ATTRS = ("ICP_CURRENT", "LPF_RESISTOR")
 # Words the tool derives from the frequency plan (not HDL parameters).
-TOOL_DERIVED = {"GMC_TEST", "ICP_CURRENT", "LPF_RESISTOR", "LPF_CAPACITOR", "KVCO", "GMC_GAIN",
+TOOL_DERIVED = {"GMC_TEST", "LPF_CAPACITOR", "KVCO", "GMC_GAIN",
                 "FREQ_LOCK_ACCURACY", "MFG_ENABLE_FILTEROPAMP", "MFG_GMCREF_SEL",
                 "MFG1_TEST", "MFG2_TEST", "MFG_EN_UP", "MFG_FLOAT_ICP", "MFG_FORCE_VFILTER",
                 "MFG_GMC_PRESET", "MFG_GMC_RESET", "MFG_ICP_TEST", "MFG_LF_PRESET",
@@ -78,7 +81,7 @@ def cells(pc, lift, design, resolve, dbroot, family="MachXO2", device=None, pack
         nl = []
         # a word absent from the decode is all-zero: DIV word 0 -> divide by 1
         params = {k: (int(wd[k], 2) if k in wd else 0) + 1 for k in _DIV}
-        for k in _WORD_PARAMS:
+        for k in (*_WORD_PARAMS, *SYNTH_ATTRS):
             params[k] = int(wd[k], 2) if k in wd else 0
         for k in _ENUM_PARAMS:
             if k in en:

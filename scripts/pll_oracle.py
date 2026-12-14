@@ -38,12 +38,21 @@ VARIANTS = {
 }
 
 
-def verilog(p):
+# --loop-filter: does LSE take ICP_CURRENT / LPF_RESISTOR as attributes, and in which syntax (#100)?
+LF_WANT = {"ICP_CURRENT": 7, "LPF_RESISTOR": 8}
+LF_VARIANTS = {
+    "lf_none": ("", ""),
+    "lf_v2001": ('(* ICP_CURRENT="7", LPF_RESISTOR="8" *)\n', ""),
+    "lf_comment": ("", ' /* synthesis ICP_CURRENT="7" LPF_RESISTOR="8" */'),
+}
+
+
+def verilog(p, pre="", post=""):
     prm = ",\n".join(f".{k}({v})" for k, v in p.items())
     return f"""module fuzz (input wire clk, output wire out0);
 wire gnd = 1'b0; wire vcc = 1'b1;
 wire clkop_w, clkos_w, clkos2_w, clkos3_w, lock_w;
-EHXPLLJ #(
+{pre}EHXPLLJ #(
 {prm},
 .CLKOP_ENABLE("ENABLED"), .CLKOS_ENABLE("ENABLED"), .CLKOS2_ENABLE("ENABLED"),
 .CLKOS3_ENABLE("ENABLED"), .FEEDBK_PATH("INT_DIVD")
@@ -57,7 +66,7 @@ EHXPLLJ #(
     .PLLDATI7(gnd), .PLLDATI6(gnd), .PLLDATI5(gnd), .PLLDATI4(gnd),
     .PLLDATI3(gnd), .PLLDATI2(gnd), .PLLDATI1(gnd), .PLLDATI0(gnd),
     .CLKOP(clkop_w), .CLKOS(clkos_w), .CLKOS2(clkos2_w), .CLKOS3(clkos3_w), .LOCK(lock_w)
-);
+){post};
 reg out0_r;
 always @(posedge clkop_w) out0_r <= lock_w ^ clkos_w ^ clkos2_w ^ clkos3_w;
 assign out0 = out0_r;
@@ -69,16 +78,18 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--force", action="store_true")
+    ap.add_argument("--loop-filter", action="store_true",
+                    help="ICP_CURRENT / LPF_RESISTOR attribute-syntax check instead of the divider table")
     a = ap.parse_args()
     log = E.setup_logging()
     sys.path.insert(0, str(REPO))
     import pll_decode
-    results = {}
-    ok_all = True
-    for name, p in VARIANTS.items():
+
+    def build(name, v):
+        """Build tmp/pll_oracle/<name> from Verilog v; parsed GPLL tile, or None on build failure."""
         d = WORK / name
         d.mkdir(parents=True, exist_ok=True)
-        (d / "fuzz.v").write_text(verilog(p))
+        (d / "fuzz.v").write_text(v)
         (d / "fuzz.lpf").write_text(E.lpf("pll"))
         (d / "fuzz.ldf").write_text(E.LDF % E.STY)
         (d / "run.tcl").write_text(E.TCL)
@@ -89,11 +100,31 @@ def main():
                 ok, el, detail = E.run_diamond(d, log)
             log.info("build %s: ok=%s took %.1fs %s", name, ok, el, detail)
             if not ok:
-                ok_all = False
-                continue
+                return None
         text, _pb, _b = native_config.config_from_file(
             str(bit), device=E.DEVICE, db_root=toolchain.trellis_dbroot())
-        pll = pll_decode.parse_pll(text)
+        return pll_decode.parse_pll(text)
+
+    if a.loop_filter:
+        res, ok_all = {}, True
+        for name, (pre, post) in LF_VARIANTS.items():
+            pll = build(name, verilog(VARIANTS["base"], pre, post))
+            got = {k: pll["words"].get(k, 0) for k in LF_WANT} if pll else None
+            want = None if name == "lf_none" else LF_WANT     # lf_none: what Diamond picks itself
+            match = got is not None and (want is None or got == want)
+            res[name] = {"want": want, "decoded": got, "match": match}
+            ok_all &= match
+            log.info("%-10s want %s decoded %s %s", name, want, got, "MATCH" if match else "MISMATCH")
+        (WORK / "loop_filter.json").write_text(json.dumps(res, indent=1, sort_keys=True))
+        return 0 if ok_all else 1
+
+    results = {}
+    ok_all = True
+    for name, p in VARIANTS.items():
+        pll = build(name, verilog(p))
+        if pll is None:
+            ok_all = False
+            continue
         got = {"I": pll["i_div"], "FB": pll["fb_div"], **{k: v for k, v in pll["out_div"].items()}}
         want = {"I": p["CLKI_DIV"], "FB": p["CLKFB_DIV"], "CLKOP": p["CLKOP_DIV"],
                 "CLKOS": p["CLKOS_DIV"], "CLKOS2": p["CLKOS2_DIV"], "CLKOS3": p["CLKOS3_DIV"]}
