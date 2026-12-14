@@ -1,0 +1,6 @@
+top = "top"
+purpose = "#210 template library: fsm_seq3"
+construct = "fsm"
+variant = "tlib"
+lang = "verilog-2001"
+n_inputs = 3

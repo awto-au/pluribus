@@ -1,0 +1,6 @@
+top = "top"
+purpose = "#210 template library: mux2_w4"
+construct = "mux"
+variant = "tlib"
+lang = "verilog-2001"
+n_inputs = 9
