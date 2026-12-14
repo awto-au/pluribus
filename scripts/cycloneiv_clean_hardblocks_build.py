@@ -87,6 +87,124 @@ def m9kwe_design(bk, ov, site=m9.SITE):
     return v, q
 
 
+# M9K control ground truth (#198): output clear, read enable, address stall, clock enable.  altsyncram via m9.mode_design, one control
+# expression / parameter differs per specimen; every design has the same top-level ports (wea web ce0..ce3 ac0 ac1 rea reb sta stb).
+M9KCTL_SETS = ("m9kclr", "m9kre", "m9kst", "m9kce")
+M9KCTL_SITES = ("M9K_X65_Y7_N0", "M9K_X7_Y10_N0", "M9K_X110_Y90_N0", "M9K_X36_Y40_N0", "M9K_X94_Y60_N0")
+M9KCTL_IN = "input ac1, input ce2, input ce3, input rea, input reb, input sta, input stb, "
+EXPR = {"r": "{s}", "i": "~{s}", "z": "1'b0", "o": "1'b1"}      # routed | inverted routed | constant 0 | constant 1
+CLR_BASE = {"s": {"outdata_reg_a": "CLOCK0"}, "d": {"outdata_reg_b": "CLOCK0"}, "b": {"outdata_reg_a": "CLOCK0", "outdata_reg_b": "CLOCK0"}}
+CE_BASE = {"s": {}, "d": {}, "b": {}, "so": {"outdata_reg_a": "CLOCK0"}, "do": {"outdata_reg_b": "CLOCK0"},
+           "bo": {"outdata_reg_a": "CLOCK0", "outdata_reg_b": "CLOCK0"},
+           "b1o": {"address_reg_b": "CLOCK1", "indata_reg_b": "CLOCK1", "wrcontrol_wraddress_reg_b": "CLOCK1", "byteena_reg_b": "CLOCK1", "outdata_reg_a": "CLOCK0", "outdata_reg_b": "CLOCK1"}, "d1": {"address_reg_b": "CLOCK1", "outdata_reg_b": "CLOCK1"},
+           "b1": {"address_reg_b": "CLOCK1", "indata_reg_b": "CLOCK1", "wrcontrol_wraddress_reg_b": "CLOCK1", "byteena_reg_b": "CLOCK1", "outdata_reg_b": "CLOCK1"}}
+
+
+RD_BASE = {"d": {"rdcontrol_reg_b": "CLOCK0"}}      # SDP rden_b must share the read-address clock (Quartus error 272006 otherwise)
+
+
+ALT = "ALTERNATE"     # clock_enable_*: ALTERNATE moves the enable from clocken0/1 to clocken2/3
+CE_BASE.update({
+    "sa": {"clock_enable_input_a": ALT}, "sab": {"outdata_reg_a": "CLOCK0", "clock_enable_output_a": ALT},
+    "saab": {"outdata_reg_a": "CLOCK0", "clock_enable_input_a": ALT, "clock_enable_output_a": ALT},
+    "da": {"clock_enable_input_b": ALT}, "d1a": {"address_reg_b": "CLOCK1", "outdata_reg_b": "CLOCK1", "clock_enable_input_b": ALT},
+    "d1ab": {"address_reg_b": "CLOCK1", "outdata_reg_b": "CLOCK1", "clock_enable_output_b": ALT},
+    "ba": {"clock_enable_input_a": ALT, "clock_enable_input_b": ALT},
+    "b1a": {"address_reg_b": "CLOCK1", "indata_reg_b": "CLOCK1", "wrcontrol_wraddress_reg_b": "CLOCK1", "byteena_reg_b": "CLOCK1", "outdata_reg_a": "CLOCK0",
+            "outdata_reg_b": "CLOCK1", "clock_enable_input_a": ALT, "clock_enable_input_b": ALT, "clock_enable_output_a": ALT, "clock_enable_output_b": ALT}})
+
+
+def m9kctl_design(bk, params, edits=(), extras=(), site=m9.SITE):
+    """edits = [(old, new)] on the mode_design text; extras = port strings appended to the altsyncram port list."""
+    v, q = m9.mode_design(dict(m9.MODE_BASES[bk[0]], **params), site)
+    v = v.replace(", .aclr0(ac0)", "").replace("input ac0, ", "input ac0, " + M9KCTL_IN, 1)
+    for o, n in edits:
+        assert o in v, o
+        v = v.replace(o, n, 1)
+    if extras:
+        v = v.replace(");\nendmodule", ", " + ", ".join(extras) + ");\nendmodule")
+    return v, q
+
+
+def m9kctl_spec(which, bk, items):
+    """items = [(key, expr code)] -> (params, edits, extras); key per set: clr 'a0' (port, line) | re/st 'a' 'b' | ce '0'..'3'."""
+    params, edits, extras, lines = {}, [], [], {}
+    for key, code in items:
+        if which == "m9kclr":
+            port, line = key[0], key[1]
+            if port in "AB":                         # address clear (address_aclr_a / _b)
+                params[f"address_aclr_{port.lower()}"] = f"CLEAR{line}"
+            else:
+                params[f"outdata_aclr_{port}"] = f"CLEAR{line}"
+            lines[line] = EXPR[code].format(s=f"ac{line}")
+        elif which == "m9kre":
+            extras.append(f".rden_{key}({EXPR[code].format(s='re' + key)})")
+        elif which == "m9kst":
+            extras.append(f".addressstall_{key}({EXPR[code].format(s='st' + key)})")
+        elif which == "m9kce":
+            if code == "n":
+                if key == "0":
+                    edits.append((".clocken0(ce0), ", ""))
+            elif key == "0":
+                edits.append((".clocken0(ce0)", f".clocken0({EXPR[code].format(s='ce0')})"))
+            else:
+                extras.append(f".clocken{key}({EXPR[code].format(s='ce' + key)})")
+    extras += [f".aclr{ln}({e})" for ln, e in sorted(lines.items())]
+    return params, edits, extras
+
+
+def m9kctl_items():
+    """{set: [(topology, [(key, code)], site-variants?)]}"""
+    out = {}
+    out["m9kclr"] = [("s", [("a0", c)], False) for c in "rizo"] + [("s", [("a1", c)], False) for c in "ri"] + \
+        [("d", [("b0", c)], False) for c in "rizo"] + [("d", [("b1", c)], False) for c in "rizo"] + \
+        [("b", [("a0", c)], False) for c in "rizo"] + [("b", [("b1", c)], False) for c in "rizo"] + \
+        [("b", [("a0", "r"), ("b0", "r")], False), ("b", [("a0", "r"), ("b0", "i")], False)] + \
+        [("b", [("a0", x), ("b1", y)], True) for x in "ri" for y in "ri"] + [("b", [("a1", "r"), ("b0", "r")], True), ("b", [("a1", "i"), ("b0", "r")], True),
+                                                                              ("b", [("a1", "r"), ("b0", "i")], True)] + \
+        [("b", [("a0", "z"), ("b1", "r")], False), ("b", [("a0", "o"), ("b1", "r")], False), ("b", [("a0", "r"), ("b1", "z")], False), ("b", [("a0", "r"), ("b1", "o")], False)]
+    out["m9kclr"] += [("s", [("A0", c)], False) for c in "ri"] + [("d", [("B0", c)], False) for c in "ri"] + [("d", [("B1", "r")], False),
+                      ("b", [("A0", "r")], False), ("b", [("B1", "r")], False), ("b", [("A0", "r"), ("B1", "r")], False),
+                      ("d", [("b0", "r"), ("B1", "r")], False), ("d", [("b1", "r"), ("B0", "r")], False), ("d", [("b0", "r"), ("B0", "r")], False)]
+    for w in ("m9kre", "m9kst"):
+        out[w] = [("s", [("a", c)], False) for c in "rizo"] + [("d", [("b", c)], False) for c in "rizo"] + \
+            [("b", [("a", c)], False) for c in "rizo"] + [("b", [("b", c)], False) for c in "rizo"] + \
+            [("b", [("a", x), ("b", y)], True) for x in "ri" for y in "ri"] + \
+            [("b", [("a", "z"), ("b", "r")], False), ("b", [("a", "o"), ("b", "r")], False), ("b", [("a", "r"), ("b", "z")], False), ("b", [("a", "r"), ("b", "o")], False)]
+    out["m9kce"] = [(t, [("0", c)], False) for t in ("s", "d", "b") for c in "rizon"] + \
+        [("d1", [("0", "r"), ("1", c)], False) for c in "rizo"] + [("d1", [("0", c), ("1", "r")], False) for c in "izo"] + \
+        [("b1", [("0", x), ("1", y)], True) for x in "ri" for y in "ri"] + \
+        [("b1", [("0", x), ("1", y)], False) for x, y in (("z", "r"), ("o", "r"), ("r", "z"), ("r", "o"), ("n", "r"), ("r", "n"))] + \
+        [(t, [("2", c)], False) for t in ("so", "do", "bo", "b1o") for c in "rizo"] + \
+        [(t, [("3", c)], False) for t in ("d1", "b1o") for c in "rizo"] + \
+        [("b1o", [("2", x), ("3", y)], True) for x in "ri" for y in "ri"] + \
+        [(t, [("2", c)], False) for t in ("sa", "sab", "saab", "da", "ba", "b1a") for c in "rizo"] + \
+        [(t, [("3", c)], False) for t in ("da", "d1a", "d1ab", "ba", "b1a") for c in "rizo"] + \
+        [("saab", [("2", "r"), ("0", c)], False) for c in "izo"] + \
+        [("b1a", [("2", x), ("3", y)], True) for x in "ri" for y in "ri"] + [("b1a", [("0", "r"), ("2", "r"), ("3", "r")], False)]
+    return out
+
+
+def m9kctl_specs(which):
+    """[(base name, specimen name, (verilog, qsf) base, (verilog, qsf) specimen, purpose)].  Clear specimens also get a `_L` twin with the clear
+    input kept off the global network (the fitter promotes a clear input to a clock-control buffer by default)."""
+    out = []
+    for topo, items, sited in m9kctl_items()[which]:
+        tag = "_".join(f"{k}{c}" for k, c in items)
+        for st in ((None,) + M9KCTL_SITES if sited else (None,)):
+            site = st or m9.SITE
+            sx = "" if st is None else "_" + st.replace("M9K_", "").replace("_N0", "").lower()
+            base_p = (CLR_BASE if which == "m9kclr" else CE_BASE if which == "m9kce" else RD_BASE).get(topo if which == "m9kce" else topo[0], {})
+            sp = m9kctl_spec(which, topo, items)
+            for loc in ((False, True) if which == "m9kclr" and not sited and any(c in "ri" for _, c in items) else (False,)):
+                lx = "_L" if loc else ""
+                xq = [f"set_instance_assignment -name GLOBAL_SIGNAL OFF -to ac{n}" for n in (0, 1)] if loc else []
+                vb = m9kctl_design(topo, base_p, site=site)
+                vs = m9kctl_design(topo, dict(base_p, **sp[0]), sp[1], sp[2], site)
+                out.append((f"gxhb_{which}_base_{topo}{sx}{lx}", f"gxhb_{which}_{topo}_{tag}{sx}{lx}", (vb[0], vb[1] + xq), (vs[0], vs[1] + xq),
+                            f"m9k {which} {topo} {tag}{sx}{lx}"))
+    return out
+
 def macx_design(prm, conn, seed=1):
     prm = dict(MAC_BASE, **prm)
     pl = ",\n    ".join(f".{k}({v if isinstance(v, int) else chr(34) + v + chr(34)})" for k, v in prm.items())
@@ -238,6 +356,8 @@ def specs(which):
             for nm, bk, ov in M9KWE_SPECS:
                 if nm in ("b_inva", "b_invb", "b_invab"):
                     out.append((f"gxhb_m9kwe_base_{bk}_{t}", f"gxhb_m9kwe_{nm}_{t}", m9kwe_design(bk, {}, st), m9kwe_design(bk, ov, st), f"m9k write enable {nm} at {st}"))
+    elif which in M9KCTL_SETS:
+        out = m9kctl_specs(which)
     elif which == "pllsite":
         for k in range(1, 9):
             out.append(("gxhb_pll_base", f"gxhb_pllsite_{k}", pll_design(PLL_BASE),
@@ -261,7 +381,7 @@ def write_all(which):
     names = []
     for base, sp, vb, vs, purpose in specs(which):
         for nm, (v, q), pu in ((base, vb, purpose + " (base)"), (sp, vs, purpose)):
-            m9.write_design(nm, v, q, pu, m9.mode_mif(m9.MODE_BASE) if which == "m9kwe" else None)
+            m9.write_design(nm, v, q, pu, m9.mode_mif(m9.MODE_BASE) if which == "m9kwe" or which in M9KCTL_SETS else None)
             names.append(nm)
     return list(dict.fromkeys(names))
 
@@ -269,15 +389,16 @@ def write_all(which):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("cmd", choices=["gen", "build"])
-    ap.add_argument("set", choices=["mac", "macpin", "macx", "macconst", "m9kwe", "pll", "pllsite", "pllmp"])
+    ap.add_argument("set", choices=["mac", "macpin", "macx", "macconst", "m9kwe", "m9kclr", "m9kre", "m9kst", "m9kce", "pll", "pllsite", "pllmp"])
     ap.add_argument("--jobs", type=int, default=12)
+    ap.add_argument("--match", default="", help="build only designs whose name contains this substring")
     a = ap.parse_args()
     (REPO / "tmp" / "logs").mkdir(parents=True, exist_ok=True)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s",
                         handlers=[logging.FileHandler(REPO / "tmp" / "logs" / "cycloneiv_clean_hardblocks_build.log"), logging.StreamHandler()])
     names = write_all(a.set)
     if a.cmd == "build":
-        todo = [n for n in names if not (CORPUS / n / "bitstream.rbf").exists()]
+        todo = [n for n in names if a.match in n and not (CORPUS / n / "bitstream.rbf").exists()]
         res = m9.build(todo, min(a.jobs, 12))
         log.info("built %d, failed %s", len(todo), {n: f for n, f in res.items() if f})
 
