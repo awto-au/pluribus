@@ -88,12 +88,14 @@ def cone_has_cycle(D, sig):
 def load_library(lib_path=None):
     """template_library.json carries tt_hex, not the raw int tt (a 16-leaf cone's tt is a 1<<65536-valued
     int whose decimal repr exceeds CPython's int-to-str digit limit; json.dump on the raw int crashes --
-    see cycloneiv_clean_template_library_build.py's dedup comment). Reconstruct tt here, once, on load."""
+    see cycloneiv_clean_template_library_build.py's dedup comment). Reconstruct tt here, once, on load.
+    Grouped by (n_leaves, hops) (#188): cones at different hop depths are different logic. hops absent -> 0."""
     lib = json.load(open(lib_path or LIB))
     by_leaves = {}
     for t in lib["templates"]:
         t["tt"] = int(t["tt_hex"], 16)
-        by_leaves.setdefault(t["n_leaves"], []).append(t)
+        t.setdefault("hops", 0)
+        by_leaves.setdefault((t["n_leaves"], t["hops"]), []).append(t)
     return lib, by_leaves
 
 
@@ -168,26 +170,14 @@ def main():
         n_checked = [0]
         t_scan = time.time()
 
+        max_hops = max((h for _, h in by_leaves), default=0)
+
         def check_one(F):
             if F["d"] is None:
                 return
-            leaves = sorted(D.support(F["d"]))
-            k = len(leaves)
             with results_lock:
                 n_checked[0] += 1
                 nc = n_checked[0]
-            if k == 0:
-                return          # constant D (dead/tied FF) -- not a pattern
-            if k > a.max_leaves_exact:
-                with results_lock:
-                    skipped_too_wide["count"] += 1
-                    skipped_too_wide["leaf_counts"][k] = skipped_too_wide["leaf_counts"].get(k, 0) + 1
-                return
-            candidates = by_leaves.get(k)
-            if not candidates:
-                with results_lock:
-                    unmatched_leaf_counts[k] = unmatched_leaf_counts.get(k, 0) + 1
-                return
             # patterns.cone_tt has no cycle guard and hangs forever on a self-referencing LUT (a real,
             # documented artifact of this image -- 2 self-looped LEs in the AF3 engine). Checked BEFORE
             # calling cone_tt, not caught after the fact: there is no "after" to catch from an infinite
@@ -196,19 +186,41 @@ def main():
                 with results_lock:
                     skipped_cyclic.append(F["name"])
                 return
-            kinds = [D.kind(s) for s in leaves]
-            tt = PT.cone_tt(D, F["d"], leaves)
-            hit = None
-            for cand in candidates:
-                if tt in pset_for(cand["tt"], k):
-                    hit = cand
-                    break
+            leaves0 = sorted(D.support(F["d"]))
+            if len(leaves0) == 0:
+                return          # constant D (dead/tied FF) -- not a pattern, same as before this change
+            # Try every hop depth (#188); several templates can match one cone. Keep the hit with the
+            # most leaves: the most specific description of the cone.
+            all_hits = []
+            for hops in range(max_hops + 1):
+                leaves = sorted(D.support(F["d"], hops))
+                k = len(leaves)
+                if k > a.max_leaves_exact:
+                    continue
+                candidates = by_leaves.get((k, hops))
+                if not candidates:
+                    continue
+                tt = PT.cone_tt(D, F["d"], leaves)
+                for cand in candidates:
+                    if tt in pset_for(cand["tt"], k):
+                        all_hits.append((cand, hops, leaves, tt))
+            hit = result_hops = result_leaves = result_tt = None
+            if all_hits:
+                hit, result_hops, result_leaves, result_tt = max(all_hits, key=lambda h: len(h[2]))
             with results_lock:
                 if hit is not None:
-                    matched.append(dict(ff=F["name"], n_leaves=k, leaf_kinds=kinds,
-                                         template_tt_hex=hit["tt_hex"], template_sources=[s["source"] for s in hit["sources"][:3]]))
+                    kinds = [D.kind(s) for s in result_leaves]
+                    matched.append(dict(ff=F["name"], n_leaves=len(result_leaves), hops=result_hops, leaf_kinds=kinds,
+                                         template_tt_hex=hit["tt_hex"], template_sources=[s["source"] for s in hit["sources"][:3]],
+                                         n_candidate_templates=len(all_hits)))
                 else:
-                    unmatched_leaf_counts[k] = unmatched_leaf_counts.get(k, 0) + 1
+                    # Unmatched: count once, by the hops=0 leaf count.
+                    k0 = len(leaves0)
+                    if k0 > a.max_leaves_exact:
+                        skipped_too_wide["count"] += 1
+                        skipped_too_wide["leaf_counts"][k0] = skipped_too_wide["leaf_counts"].get(k0, 0) + 1
+                    else:
+                        unmatched_leaf_counts[k0] = unmatched_leaf_counts.get(k0, 0) + 1
                 if nc % 2000 == 0:
                     log.info("scanned %d FFs, %.0fs elapsed, %d matched so far", nc, time.time() - t_scan, len(matched))
 

@@ -248,6 +248,12 @@ def build_one(name, rtl, optimization=None, out_dir=None):
 PER_STRIP_GB = 2.0   # 1.6 GB measured + headroom, same rounding margin as PER_BUILD_GB
 
 
+# Strip at the SHALLOWEST hop depth whose leaves are all pads (#188): hops=0 alone collapsed add/sub
+# specimens and FF-to-FF pipeline logic to a 2-leaf XOR. hops is recorded per template; the matcher
+# compares only at equal hops.
+MAX_STRIP_HOPS = 4   # carry stage (1) + short pipelines (2-4); unbounded reaches the reset/clock tree
+
+
 def strip_one(name, kind, rbf):
     from lifters.cycloneiv_clean import emit, patterns as PT
     import heavy_guard
@@ -257,12 +263,17 @@ def strip_one(name, kind, rbf):
     D = PT.Design(nl)
     out = []
     for F in D.clocked:
-        leaves = sorted(D.support(F["d"]))
-        kinds = [D.kind(s) for s in leaves]
-        if not all(k == "pad" for k in kinds):
+        if F["d"] is None:
             continue
+        for hops in range(MAX_STRIP_HOPS + 1):
+            leaves = sorted(D.support(F["d"], hops))
+            kinds = [D.kind(s) for s in leaves]
+            if all(k == "pad" for k in kinds):
+                break
+        else:
+            continue       # no hop depth up to MAX_STRIP_HOPS fully resolves to pads -- skip, don't guess
         tt = PT.cone_tt(D, F["d"], leaves)
-        out.append(dict(source=name, kind=kind, ff=F["name"], n_leaves=len(leaves), tt=tt, tt_hex=f"{tt:x}"))
+        out.append(dict(source=name, kind=kind, ff=F["name"], n_leaves=len(leaves), tt=tt, tt_hex=f"{tt:x}", hops=hops))
     return out
 
 
