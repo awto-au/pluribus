@@ -24,6 +24,7 @@ Two loops; the first makes the second trustworthy.
 
 - Done when the rebuilt image matches the original and the simplified RTL still rebuilds to it.
 - External input comes from awto-2000 (MCU firmware RE, `fpga_spi.h`, bench). Single source there; pluribus reads it, never copies (awto-2000#265).
+- Silicon ground truth: the bench loads probe builds and reads values back over the EFB SPI slave where the lift is missing data or looks wrong (awto-2000#266: PLL LOCK, pin reader, ODDR clock polarity, unused DCC, stuck register).
 
 ## Goal
 
@@ -63,9 +64,9 @@ decode → iomap → `load.py` (lift: cells/nets/arcs, hard IP) → `reach.py`�
 |---|---|---|
 | #100 | EFB inputs | 21 in / 9 out; oracle 20 / (20 + 0 + 1 + 0); WBCLKI wrong (global spine, #109) |
 | #113 | FFs with constant D, undriven nets | fixed: 1 / 1,105 FFs with unresolved D (DPRAM write pin unconnected), 5 legitimately `1'b1`; unresolved D is now an undriven net, never `1'b0` (2026-12-15). Rebuild LUT INIT 1,034 / (1,034 + 223 + 50 + 0) = 79.11% |
-| #127 | input DDR (ADC pads, IDDRXE), 22 stuck registers, rebuild headline | agent running |
+| #127 | input DDR, stuck registers, rebuild headline | V07 has no input DDR (ADC pads are plain inputs); IDDRXE lifted for corpus designs (Diamond specimens). 2 stuck registers (1 absorbing-0 logic, 1 undriven cone). Rebuild LUT INIT 1,036 / (1,036 + 221 + 48 + 0) = 79.39%, registers 910 / (910 + 160 + 20 + 0) = 83.49% (2026-12-15). ODDR clock polarity not decodable: bench probe awto-2000#266 |
 | #150 | shift-register detection | fixed 2026-12-15 (walk keyed by net instead of cell; 0 → 51 chains on V07, not oracle-checked) |
-| #105 | pips: 63% matched, the largest fault class | agent running (breakdown + Diamond per-net routing oracle) |
+| #105 | pips: 63% matched, the largest fault class | breakdown landed (`scripts/machxo2_pip_breakdown.py`); ~30% is the global clock tree spelled two ways (scoring fixed: 1:1 alias pairing); pad/IO ~24k; real fault found: `JDI*>JQ*` 3,106 missing (direct pad input mux bit). Sample 61.1% → 70.6% |
 | #37 | corpus formal equivalence, defect map | agent running |
 | #84 | LEC past depth 52 (EFB SPI readback model) | unblocked (EFB emitter landed) |
 | #49 / #38 | simulation with hard IP / structural round-trip | downstream of #113, #127, EFB emitter |
