@@ -265,6 +265,7 @@ class Ctx:
 
 
 # PIO-internal wires: the lifter's pad node is JQ/JA, so these never enter its DSU.
+_GL = re.compile(r"^(HPBX|VPRX|HPSX)\d+$")
 _PAD_INTERNAL = re.compile(r"^(JPADD[IO][A-D](_PIO)?|PADD[IO][A-D]_PIO|JDI[A-D]|JPADDI\d)$")
 _tls = threading.local()
 
@@ -346,6 +347,13 @@ def compare_target(target, targets_dir, out_root):
         r, c, nm = dwire(w)
         info = {"exists": False, "raw": None, "dsu": None}
         ongrid = 0 <= r <= C.max_row and 0 <= c <= C.max_col
+        if _PAD_INTERNAL.match(nm) and not (ongrid and L.wname_id(c, r, nm) is not None):
+            # Diamond puts edge-PIO bel wires in the pad column/row; prjtrellis has them in the edge PIC tile
+            for dc in (1, -1):
+                if 0 <= c + dc <= C.max_col and L.wname_id(c + dc, r, nm) is not None:
+                    c, ongrid = c + dc, True
+                    norm["pad_wire_to_edge_tile"] += 1
+                    break
         if ongrid and L.wname_id(c, r, nm) is None:
             for pfx in ("G_", "BRANCH_", "D_"):   # prjtrellis global-net prefixes
                 if L.wname_id(c, r, pfx + nm) is not None:
@@ -405,14 +413,42 @@ def compare_target(target, targets_dir, out_root):
             cfg_raw[(ks, kd)] = (r, c, sink, src)
             sink_srcs[kd].add(ks)
 
+    def global_alias(a, b, ia, ib):
+        """Diamond HPBX>CLK / VPRX>HPSX vs the lift's BRANCH_/L_/R_/G_ spelling; returns
+        the cfg_raw key if the tile-anchored lift arc exists and is unused, else None."""
+        ra, ca, na = dwire(a)
+        rb, cb, nb = dwire(b)
+        ma, mb = _GL.match(na), None
+        if not ma:
+            return None
+        if ma.group(1) == "HPBX" and ib["exists"] and ib["raw"] is not None:
+            ent = cfg_by_sink.get((rb, cb, nb))
+            want = ("BRANCH_" + na,)
+        elif ma.group(1) == "VPRX" and (m2 := _GL.match(nb)) and m2.group(1) == "HPSX":
+            side = "L_" if cb < ca else "R_"
+            ent = cfg_by_sink.get((ra, ca, side + nb))
+            want = ("G_" + na,)
+        else:
+            return None
+        if ent is None or ent[0] not in want or ent[1] in g_used:
+            return None
+        g_used.add(ent[1])
+        return ent[1]
+
     # ---- pips ---------------------------------------------------------------
     d_arcs = set()
+    cfg_by_sink = {(r, c, sink): (src, ks_kd) for (ks_kd, (r, c, sink, src)) in cfg_raw.items()}
+    g_used = set()
     for n in O["nets"]:
         for a, b in n["arcs"]:
             ia, ib = wmap(a), wmap(b)
             cls = (re.sub(r"\d", "#", P.split_wire(a)[2]) + ">"
                    + re.sub(r"\d", "#", P.split_wire(b)[2]))
-            if not (ia["exists"] and ib["exists"]):
+            ga = None if (ia["exists"] and ib["exists"]) else global_alias(a, b, ia, ib)
+            if ga is not None:
+                d_arcs.add(ga)
+                v, why = "MATCH", "global_alias_pair"
+            elif not (ia["exists"] and ib["exists"]):
                 v, why = "ORACLE_ONLY", "wire_not_in_graph"
             else:
                 d_arcs.add((ia["raw"], ib["raw"]))
