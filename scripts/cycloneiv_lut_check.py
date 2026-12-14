@@ -3,7 +3,7 @@
 .vo lut_mask, per design.  Per mask bit: matched / missing (site off the geometry) / wrong.
 
 - Mask bit k of LE (X, Y, le): frame FX[X] + df(k), v = VY[Y] + DN[le] + s*dv(k), s = -1 for odd
-  LEs (EP4CE6 LE model, cycloneiv_le_locate.DK).
+  LEs (cycloneiv_le_locate.DK).
 - Arithmetic-mode cells (sum_lutc_input = cin) are scored too, as their own row.
 
   python3.15t scripts/cycloneiv_lut_check.py --designs 'gx150_*'
@@ -21,7 +21,7 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "scripts"))
 import cycloneiv_corpus as cc  # noqa: E402
 import cycloneiv_le_locate as ll  # noqa: E402
-import cycloneiv_route_learn as rl  # noqa: E402
+import cycloneiv_common as cm  # noqa: E402
 
 log = logging.getLogger("cycloneiv_lut_check")
 LOC = re.compile(r"^LCCOMB_X(\d+)_Y(\d+)_N(\d+)$")
@@ -32,7 +32,7 @@ def decode_mask(plane, geom, x, y, le):
         return None
     m = 0
     for k, (df, dv) in enumerate(ll.DK):
-        if rl.le_bit(plane, geom, x, y, le, df, dv):
+        if cm.le_bit(plane, geom, x, y, le, df, dv):
             m |= 1 << k
     return m
 
@@ -72,7 +72,7 @@ def main():
         h.setFormatter(logging.Formatter("%(message)s"))
         log.addHandler(h)
     names = cc.designs(a.designs)
-    geom = rl.one_geom(names)
+    geom = cm.one_geom(names)
     tot = collections.Counter()
     bad = []
     with ThreadPoolExecutor(a.workers) as ex:

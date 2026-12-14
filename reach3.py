@@ -5,9 +5,9 @@ Runs after reach2.py. Eight passes, each building one table:
 
   Pass 1  lut_symbolic      — expand each LUT's fn into a readable boolean
                               expression with real net names substituted in
-  Pass 2  ff_d_functions    — each FF's D input expressed as a symbolic formula
+  Pass 2  (ff_d_functions retired 2026-10-29: write-only, docs/schema-audit.md)
   Pass 3  shift_registers   — chains of FFs sharing a clock/enable (Q feeds next D)
-                              written into the 'patterns' + 'shift_reg_bits' tables
+                              written into the 'netlist_patterns' + 'shift_reg_bits' tables
   Pass 4  clock_crossings   — FFs whose input cone contains a FF on a different clock
   Pass 5  ebr_buses         — group block-RAM ports into write/read data/addr/ctrl buses
   Pass 6  net_stats         — fan-in, fan-out, is_clock, is_const, is_boundary per net
@@ -287,110 +287,6 @@ def pass_lut_symbolic(bs_id, max_depth):
     return len(insert_rows)
 
 
-# ---------------------------------------------------------------------------
-# Pass 2: ff_d_functions — symbolic D-input expression per FF
-# ---------------------------------------------------------------------------
-
-def pass_ff_d_functions(bs_id):
-    """
-    For every FF, express its D input as a human-readable formula.
-
-    Priority:
-      1. d = '1''b0' or '1''b1' → literal '0' or '1'
-      2. d is a LUT's output net → use lut_symbolic.expr for that LUT
-      3. d is a pad's input net  → use the pad label (e.g. "ADC_D0A")
-      4. otherwise               → use the raw net name (another FF's Q or unknown)
-
-    pad_inputs is filled from pad_ff_influence: which physical pads can
-    transitively reach this FF (regardless of how the D path is expressed).
-    """
-    ffd   = schema.ff_d_functions
-    t_ffs = schema.ffs
-    t_ls  = schema.lut_symbolic
-    t_lut = schema.luts
-    t_pad = schema.pad_map
-    t_pfi = schema.pad_ff_influence
-
-    with engine().begin() as conn:
-        # Load FFs
-        all_ffs = conn.execute(
-            select(t_ffs.c.cell, t_ffs.c.d, t_ffs.c.ce)
-            .where(t_ffs.c.bitstream == bs_id)
-        ).fetchall()
-
-        # Load symbolic expressions from pass 1
-        sym_rows = conn.execute(
-            select(t_ls.c.lut_cell, t_ls.c.expr, t_ls.c.depth)
-            .where(t_ls.c.bitstream == bs_id)
-        ).fetchall()
-        symbolic_by_lut = {r.lut_cell: (r.expr, r.depth) for r in sym_rows}
-
-        # Which LUT cell produces each net
-        lut_z_rows = conn.execute(
-            select(t_lut.c.cell, t_lut.c.z)
-            .where(and_(t_lut.c.bitstream == bs_id, t_lut.c.z != None))
-        ).fetchall()
-        lut_driving = {r.z: r.cell for r in lut_z_rows}
-
-        # Pad label by the net that comes in from that pad
-        pad_rows = conn.execute(
-            select(t_pad.c.net_in, t_pad.c.label)
-            .where(and_(t_pad.c.bitstream == bs_id, t_pad.c.net_in != None))
-        ).fetchall()
-        pad_label_by_net = {r.net_in: r.label for r in pad_rows}
-
-        # Which pads transitively reach each FF (from pad_ff_influence)
-        pfi_rows = conn.execute(
-            select(t_pfi.c.ff_cell, t_pfi.c.pad_label)
-            .where(t_pfi.c.bitstream == bs_id)
-            .order_by(t_pfi.c.ff_cell, t_pfi.c.pad_label)
-        ).fetchall()
-        pad_inputs_by_ff = {}
-        for r in pfi_rows:
-            pad_inputs_by_ff.setdefault(r.ff_cell, []).append(r.pad_label)
-
-        conn.execute(delete(ffd).where(ffd.c.bitstream == bs_id))
-
-        output_rows = []
-        for ff_row in all_ffs:
-            ff_cell = ff_row.cell
-            d_net   = ff_row.d
-
-            if d_net is None or d_net == "1'b0":
-                fn_expr    = '0'
-                expr_depth = 0
-            elif d_net == "1'b1":
-                fn_expr    = '1'
-                expr_depth = 0
-            elif d_net in lut_driving:
-                driving_lut         = lut_driving[d_net]
-                fn_expr, expr_depth = symbolic_by_lut.get(driving_lut, (d_net, 0))
-            elif d_net in pad_label_by_net:
-                fn_expr    = pad_label_by_net[d_net]
-                expr_depth = 0
-            else:
-                fn_expr    = d_net   # raw net name (another FF's Q or unresolved)
-                expr_depth = 0
-
-            pad_inputs = pad_inputs_by_ff.get(ff_cell)
-            output_rows.append({
-                "bitstream":  bs_id,
-                "ff_cell":    ff_cell,
-                "fn_expr":    fn_expr,
-                "depth":      expr_depth,
-                "pad_inputs": pad_inputs,
-            })
-
-        if output_rows:
-            conn.execute(_insert_ignore(ffd), output_rows)
-
-    return len(output_rows)
-
-
-# ---------------------------------------------------------------------------
-# Pass 3: shift_registers — detect FF chains with matching CLK + CE
-# ---------------------------------------------------------------------------
-
 def _find_buf_lut_shortcuts(lut_rows):
     """
     Return {input_net: output_net} for LUTs whose fn is a plain BUF (not INV).
@@ -524,7 +420,7 @@ def _walk_ff_chains(edges, ff_by_q_net):
 def pass_shift_registers(bs_id):
     t_ffs  = schema.ffs
     t_luts = schema.luts
-    t_pat  = schema.patterns
+    t_pat  = schema.netlist_patterns
     t_srb  = schema.shift_reg_bits
 
     with engine().begin() as conn:
@@ -709,7 +605,7 @@ _EBR_LETTER_TO_ROLE = {
 # The BSRAM site exposes THREE views of the same physical wires: an unsuffixed
 # set (single-port / SDP modes) and A-/B-suffixed sets (true dual-port).  Which
 # view is live depends on the configured mode, and all three are recorded in
-# ebr_ports — so bit_index carries a per-view offset to satisfy
+# hard_cell_ports — so bit_index carries a per-view offset to satisfy
 # UNIQUE(bitstream, block, bus_role, bit_index):
 #
 #     A-side  +0     B-side  +64     unsuffixed (single-port)  +128
@@ -766,15 +662,16 @@ def _classify_ebr_port(port_name):
 
 
 def pass_ebr_buses(bs_id):
-    t_ep = schema.ebr_ports
+    t_ep = schema.hard_cell_ports
     t_eb = schema.ebr_buses
 
     with engine().begin() as conn:
         conn.execute(delete(t_eb).where(t_eb.c.bitstream == bs_id))
 
+        # every memory-block port (EBR / BSRAM); the EFB's ports are not a bus
         ebr_port_rows = conn.execute(
-            select(t_ep.c.block, t_ep.c.port, t_ep.c.net)
-            .where(t_ep.c.bitstream == bs_id)
+            select(t_ep.c.cell.label("block"), t_ep.c.port, t_ep.c.net)
+            .where(and_(t_ep.c.bitstream == bs_id, t_ep.c.cell != "EFB"))
         ).fetchall()
 
         output_rows = []
@@ -821,7 +718,7 @@ def pass_net_stats(bs_id):
     t_lut = schema.luts
     t_ffs = schema.ffs
     t_pad = schema.pad_map
-    t_efb = schema.efb_ports
+    t_efb = schema.hard_cell_ports
     t_net = schema.nets
 
     with engine().begin() as conn:
@@ -885,7 +782,8 @@ def pass_net_stats(bs_id):
         ).fetchall()
         efb_rows = conn.execute(
             select(t_efb.c.net)
-            .where(and_(t_efb.c.bitstream == bs_id, t_efb.c.net != None))
+            .where(and_(t_efb.c.bitstream == bs_id, t_efb.c.cell == "EFB",
+                        t_efb.c.net != None))
         ).fetchall()
         boundary_nets = (
             {r.net_in  for r in pad_in_rows}
@@ -1233,13 +1131,6 @@ def main():
         lambda: pass_lut_symbolic(bs_id, args.depth)
     )
     print(f"  {n} LUT expressions  ({elapsed:.2f}s)")
-
-    # Pass 2 — FF D-input functions
-    n, elapsed = run_pass(
-        "Pass 2: FF D-input functions",
-        lambda: pass_ff_d_functions(bs_id)
-    )
-    print(f"  {n} FF functions  ({elapsed:.2f}s)")
 
     # Pass 3 — shift register detection
     result, elapsed = run_pass(

@@ -138,6 +138,7 @@ class ECP5Lift:
     """Routing-graph-backed lifter for one ECP5 device."""
 
     def __init__(self, device, build_dir=DEF_BUILD_DIR, dbroot=DEF_DBROOT):
+        self._native_ids = os.environ.get("PLURIBUS_TRELLIS_BACKEND", "native") != "so"
         if os.environ.get("PLURIBUS_TRELLIS_BACKEND", "native") == "so":
             if build_dir not in sys.path:
                 sys.path.insert(0, build_dir)
@@ -174,6 +175,9 @@ class ECP5Lift:
 
     # ---- node-key helpers --------------------------------------------------
     def wname_id(self, col, row, name):
+        if self._native_ids:
+            # native backend: wire id == name, so the per-lift name->id index is the identity
+            return name if self.rg.has_wire(col, row, name) else None
         key = (col, row)
         idx = self._wn_index.get(key)
         if idx is None:
@@ -260,7 +264,7 @@ class ECP5Lift:
 
     # ---- clock tree (#116) -------------------------------------------------
     # prjtrellis parks/positions these per referencing tile, so the tree never joins.
-    # Canonical node per physical wire; evidence: docs/ecp5-diamond-oracle.md "Clock tree".
+    # Canonical node per physical wire; evidence: docs/lattice/ecp5/ecp5-diamond-oracle.md "Clock tree".
     _CK_UNIQUE = re.compile(
         r"^G_(JPCLKT\d+|[TLR]DCC\d+CLKI|CLKI_[TLR]DCC\d+|CLKO_[TLR]DCC\d+"
         r"|VPFS\d+|HPFE\d+|HPFW\d+)$")
@@ -694,7 +698,7 @@ class ECP5Lift:
                         "lsr": resolve(pins.get("LSR"), "1'b0"),
                         "regset": senum.get(f"REG{j}.REGSET", enum_def[f"SLICE{sl}.REG{j}.REGSET"]),
                         "sd": sd,
-                        "gsr": senum.get("GSR", "DISABLED"),
+                        "gsr": senum.get("GSR", enum_def[f"SLICE{sl}.GSR"]),
                     })
 
         # Force net names for every resolved arc endpoint, including pad nodes

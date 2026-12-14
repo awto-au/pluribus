@@ -1,0 +1,534 @@
+design	family	reason
+gx150_cc_001	gx150	purpose-built decoder test (3 of 3 gx150_cc)
+gx150_cc_003	gx150	purpose-built decoder test (3 of 3 gx150_cc)
+gx150_cc_002	gx150	purpose-built decoder test (3 of 3 gx150_cc)
+gx150_ffc_033	gx150	purpose-built decoder test (30 of 120 gx150_ffc)
+gx150_ffc_049	gx150	purpose-built decoder test (30 of 120 gx150_ffc)
+gx150_ffc_039	gx150	purpose-built decoder test (30 of 120 gx150_ffc)
+gx150_ffc_105	gx150	purpose-built decoder test (30 of 120 gx150_ffc)
+gx150_ffc_092	gx150	purpose-built decoder test (30 of 120 gx150_ffc)
+gx150_ffc_017	gx150	purpose-built decoder test (30 of 120 gx150_ffc)
+gx150_ffc_018	gx150	purpose-built decoder test (30 of 120 gx150_ffc)
+gx150_ffc_028	gx150	purpose-built decoder test (30 of 120 gx150_ffc)
+gx150_ffc_042	gx150	purpose-built decoder test (30 of 120 gx150_ffc)
+gx150_ffc_089	gx150	purpose-built decoder test (30 of 120 gx150_ffc)
+gx150_ffc_091	gx150	purpose-built decoder test (30 of 120 gx150_ffc)
+gx150_ffc_059	gx150	purpose-built decoder test (30 of 120 gx150_ffc)
+gx150_ffc_058	gx150	purpose-built decoder test (30 of 120 gx150_ffc)
+gx150_ffc_102	gx150	purpose-built decoder test (30 of 120 gx150_ffc)
+gx150_ffc_006	gx150	purpose-built decoder test (30 of 120 gx150_ffc)
+gx150_ffc_118	gx150	purpose-built decoder test (30 of 120 gx150_ffc)
+gx150_ffc_068	gx150	purpose-built decoder test (30 of 120 gx150_ffc)
+gx150_ffc_035	gx150	purpose-built decoder test (30 of 120 gx150_ffc)
+gx150_ffc_022	gx150	purpose-built decoder test (30 of 120 gx150_ffc)
+gx150_ffc_083	gx150	purpose-built decoder test (30 of 120 gx150_ffc)
+gx150_ffc_062	gx150	purpose-built decoder test (30 of 120 gx150_ffc)
+gx150_ffc_025	gx150	purpose-built decoder test (30 of 120 gx150_ffc)
+gx150_ffc_106	gx150	purpose-built decoder test (30 of 120 gx150_ffc)
+gx150_ffc_076	gx150	purpose-built decoder test (30 of 120 gx150_ffc)
+gx150_ffc_008	gx150	purpose-built decoder test (30 of 120 gx150_ffc)
+gx150_ffc_077	gx150	purpose-built decoder test (30 of 120 gx150_ffc)
+gx150_ffc_104	gx150	purpose-built decoder test (30 of 120 gx150_ffc)
+gx150_ffc_014	gx150	purpose-built decoder test (30 of 120 gx150_ffc)
+gx150_ffc_097	gx150	purpose-built decoder test (30 of 120 gx150_ffc)
+gx150_ffc_096	gx150	purpose-built decoder test (30 of 120 gx150_ffc)
+gx150_rb_000	gx150	gate rb set (30 of 132 gx150_rb)
+gx150_rb_001	gx150	gate rb set (30 of 132 gx150_rb)
+gx150_rb_002	gx150	gate rb set (30 of 132 gx150_rb)
+gx150_rb_003	gx150	gate rb set (30 of 132 gx150_rb)
+gx150_rb_004	gx150	gate rb set (30 of 132 gx150_rb)
+gx150_rb_005	gx150	gate rb set (30 of 132 gx150_rb)
+gx150_rb_007	gx150	gate rb set (30 of 132 gx150_rb)
+gx150_rb_008	gx150	gate rb set (30 of 132 gx150_rb)
+gx150_rb_046	gx150	gate rb set (30 of 132 gx150_rb)
+gx150_rb_066	gx150	gate rb set (30 of 132 gx150_rb)
+gx150_rb_035	gx150	gate rb set (30 of 132 gx150_rb)
+gx150_rb_065	gx150	gate rb set (30 of 132 gx150_rb)
+gx150_rb_067	gx150	gate rb set (30 of 132 gx150_rb)
+gx150_rb_087	gx150	gate rb set (30 of 132 gx150_rb)
+gx150_rb_024	gx150	gate rb set (30 of 132 gx150_rb)
+gx150_rb_148	gx150	gate rb set (30 of 132 gx150_rb)
+gx150_rb_090	gx150	gate rb set (30 of 132 gx150_rb)
+gx150_rb_045	gx150	gate rb set (30 of 132 gx150_rb)
+gx150_rb_146	gx150	gate rb set (30 of 132 gx150_rb)
+gx150_rb_103	gx150	gate rb set (30 of 132 gx150_rb)
+gx150_rb_054	gx150	gate rb set (30 of 132 gx150_rb)
+gx150_rb_060	gx150	gate rb set (30 of 132 gx150_rb)
+gx150_rb_128	gx150	gate rb set (30 of 132 gx150_rb)
+gx150_rb_040	gx150	gate rb set (30 of 132 gx150_rb)
+gx150_rb_062	gx150	gate rb set (30 of 132 gx150_rb)
+gx150_rb_089	gx150	gate rb set (30 of 132 gx150_rb)
+gx150_rb_080	gx150	gate rb set (30 of 132 gx150_rb)
+gx150_rb_149	gx150	gate rb set (30 of 132 gx150_rb)
+gx150_rb_023	gx150	gate rb set (30 of 132 gx150_rb)
+gx150_rb_041	gx150	gate rb set (30 of 132 gx150_rb)
+gx150_smoke	gx150	purpose-built decoder test (1 of 1 gx150_smoke)
+gx150_sp_281	gx150	purpose-built decoder test (20 of 256 gx150_sp)
+gx150_sp_244	gx150	purpose-built decoder test (20 of 256 gx150_sp)
+gx150_sp_161	gx150	purpose-built decoder test (20 of 256 gx150_sp)
+gx150_sp_238	gx150	purpose-built decoder test (20 of 256 gx150_sp)
+gx150_sp_204	gx150	purpose-built decoder test (20 of 256 gx150_sp)
+gx150_sp_140	gx150	purpose-built decoder test (20 of 256 gx150_sp)
+gx150_sp_256	gx150	purpose-built decoder test (20 of 256 gx150_sp)
+gx150_sp_236	gx150	purpose-built decoder test (20 of 256 gx150_sp)
+gx150_sp_106	gx150	purpose-built decoder test (20 of 256 gx150_sp)
+gx150_sp_070	gx150	purpose-built decoder test (20 of 256 gx150_sp)
+gx150_sp_163	gx150	purpose-built decoder test (20 of 256 gx150_sp)
+gx150_sp_148	gx150	purpose-built decoder test (20 of 256 gx150_sp)
+gx150_sp_245	gx150	purpose-built decoder test (20 of 256 gx150_sp)
+gx150_sp_216	gx150	purpose-built decoder test (20 of 256 gx150_sp)
+gx150_sp_231	gx150	purpose-built decoder test (20 of 256 gx150_sp)
+gx150_sp_102	gx150	purpose-built decoder test (20 of 256 gx150_sp)
+gx150_sp_180	gx150	purpose-built decoder test (20 of 256 gx150_sp)
+gx150_sp_129	gx150	purpose-built decoder test (20 of 256 gx150_sp)
+gx150_sp_014	gx150	purpose-built decoder test (20 of 256 gx150_sp)
+gx150_sp_124	gx150	purpose-built decoder test (20 of 256 gx150_sp)
+gxbase_e1_46b	gxbase	seeded regression sample (10 of 2535)
+gxbase_po_ae16	gxbase	seeded regression sample (10 of 2535)
+gxbase_e116_7b	gxbase	seeded regression sample (10 of 2535)
+gxbase_e96_90b	gxbase	seeded regression sample (10 of 2535)
+gxbase_c13p0r20u0	gxbase	seeded regression sample (10 of 2535)
+gxbase_c26p2r0u14	gxbase	seeded regression sample (10 of 2535)
+gxbase_e116_67b	gxbase	seeded regression sample (10 of 2535)
+gxbase_pi_c14	gxbase	seeded regression sample (10 of 2535)
+gxbase_c29p0r0d3	gxbase	seeded regression sample (10 of 2535)
+gxbase_c23p0r3u0	gxbase	seeded regression sample (10 of 2535)
+gxbh_5f975bad7c	gxbh	seeded regression sample (10 of 4152)
+gxbh_15815f3b99	gxbh	seeded regression sample (10 of 4152)
+gxbh_017939ec66	gxbh	seeded regression sample (10 of 4152)
+gxbh_ae376959ab	gxbh	seeded regression sample (10 of 4152)
+gxbh_73852fa9ac	gxbh	seeded regression sample (10 of 4152)
+gxbh_71ff14e3e2	gxbh	seeded regression sample (10 of 4152)
+gxbh_8bab7f3bdf	gxbh	seeded regression sample (10 of 4152)
+gxbh_035bf6d16b	gxbh	seeded regression sample (10 of 4152)
+gxbh_28da2bb80d	gxbh	seeded regression sample (10 of 4152)
+gxbh_f1df6a9118	gxbh	seeded regression sample (10 of 4152)
+gxcanary_b	gxcanary	canary
+gxcanary_s	gxcanary	canary
+gxct_a_pos2_13sload	gxct	seeded regression sample (10 of 381)
+gxct_d_idle_bl08	gxct	seeded regression sample (10 of 381)
+gxct_b_sload_same	gxct	seeded regression sample (10 of 381)
+gxct_a_idle_lutff13	gxct	seeded regression sample (10 of 381)
+gxct_a_idle_lut11	gxct	seeded regression sample (10 of 381)
+gxct_a_pos_b01	gxct	seeded regression sample (10 of 381)
+gxct_b_clkpin_b1	gxct	seeded regression sample (10 of 381)
+gxct_c_sclr_same	gxct	seeded regression sample (10 of 381)
+gxct_b_idle_be	gxct	seeded regression sample (10 of 381)
+gxct_d_sload_one	gxct	seeded regression sample (10 of 381)
+gxct_e_regfb_sload	gxct	purpose-built: register feedback (LE_USE_REGISTER_FEEDBACK) + independent sload/ASDATA source on one LE (#183)
+gxhb_mac_in_b_reg	gxhb	pair builds, only evidence for MAC/PLL rules not yet found in code (ledger SPECIMEN_ONLY) (6 of 18 gxhb_mac)
+gxhb_mac_dyn_signa	gxhb	pair builds, only evidence for MAC/PLL rules not yet found in code (ledger SPECIMEN_ONLY) (6 of 18 gxhb_mac)
+gxhb_mac_signed_b	gxhb	pair builds, only evidence for MAC/PLL rules not yet found in code (ledger SPECIMEN_ONLY) (6 of 18 gxhb_mac)
+gxhb_mac_two_mult_w9	gxhb	pair builds, only evidence for MAC/PLL rules not yet found in code (ledger SPECIMEN_ONLY) (6 of 18 gxhb_mac)
+gxhb_mac_w9x18	gxhb	pair builds, only evidence for MAC/PLL rules not yet found in code (ledger SPECIMEN_ONLY) (6 of 18 gxhb_mac)
+gxhb_mac_null_seed	gxhb	pair builds, only evidence for MAC/PLL rules not yet found in code (ledger SPECIMEN_ONLY) (6 of 18 gxhb_mac)
+gxhb_macpa_dyn_signb	gxhb	pair builds, only evidence for MAC/PLL rules not yet found in code (ledger SPECIMEN_ONLY) (6 of 12 gxhb_macpa)
+gxhb_macpa_in_a_reg	gxhb	pair builds, only evidence for MAC/PLL rules not yet found in code (ledger SPECIMEN_ONLY) (6 of 12 gxhb_macpa)
+gxhb_macpa_signed_ab	gxhb	pair builds, only evidence for MAC/PLL rules not yet found in code (ledger SPECIMEN_ONLY) (6 of 12 gxhb_macpa)
+gxhb_macpa_mult_reg	gxhb	pair builds, only evidence for MAC/PLL rules not yet found in code (ledger SPECIMEN_ONLY) (6 of 12 gxhb_macpa)
+gxhb_macpa_w9	gxhb	pair builds, only evidence for MAC/PLL rules not yet found in code (ledger SPECIMEN_ONLY) (6 of 12 gxhb_macpa)
+gxhb_macpa_w10	gxhb	pair builds, only evidence for MAC/PLL rules not yet found in code (ledger SPECIMEN_ONLY) (6 of 12 gxhb_macpa)
+gxhb_macpb_null_seed	gxhb	pair builds, only evidence for MAC/PLL rules not yet found in code (ledger SPECIMEN_ONLY) (6 of 12 gxhb_macpb)
+gxhb_macpb_base	gxhb	pair builds, only evidence for MAC/PLL rules not yet found in code (ledger SPECIMEN_ONLY) (6 of 12 gxhb_macpb)
+gxhb_macpb_in_b_reg	gxhb	pair builds, only evidence for MAC/PLL rules not yet found in code (ledger SPECIMEN_ONLY) (6 of 12 gxhb_macpb)
+gxhb_macpb_w10	gxhb	pair builds, only evidence for MAC/PLL rules not yet found in code (ledger SPECIMEN_ONLY) (6 of 12 gxhb_macpb)
+gxhb_macpb_signed_b	gxhb	pair builds, only evidence for MAC/PLL rules not yet found in code (ledger SPECIMEN_ONLY) (6 of 12 gxhb_macpb)
+gxhb_macpb_mult_reg	gxhb	pair builds, only evidence for MAC/PLL rules not yet found in code (ledger SPECIMEN_ONLY) (6 of 12 gxhb_macpb)
+gxhb_pll_null_seed	gxhb	pair builds, only evidence for MAC/PLL rules not yet found in code (ledger SPECIMEN_ONLY) (6 of 22 gxhb_pll)
+gxhb_pll_freq25	gxhb	pair builds, only evidence for MAC/PLL rules not yet found in code (ledger SPECIMEN_ONLY) (6 of 22 gxhb_pll)
+gxhb_pll_c1m3	gxhb	pair builds, only evidence for MAC/PLL rules not yet found in code (ledger SPECIMEN_ONLY) (6 of 22 gxhb_pll)
+gxhb_pll_d3	gxhb	pair builds, only evidence for MAC/PLL rules not yet found in code (ledger SPECIMEN_ONLY) (6 of 22 gxhb_pll)
+gxhb_pll_m3	gxhb	pair builds, only evidence for MAC/PLL rules not yet found in code (ledger SPECIMEN_ONLY) (6 of 22 gxhb_pll)
+gxhb_pll_no_comp	gxhb	pair builds, only evidence for MAC/PLL rules not yet found in code (ledger SPECIMEN_ONLY) (6 of 22 gxhb_pll)
+gxhb_pllsite_4	gxhb	pair builds, only evidence for MAC/PLL rules not yet found in code (ledger SPECIMEN_ONLY) (6 of 6 gxhb_pllsite)
+gxhb_pllsite_1	gxhb	pair builds, only evidence for MAC/PLL rules not yet found in code (ledger SPECIMEN_ONLY) (6 of 6 gxhb_pllsite)
+gxhb_pllsite_3	gxhb	pair builds, only evidence for MAC/PLL rules not yet found in code (ledger SPECIMEN_ONLY) (6 of 6 gxhb_pllsite)
+gxhb_pllsite_2	gxhb	pair builds, only evidence for MAC/PLL rules not yet found in code (ledger SPECIMEN_ONLY) (6 of 6 gxhb_pllsite)
+gxhb_pllsite_8	gxhb	pair builds, only evidence for MAC/PLL rules not yet found in code (ledger SPECIMEN_ONLY) (6 of 6 gxhb_pllsite)
+gxhb_pllsite_5	gxhb	pair builds, only evidence for MAC/PLL rules not yet found in code (ledger SPECIMEN_ONLY) (6 of 6 gxhb_pllsite)
+gxhop_li_923670_s	gxhop	seeded regression sample (10 of 66)
+gxhop_r4_163382_s	gxhop	seeded regression sample (10 of 66)
+gxhop_null_seed_s	gxhop	seeded regression sample (10 of 66)
+gxhop_r4_161774_s	gxhop	seeded regression sample (10 of 66)
+gxhop_r4_966959_s	gxhop	seeded regression sample (10 of 66)
+gxhop_r4_165800_s	gxhop	seeded regression sample (10 of 66)
+gxhop_li_924773_s	gxhop	seeded regression sample (10 of 66)
+gxhop_c4_454870_s	gxhop	seeded regression sample (10 of 66)
+gxhop_li_1051847_s	gxhop	seeded regression sample (10 of 66)
+gxhop_li_955690_s	gxhop	seeded regression sample (10 of 66)
+gxll_22_26_s	gxll	seeded regression sample (10 of 240)
+gxll_24_16_s	gxll	seeded regression sample (10 of 240)
+gxll_12_06_s	gxll	seeded regression sample (10 of 240)
+gxll_22_18_s	gxll	seeded regression sample (10 of 240)
+gxll_30_00_s	gxll	seeded regression sample (10 of 240)
+gxll_04_24_s	gxll	seeded regression sample (10 of 240)
+gxll_18_16_s	gxll	seeded regression sample (10 of 240)
+gxll_12_20_s	gxll	seeded regression sample (10 of 240)
+gxll_20_12_s	gxll	seeded regression sample (10 of 240)
+gxll_06_04_s	gxll	seeded regression sample (10 of 240)
+gxll100x75_20_22_s	gxll100x75	seeded regression sample (10 of 240)
+gxll100x75_00_16_s	gxll100x75	seeded regression sample (10 of 240)
+gxll100x75_12_00_s	gxll100x75	seeded regression sample (10 of 240)
+gxll100x75_16_24_s	gxll100x75	seeded regression sample (10 of 240)
+gxll100x75_02_20_s	gxll100x75	seeded regression sample (10 of 240)
+gxll100x75_20_18_s	gxll100x75	seeded regression sample (10 of 240)
+gxll100x75_26_18_s	gxll100x75	seeded regression sample (10 of 240)
+gxll100x75_12_24_s	gxll100x75	seeded regression sample (10 of 240)
+gxll100x75_08_12_s	gxll100x75	seeded regression sample (10 of 240)
+gxll100x75_12_10_s	gxll100x75	seeded regression sample (10 of 240)
+gxlm_fan_10x10_10_u130A_u220A_i05_s	gxlm	seeded regression sample (10 of 836)
+gxlm_pB_10x10_18_08_i09_s	gxlm	seeded regression sample (10 of 836)
+gxlm_psw_10x10_30_u120C_i15_s	gxlm	seeded regression sample (10 of 836)
+gxlm_pC_10x10_14_10_i07_s	gxlm	seeded regression sample (10 of 836)
+gxlm_pD_10x10_28_24_i14_s	gxlm	seeded regression sample (10 of 836)
+gxlm_pD_10x10_16_22_i08_s	gxlm	seeded regression sample (10 of 836)
+gxlm_pC_10x10_08_18_i04_s	gxlm	seeded regression sample (10 of 836)
+gxlm_pD_10x10_02_20_i01_s	gxlm	seeded regression sample (10 of 836)
+gxlm_pB_10x10_28_14_i14_s	gxlm	seeded regression sample (10 of 836)
+gxlm_pD_10x10_24_28_i12_s	gxlm	seeded regression sample (10 of 836)
+gxm9k_b9_x110_y1_n0_base	gxm9k	seeded regression sample (40 of 831)
+gxm9k_hb9_k9	gxm9k	seeded regression sample (40 of 831)
+gxm9k_b8_k7	gxm9k	seeded regression sample (40 of 831)
+gxm9k_hb36_k10	gxm9k	seeded regression sample (40 of 831)
+gxm9k_b16_k5	gxm9k	seeded regression sample (40 of 831)
+gxm9k_h32_w1b2	gxm9k	seeded regression sample (40 of 831)
+gxm9k_hb16_k3	gxm9k	seeded regression sample (40 of 831)
+gxm9k_h32_w1b8	gxm9k	seeded regression sample (40 of 831)
+gxm9k_r9_x52_y20_n0_s1	gxm9k	seeded regression sample (40 of 831)
+gxm9k_b18_k6	gxm9k	seeded regression sample (40 of 831)
+gxm9k_b2_k5	gxm9k	seeded regression sample (40 of 831)
+gxm9k_b1_k11	gxm9k	seeded regression sample (40 of 831)
+gxm9k_hR8_s1	gxm9k	seeded regression sample (40 of 831)
+gxm9k_hb32_k0	gxm9k	seeded regression sample (40 of 831)
+gxm9k_d1_w1084b0	gxm9k	seeded regression sample (40 of 831)
+gxm9k_b9_x7_y10_n0_base	gxm9k	seeded regression sample (40 of 831)
+gxm9k_hb1_k6	gxm9k	seeded regression sample (40 of 831)
+gxm9k_hb18_k2	gxm9k	seeded regression sample (40 of 831)
+gxm9k_r9_x7_y1_n0_s1	gxm9k	seeded regression sample (40 of 831)
+gxm9k_h4_w1b3	gxm9k	seeded regression sample (40 of 831)
+gxm9k_b9_x110_y90_n0_base	gxm9k	seeded regression sample (40 of 831)
+gxm9k_d1_w5576b0	gxm9k	seeded regression sample (40 of 831)
+gxm9k_hb2_k13	gxm9k	seeded regression sample (40 of 831)
+gxm9k_h18_w1b17	gxm9k	seeded regression sample (40 of 831)
+gxm9k_b2_k8	gxm9k	seeded regression sample (40 of 831)
+gxm9k_d1_w3504b0	gxm9k	seeded regression sample (40 of 831)
+gxm9k_b9_k10	gxm9k	seeded regression sample (40 of 831)
+gxm9k_d1_w7429b0	gxm9k	seeded regression sample (40 of 831)
+gxm9k_w_x65_y40_n0_byteena	gxm9k	seeded regression sample (40 of 831)
+gxm9k_b9_x7_y70_n0_base	gxm9k	seeded regression sample (40 of 831)
+gxm9k_d1_w4421b0	gxm9k	seeded regression sample (40 of 831)
+gxm9k_w_cke_in_ena0	gxm9k	seeded regression sample (40 of 831)
+gxm9k_w_byteena	gxm9k	seeded regression sample (40 of 831)
+gxm9k_w_cke_out_none	gxm9k	seeded regression sample (40 of 831)
+gxm9k_h18_w0b2	gxm9k	seeded regression sample (40 of 831)
+gxm9k_b1_k5	gxm9k	seeded regression sample (40 of 831)
+gxm9k_b9_x23_y20_n0_base	gxm9k	seeded regression sample (40 of 831)
+gxm9k_d1_w6137b0	gxm9k	seeded regression sample (40 of 831)
+gxm9k_hb2_base	gxm9k	seeded regression sample (40 of 831)
+gxm9k_h18_w0b0	gxm9k	seeded regression sample (40 of 831)
+gxnb100x75d1_04_10_s	gxnb100x75d1	seeded regression sample (10 of 256)
+gxnb100x75d1_26_10_s	gxnb100x75d1	seeded regression sample (10 of 256)
+gxnb100x75d1_26_16_s	gxnb100x75d1	seeded regression sample (10 of 256)
+gxnb100x75d1_24_08_s	gxnb100x75d1	seeded regression sample (10 of 256)
+gxnb100x75d1_30_02_s	gxnb100x75d1	seeded regression sample (10 of 256)
+gxnb100x75d1_24_16_s	gxnb100x75d1	seeded regression sample (10 of 256)
+gxnb100x75d1_04_12_s	gxnb100x75d1	seeded regression sample (10 of 256)
+gxnb100x75d1_12_04_s	gxnb100x75d1	seeded regression sample (10 of 256)
+gxnb100x75d1_12_22_s	gxnb100x75d1	seeded regression sample (10 of 256)
+gxnb100x75d1_04_16_s	gxnb100x75d1	seeded regression sample (10 of 256)
+gxnb10x10d1_08_26_s	gxnb10x10d1	seeded regression sample (10 of 256)
+gxnb10x10d1_06_10_s	gxnb10x10d1	seeded regression sample (10 of 256)
+gxnb10x10d1_30_10_s	gxnb10x10d1	seeded regression sample (10 of 256)
+gxnb10x10d1_02_14_s	gxnb10x10d1	seeded regression sample (10 of 256)
+gxnb10x10d1_12_30_s	gxnb10x10d1	seeded regression sample (10 of 256)
+gxnb10x10d1_22_26_s	gxnb10x10d1	seeded regression sample (10 of 256)
+gxnb10x10d1_14_28_s	gxnb10x10d1	seeded regression sample (10 of 256)
+gxnb10x10d1_24_00_s	gxnb10x10d1	seeded regression sample (10 of 256)
+gxnb10x10d1_26_08_s	gxnb10x10d1	seeded regression sample (10 of 256)
+gxnb10x10d1_30_16_s	gxnb10x10d1	seeded regression sample (10 of 256)
+gxr4_s_r416_X47Y45	gxr4	seeded regression sample (10 of 48)
+gxr4_s_r49_X47Y45	gxr4	seeded regression sample (10 of 48)
+gxr4_s_r48_X47Y45	gxr4	seeded regression sample (10 of 48)
+gxr4_s_r433_X47Y45	gxr4	seeded regression sample (10 of 48)
+gxr4_s_r47_X47Y45	gxr4	seeded regression sample (10 of 48)
+gxr4_s_r40_X47Y45	gxr4	seeded regression sample (10 of 48)
+gxr4_s_r417_X30Y50	gxr4	seeded regression sample (10 of 48)
+gxr4_s_r410_X47Y45	gxr4	seeded regression sample (10 of 48)
+gxr4_s_r419_X47Y45	gxr4	seeded regression sample (10 of 48)
+gxr4_s_r41_X63Y32	gxr4	seeded regression sample (10 of 48)
+gxr4df_s_i13_X91Y73_from90_73_29	gxr4df	seeded regression sample (10 of 393)
+gxr4df_s_i20_X83Y35_from87_35_9	gxr4df	seeded regression sample (10 of 393)
+gxr4df_s_i0_X63Y41_from63_41_5	gxr4df	seeded regression sample (10 of 393)
+gxr4df_s_i27_X34Y52_from37_52_23	gxr4df	seeded regression sample (10 of 393)
+gxr4df_s_i32_X56Y41_from60_41_28	gxr4df	seeded regression sample (10 of 393)
+gxr4df_s_i26_X71Y46_from75_46_22	gxr4df	seeded regression sample (10 of 393)
+gxr4df_s_i19_X63Y61_from67_61_3	gxr4df	seeded regression sample (10 of 393)
+gxr4df_s_i3_X90Y52_from89_52_4	gxr4df	seeded regression sample (10 of 393)
+gxr4df_s_i2_X19Y27_from19_27_1	gxr4df	seeded regression sample (10 of 393)
+gxr4df_s_i13_X25Y53_from24_53_25	gxr4df	seeded regression sample (10 of 393)
+gxspec_pi_l28	gxspec	seeded regression sample (10 of 2534)
+gxspec_c02p1r0u14	gxspec	seeded regression sample (10 of 2534)
+gxspec_e1_27a	gxspec	seeded regression sample (10 of 2534)
+gxspec_e1_80a	gxspec	seeded regression sample (10 of 2534)
+gxspec_pi_a12	gxspec	seeded regression sample (10 of 2534)
+gxspec_c00p0l3u0	gxspec	seeded regression sample (10 of 2534)
+gxspec_pi_c7	gxspec	seeded regression sample (10 of 2534)
+gxspec_e87_90b	gxspec	seeded regression sample (10 of 2534)
+gxspec_e108_90b	gxspec	seeded regression sample (10 of 2534)
+gxspec_e83_1b	gxspec	seeded regression sample (10 of 2534)
+gxt0_b	gxt0	tier0 self-loop
+gxt0_s	gxt0	tier0 self-loop
+gxt1_c_n4_s	gxt1	seeded regression sample (10 of 12)
+gxt1_a_n0_s	gxt1	seeded regression sample (10 of 12)
+gxt1_b_n2_s	gxt1	seeded regression sample (10 of 12)
+gxt1_c_n2_s	gxt1	seeded regression sample (10 of 12)
+gxt1_d_n0_s	gxt1	seeded regression sample (10 of 12)
+gxt1_d_n4_s	gxt1	seeded regression sample (10 of 12)
+gxt1_c_n0_s	gxt1	seeded regression sample (10 of 12)
+gxt1_a_n4_s	gxt1	seeded regression sample (10 of 12)
+gxt1_b_n4_s	gxt1	seeded regression sample (10 of 12)
+gxt1_a_n2_s	gxt1	seeded regression sample (10 of 12)
+gx150_ffc_000	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_ffc_010	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_ffc_020	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_ffc_026	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_ffc_034	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_ffc_040	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_ffc_041	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_ffc_045	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_ffc_046	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_ffc_048	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_ffc_050	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_ffc_052	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_ffc_065	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_ffc_071	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_ffc_072	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_ffc_074	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_ffc_081	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_ffc_093	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_ffc_094	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_ffc_112	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_ffc_119	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_002	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_003	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_011	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_017	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_018	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_021	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_022	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_023	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_030	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_033	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_043	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_050	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_056	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_064	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_065	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_073	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_074	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_089	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_092	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_114	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_116	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_117	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_126	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_141	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_152	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_155	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_156	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_162	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_176	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_179	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_187	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_188	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_196	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_205	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_206	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_213	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_217	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_226	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_230	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_242	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_248	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_249	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_251	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_252	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_257	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_259	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_267	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_269	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_270	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_288	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_289	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_294	gx150	fast gate member (reference/gate_fast.tsv)
+gx150_sp_295	gx150	fast gate member (reference/gate_fast.tsv)
+hl_adder_1	hl	high-level corpus: known source structure
+hl_adder_10	hl	high-level corpus: known source structure
+hl_adder_2	hl	high-level corpus: known source structure
+hl_adder_3	hl	high-level corpus: known source structure
+hl_adder_4	hl	high-level corpus: known source structure
+hl_adder_5	hl	high-level corpus: known source structure
+hl_adder_6	hl	high-level corpus: known source structure
+hl_adder_7	hl	high-level corpus: known source structure
+hl_adder_8	hl	high-level corpus: known source structure
+hl_adder_9	hl	high-level corpus: known source structure
+hl_bigadd_1	hl	high-level corpus: known source structure
+hl_bigmac_1	hl	high-level corpus: known source structure
+hl_bigregs_1	hl	high-level corpus: known source structure
+hl_bigregs_2	hl	high-level corpus: known source structure
+hl_bigrom_1	hl	high-level corpus: known source structure
+hl_bigrom_2	hl	high-level corpus: known source structure
+hl_cmp_1	hl	high-level corpus: known source structure
+hl_cmp_2	hl	high-level corpus: known source structure
+hl_cmp_3	hl	high-level corpus: known source structure
+hl_cmp_4	hl	high-level corpus: known source structure
+hl_cmp_5	hl	high-level corpus: known source structure
+hl_cmp_6	hl	high-level corpus: known source structure
+hl_cmp_7	hl	high-level corpus: known source structure
+hl_cmp_8	hl	high-level corpus: known source structure
+hl_counter_1	hl	high-level corpus: known source structure
+hl_counter_10	hl	high-level corpus: known source structure
+hl_counter_11	hl	high-level corpus: known source structure
+hl_counter_12	hl	high-level corpus: known source structure
+hl_counter_2	hl	high-level corpus: known source structure
+hl_counter_3	hl	high-level corpus: known source structure
+hl_counter_4	hl	high-level corpus: known source structure
+hl_counter_5	hl	high-level corpus: known source structure
+hl_counter_6	hl	high-level corpus: known source structure
+hl_counter_7	hl	high-level corpus: known source structure
+hl_counter_8	hl	high-level corpus: known source structure
+hl_counter_9	hl	high-level corpus: known source structure
+hl_crc_1	hl	high-level corpus: known source structure
+hl_crc_2	hl	high-level corpus: known source structure
+hl_crc_3	hl	high-level corpus: known source structure
+hl_crc_4	hl	high-level corpus: known source structure
+hl_crc_5	hl	high-level corpus: known source structure
+hl_crc_6	hl	high-level corpus: known source structure
+hl_crc_7	hl	high-level corpus: known source structure
+hl_crc_8	hl	high-level corpus: known source structure
+hl_decoder_1	hl	high-level corpus: known source structure
+hl_decoder_2	hl	high-level corpus: known source structure
+hl_decoder_3	hl	high-level corpus: known source structure
+hl_dpath_1	hl	high-level corpus: known source structure
+hl_dpath_10	hl	high-level corpus: known source structure
+hl_dpath_2	hl	high-level corpus: known source structure
+hl_dpath_3	hl	high-level corpus: known source structure
+hl_dpath_4	hl	high-level corpus: known source structure
+hl_dpath_5	hl	high-level corpus: known source structure
+hl_dpath_6	hl	high-level corpus: known source structure
+hl_dpath_7	hl	high-level corpus: known source structure
+hl_dpath_8	hl	high-level corpus: known source structure
+hl_dpath_9	hl	high-level corpus: known source structure
+hl_fifo_1	hl	high-level corpus: known source structure
+hl_fifo_2	hl	high-level corpus: known source structure
+hl_fifo_3	hl	high-level corpus: known source structure
+hl_fifo_4	hl	high-level corpus: known source structure
+hl_fifo_5	hl	high-level corpus: known source structure
+hl_fifo_6	hl	high-level corpus: known source structure
+hl_fifo_7	hl	high-level corpus: known source structure
+hl_fifo_8	hl	high-level corpus: known source structure
+hl_fsm_1	hl	high-level corpus: known source structure
+hl_fsm_10	hl	high-level corpus: known source structure
+hl_fsm_11	hl	high-level corpus: known source structure
+hl_fsm_12	hl	high-level corpus: known source structure
+hl_fsm_13	hl	high-level corpus: known source structure
+hl_fsm_14	hl	high-level corpus: known source structure
+hl_fsm_2	hl	high-level corpus: known source structure
+hl_fsm_3	hl	high-level corpus: known source structure
+hl_fsm_4	hl	high-level corpus: known source structure
+hl_fsm_5	hl	high-level corpus: known source structure
+hl_fsm_6	hl	high-level corpus: known source structure
+hl_fsm_7	hl	high-level corpus: known source structure
+hl_fsm_8	hl	high-level corpus: known source structure
+hl_fsm_9	hl	high-level corpus: known source structure
+hl_lfsr_1	hl	high-level corpus: known source structure
+hl_lfsr_10	hl	high-level corpus: known source structure
+hl_lfsr_2	hl	high-level corpus: known source structure
+hl_lfsr_3	hl	high-level corpus: known source structure
+hl_lfsr_4	hl	high-level corpus: known source structure
+hl_lfsr_5	hl	high-level corpus: known source structure
+hl_lfsr_6	hl	high-level corpus: known source structure
+hl_lfsr_7	hl	high-level corpus: known source structure
+hl_lfsr_8	hl	high-level corpus: known source structure
+hl_lfsr_9	hl	high-level corpus: known source structure
+hl_mac_1	hl	high-level corpus: known source structure
+hl_mac_2	hl	high-level corpus: known source structure
+hl_mac_3	hl	high-level corpus: known source structure
+hl_mac_4	hl	high-level corpus: known source structure
+hl_mac_5	hl	high-level corpus: known source structure
+hl_mac_6	hl	high-level corpus: known source structure
+hl_mac_7	hl	high-level corpus: known source structure
+hl_mac_8	hl	high-level corpus: known source structure
+hl_mix_1	hl	high-level corpus: known source structure
+hl_mix_10	hl	high-level corpus: known source structure
+hl_mix_11	hl	high-level corpus: known source structure
+hl_mix_12	hl	high-level corpus: known source structure
+hl_mix_13	hl	high-level corpus: known source structure
+hl_mix_14	hl	high-level corpus: known source structure
+hl_mix_2	hl	high-level corpus: known source structure
+hl_mix_3	hl	high-level corpus: known source structure
+hl_mix_4	hl	high-level corpus: known source structure
+hl_mix_5	hl	high-level corpus: known source structure
+hl_mix_6	hl	high-level corpus: known source structure
+hl_mix_7	hl	high-level corpus: known source structure
+hl_mix_8	hl	high-level corpus: known source structure
+hl_mix_9	hl	high-level corpus: known source structure
+hl_mux_1	hl	high-level corpus: known source structure
+hl_mux_2	hl	high-level corpus: known source structure
+hl_mux_3	hl	high-level corpus: known source structure
+hl_mux_4	hl	high-level corpus: known source structure
+hl_mux_5	hl	high-level corpus: known source structure
+hl_mux_6	hl	high-level corpus: known source structure
+hl_pipe_1	hl	high-level corpus: known source structure
+hl_pipe_2	hl	high-level corpus: known source structure
+hl_pipe_3	hl	high-level corpus: known source structure
+hl_pipe_4	hl	high-level corpus: known source structure
+hl_pipe_5	hl	high-level corpus: known source structure
+hl_prienc_1	hl	high-level corpus: known source structure
+hl_prienc_2	hl	high-level corpus: known source structure
+hl_prienc_3	hl	high-level corpus: known source structure
+hl_ram_1	hl	high-level corpus: known source structure
+hl_ram_2	hl	high-level corpus: known source structure
+hl_ram_3	hl	high-level corpus: known source structure
+hl_ram_4	hl	high-level corpus: known source structure
+hl_ram_5	hl	high-level corpus: known source structure
+hl_ram_6	hl	high-level corpus: known source structure
+hl_ram_7	hl	high-level corpus: known source structure
+hl_ram_8	hl	high-level corpus: known source structure
+hl_regs_1	hl	high-level corpus: known source structure
+hl_regs_2	hl	high-level corpus: known source structure
+hl_regs_3	hl	high-level corpus: known source structure
+hl_regs_4	hl	high-level corpus: known source structure
+hl_regs_5	hl	high-level corpus: known source structure
+hl_regs_6	hl	high-level corpus: known source structure
+hl_regs_7	hl	high-level corpus: known source structure
+hl_regs_8	hl	high-level corpus: known source structure
+hl_rom_1	hl	high-level corpus: known source structure
+hl_rom_2	hl	high-level corpus: known source structure
+hl_rom_3	hl	high-level corpus: known source structure
+hl_rom_4	hl	high-level corpus: known source structure
+hl_rom_5	hl	high-level corpus: known source structure
+hl_rom_6	hl	high-level corpus: known source structure
+hl_shiftreg_1	hl	high-level corpus: known source structure
+hl_shiftreg_2	hl	high-level corpus: known source structure
+hl_shiftreg_3	hl	high-level corpus: known source structure
+hl_shiftreg_4	hl	high-level corpus: known source structure
+hl_shiftreg_5	hl	high-level corpus: known source structure
+hl_shiftreg_6	hl	high-level corpus: known source structure
+gxhb_mac_two_in_reg	gxhb	MAC control-group pair builds (clk/ce/clr invert, clear fast mux, sign register, data invert, N1 registers; ledger MA-004)
+gxhb_mac_two_mult_reg	gxhb	MAC control-group pair builds (clk/ce/clr invert, clear fast mux, sign register, data invert, N1 registers; ledger MA-004)
+gxhb_mac_two_out_reg	gxhb	MAC control-group pair builds (clk/ce/clr invert, clear fast mux, sign register, data invert, N1 registers; ledger MA-004)
+gxhb_macx_aclr	gxhb	MAC control-group pair builds (clk/ce/clr invert, clear fast mux, sign register, data invert, N1 registers; ledger MA-004)
+gxhb_macx_aclrglob	gxhb	MAC control-group pair builds (clk/ce/clr invert, clear fast mux, sign register, data invert, N1 registers; ledger MA-004)
+gxhb_macx_aclrinv	gxhb	MAC control-group pair builds (clk/ce/clr invert, clear fast mux, sign register, data invert, N1 registers; ledger MA-004)
+gxhb_macx_aclrloc	gxhb	MAC control-group pair builds (clk/ce/clr invert, clear fast mux, sign register, data invert, N1 registers; ledger MA-004)
+gxhb_macx_base0	gxhb	MAC control-group pair builds (clk/ce/clr invert, clear fast mux, sign register, data invert, N1 registers; ledger MA-004)
+gxhb_macx_clkinv	gxhb	MAC control-group pair builds (clk/ce/clr invert, clear fast mux, sign register, data invert, N1 registers; ledger MA-004)
+gxhb_macx_dynsab	gxhb	MAC control-group pair builds (clk/ce/clr invert, clear fast mux, sign register, data invert, N1 registers; ledger MA-004)
+gxhb_macx_ena	gxhb	MAC control-group pair builds (clk/ce/clr invert, clear fast mux, sign register, data invert, N1 registers; ledger MA-004)
+gxhb_macx_enainv	gxhb	MAC control-group pair builds (clk/ce/clr invert, clear fast mux, sign register, data invert, N1 registers; ledger MA-004)
+gxhb_macx_invda	gxhb	MAC control-group pair builds (clk/ce/clr invert, clear fast mux, sign register, data invert, N1 registers; ledger MA-004)
+gxhb_macx_invdb	gxhb	MAC control-group pair builds (clk/ce/clr invert, clear fast mux, sign register, data invert, N1 registers; ledger MA-004)
+gxhb_macx_plain	gxhb	MAC control-group pair builds (clk/ce/clr invert, clear fast mux, sign register, data invert, N1 registers; ledger MA-004)
+gxhb_macx_sregab	gxhb	MAC control-group pair builds (clk/ce/clr invert, clear fast mux, sign register, data invert, N1 registers; ledger MA-004)
+gxhb_macx_sregb	gxhb	MAC control-group pair builds (clk/ce/clr invert, clear fast mux, sign register, data invert, N1 registers; ledger MA-004)

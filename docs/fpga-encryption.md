@@ -12,33 +12,72 @@ Which families can encrypt, how to tell an encrypted stream from a mis-decode, a
 | ECP5 | No encrypted primary image | `docs/ecp5/diamond-mining-findings.md` section 8 |
 | MachXO2, Gowin, Anlogic | Not checked | - |
 
-- So a Cyclone IV stream whose container and frame CRCs validate is cleartext (frame CRCs are over cleartext; `docs/cycloneiv-bitstream.md`). No Cyclone IV stream needs a key to lift.
+- So a Cyclone IV stream whose container and frame CRCs validate is cleartext (frame CRCs are over cleartext; `docs/altera/cycloneIV/cycloneiv-bitstream.md`). No Cyclone IV stream needs a key to lift.
 - On the families that encrypt, the key is never in the file. It is programmed into the device once, over JTAG. A field update only carries the already-encrypted file.
 
-## Cyclone V: encrypted or mis-decoded?
+## Cyclone V: compressed, opaque, or encrypted?
 
-Question: is an image whose CRAM fails to decode encrypted, or mis-decoded? Detection only: no key handling, no key recovery, no licence workaround.
-Tool: `scripts/cyclonev_encryption_probe.py` (sections `opt align stats pair`), log `tmp/logs/cyclonev_encryption_probe.log`, tests `tests/test_cyclonev_encryption_probe.py`.
-Measured 2026-10-24 on base commit `8caf88fd5`; inputs are 4 third-party flash images (die byte 0x05 x2, 0x13 x2; never committed) against 254 Quartus 25.1 Lite streams (236 corpus + 18 per-die SFL, compressed and uncompressed) and 5 third-party Quartus-built streams from older toolchains (v0.11-v0.16, `.rbf` published by the vendor, in `tmp/thirdparty/`, gitignored).
+Question: what does the actual Cyclone V format prove before statistical
+diagnostics are considered? Detection only: no key handling, no key recovery,
+no licence workaround. Tool: `scripts/cyclonev_encryption_probe.py` (sections
+`markers opt align stats pair`), log `tmp/logs/cyclonev_encryption_probe.log`,
+tests `tests/test_cyclonev_encryption_probe.py`.
+Measured initially 2026-10-24 on base commit `8caf88fd5`; inputs were 4
+third-party flash images (die byte 0x05 x2, 0x13 x2; never committed) against
+254 Quartus 25.1 Lite streams (236 corpus + 18 per-die SFL, compressed and
+uncompressed) and 5 third-party Quartus-built streams from older toolchains.
+Coverage was extended on 2026-10-31 to **all 8 unique Lightbridge Cyclone V
+images** (m1900 x3, m2000 x3, m2002 x2) against 236 compressed and 268
+uncompressed local Quartus controls. m2003 is byte-identical to m2000 2322.
 
-### Verdict: ENCRYPTED (strong circumstantial; no oracle)
+### Verdict: COMPRESSED marker confirmed; CRAM opaque; encryption unconfirmed
 
-- Not a mis-decode: every alignment fails the CRC16 chain, header/PRAM are a valid compressed Cyclone V stream.
-- Not plain Cyclone V coding: CRAM is statistically indistinguishable from uniform random at 2-4.7 MB.
-- Not settled: no encrypted reference exists, so the option-bit meaning and the stream layout are inference.
+- Definitive format result: all 8 images have option-RAM strip 6 bit 35
+  `COMPRESSION_DIS=0`, a valid option CRC, valid PRAM CRC chains and the last
+  PRAM marker `2a c5 01`. They are marked as compressed Cyclone V streams.
+- Definitive failure result: after applying the verified nibble decompressor,
+  none has the required first CRAM marker `84 3e 01` or a valid CRAM CRC chain
+  under the alignment search. Their CRAM is opaque to the plaintext compressed
+  format.
+- Secondary diagnostic: every CRAM is statistically indistinguishable from
+  uniform random at 1.98-4.75 MB. This is consistent with encryption, but is not
+  an encryption marker.
+- Not settled: the encryption option bit has not been identified and no
+  known-encrypted reference exists. The defensible classification is therefore
+  **compressed flag set; CRAM opaque; encryption likely but unconfirmed**.
 
 | Test | Result | Strength |
 |---|---|---|
-| 4-bit shift (extra leading `0xF` nibble) | only shift 4 gives sync + option-RAM CRC16; PRAM 64 frames x 524 B CRC-valid after realign | structural |
-| Shift persists into CRAM? | 8 bit offsets x 33 byte deltas x {nibble-coded, raw}, 272 trials per image, frame size 64..2048, 3 chained CRC16 frames: 0 hits. Same search on a Quartus stream hits at (0,0); on random bytes 0 hits | structural; detector validated |
+| Compression marker | `COMPRESSION_DIS=0` on all 8 images | definitive format flag |
+| Header / PRAM markers | option CRC valid; every PRAM frame CRC-valid; final PRAM starts `2ac501` (air: 64 x 524 B; ground: 58 x 916 B) | definitive structure |
+| First decoded CRAM marker | expected `843e01`; observed eight different non-matching values | definitive plaintext-format failure |
+| 4-bit shift (extra leading `0xF` nibble) | on all 8 images, only shift 4 gives sync + option-RAM CRC16 | structural |
+| Shift persists into CRAM? | 8 bit offsets x 33 byte deltas x {nibble-coded, raw}, 272 trials per image, frame size 64..2048, 3 chained CRC16 frames: 0 hits on every image. The same search on a Quartus stream hits a 524-byte chain; on random bytes it gives 0 | structural; detector validated |
 | Byte entropy / chi-square | H = 7.9999-8.0; z (byte, nibble, byte-pair) all within +-1.8 over 2.0-4.7 MB; lag 1..16 autocorrelation <= 0.002; ones fraction 0.4998-0.5002 | statistical, strong |
 | Same stats, Quartus CRAM | H 1.8-2.4; z 2.5e6..8.8e7 | control |
 | Same stats, maximum-entropy zero-suppressed synthetic data (nibble density 0.05..1.0) | H <= 7.971 (density 0.4); byte z >= 2264, pair z >= 491 | control: no plain coding of any density looks uniform |
-| Repeated 16-byte blocks | 0 duplicate aligned (123,595 blocks), 0 duplicate at any offset (first 2M windows); Quartus CRAM: 74-91% of aligned blocks repeat; Quartus PRAM 71-73% | not ECB |
+| Repeated 16-byte blocks | 0 duplicate aligned blocks and 0 duplicates at any offset in the first 2M windows of each of the 8 images; Quartus CRAM: 74-91% of aligned blocks repeat; Quartus PRAM 71-73% | not ECB |
 | Two builds of one module, equal offsets | 0.3901% identical bytes (random 0.3906%); 0 identical 16-byte blocks at equal or any offset; XOR of the two CRAMs H = 7.9999 | no shared keystream/IV visible |
 | PRAM | cleartext: valid CRC16, 97.4% of bytes equal a Quartus same-die PRAM, same statistics as Quartus PRAM | only CRAM is opaque |
 | Header length field | `(field + 1428) / 4` equals the non-`0xFF` extent from file start within 0.5 B in all 4 images: the declared length covers the whole opaque stream, there is no `0xFF` tail and no extra block | structural |
 | Granularity | stream length is not a multiple of 16 B from CRAM start (rem 6 B); one image ends on an odd nibble | weak; against ECB/CBC-with-padding, fits a keystream-style mode |
+
+Per-image marker run:
+
+| Image | `COMPRESSION_DIS` | Option CRC | Last PRAM | Decoded first CRAM | Expected | CRC-chain hits / 272 |
+|---|---:|---|---|---|---|---:|
+| m1900 2107 | 0 | valid | `2ac501` | `de000e` | `843e01` | 0 |
+| m1900 2144 | 0 | valid | `2ac501` | `bdd0aa` | `843e01` | 0 |
+| m1900 2322 | 0 | valid | `2ac501` | `0f0760` | `843e01` | 0 |
+| m2000 2107 | 0 | valid | `2ac501` | `1e0100` | `843e01` | 0 |
+| m2000 2321 | 0 | valid | `2ac501` | `b00540` | `843e01` | 0 |
+| m2000/m2003 2322 | 0 | valid | `2ac501` | `002fa0` | `843e01` | 0 |
+| m2002 2107 | 0 | valid | `2ac501` | `0c2000` | `843e01` | 0 |
+| m2002 2109 | 0 | valid | `2ac501` | `760da0` | `843e01` | 0 |
+
+The entropy, autocorrelation and repeated-block results remain useful only after
+this marker classification: they rank encryption above an unknown plaintext
+codec, but do not prove it.
 
 ### Option RAM, image vs Quartus (die-independent bits)
 
@@ -62,9 +101,51 @@ Strip.bit as in "Format". Quartus = every one of 254 streams (+5 older-toolchain
 - Cyclone V handbook vol. 1 (Configuration, Design Security) and AN 556: AES-256, hardware decryptor; Cyclone V uses one user 256-bit key (the other 256 bits are fixed in silicon); the key is never stored in the file.
 - Order is compress, then encrypt; the device decrypts, then decompresses. FPP needs DCLK up to 4x the data rate with AES.
 - Volatile/non-volatile key modes accept unencrypted files (board test) unless the tamper bit is set; no-key devices reject encrypted files. Key state is readable over JTAG with `KEY_VERIFY` (9-bit register for 28 nm: no key `000000000`, volatile `100011001`, non-volatile `011101000`).
-- NOT documented anywhere found (handbook, AN 556, Mistral, `quartus_cpf --help`, public code search): position or polarity of any encryption/security option bit, IV or header block, cipher mode, encrypted frame layout. Mistral models `opt_a` / `opt_b` as opaque; its only encryption-named bit is the unrelated `cvp_data_encrypted`.
-- A hobby script that wraps `quartus_cpf --key` claims "AES-256 CBC": unsourced.
+- AN 556 now explicitly identifies CBC as the 28 nm AES mode. Still not
+  documented anywhere found (handbook, AN 556, Mistral,
+  `quartus_cpf --help`, public code search): position or polarity of any
+  encryption/security option bit, IV or header block, or encrypted frame
+  layout. Mistral models `opt_a` / `opt_b` as opaque; its only
+  encryption-named bit is the unrelated `cvp_data_encrypted`.
 - Copy of AN 556: `sources/altera/AN556_design_security.pdf` (manifest in `sources/README.md`).
+
+### Has Cyclone V design security been broken?
+
+Status checked 2026-10-31: **no published Cyclone V-specific complete break was
+found** in the primary literature searched. That is an absence-of-evidence
+result, not proof that no private or unpublished attack exists. It also does
+not prove that these DJI images use the Altera design-security engine.
+
+- AES-256 itself is not the weak point. Altera documents Cyclone V as a 28 nm
+  device using AES-256 in CBC mode. AN 556 documents keyed HMAC authentication
+  for the later 20 nm generation, not for the 28 nm row. Thus Cyclone V has a
+  credible confidentiality primitive but not the documented authenticated-
+  encryption construction of the later parts. Configuration CRC is error
+  detection, not a cryptographic message-authentication code.
+- Physical key extraction is a credible attack class. A published power/EM
+  side-channel evaluation recovered the complete configuration AES keys from
+  Altera Stratix II and Stratix III devices in a few hours. That result is not a
+  Cyclone V break and cannot simply be transferred to its different silicon,
+  but it shows why “AES-256” does not by itself establish resistance to an
+  attacker holding a board.
+- The widely cited *Unpatchable Silicon* configuration attack is against
+  Xilinx 7-series and Virtex-6 devices, not Cyclone V. It is not evidence that
+  this Altera format has been decrypted.
+
+Practical reading for Lightbridge:
+
+| Attacker / question | Assessment |
+|---|---|
+| Firmware or flash dump only | If the opaque CRAM really is AES-256 under a non-trivial device key, brute-force decryption is infeasible. |
+| Board plus power/EM lab | Unknown for Cyclone V; older Altera generations make side-channel key recovery plausible enough to test, not proven. |
+| Modify an encrypted image | The documented 28 nm scheme lacks a keyed authentication layer, but no practical Cyclone V modification oracle was found; format checks and CRCs still have to be satisfied. |
+| DJI image specifically | Still conditional: the marker work proves compressed-but-opaque CRAM, not AES use, key mode, or tamper-fuse state. |
+
+Primary references: Altera Cyclone V handbook, *Design Security*; Altera
+AN 556, *Using the Design Security Features in Altera FPGAs*; Moradi et al.,
+*Physical Security Evaluation of the Bitstream Encryption Mechanism of Altera
+Stratix II and Stratix III FPGAs* (ACM TRETS, DOI 10.1145/2629462); Ender et al.,
+*The Unpatchable Silicon* (USENIX Security 2020).
 
 ### What would settle it (no bypass needed)
 

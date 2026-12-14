@@ -61,8 +61,8 @@ def _load_fixture():
     eng = _eng()
     with eng.begin() as c:
         c.execute(text(
-            "INSERT INTO bitstreams (label, filename, device, package) "
-            "VALUES ('TEST','test.config','LCMXO2-1200','TQFP100')"))
+            "INSERT INTO bitstreams (label, filename, device, package, family) "
+            "VALUES ('TEST','test.config','LCMXO2-1200','TQFP100','machxo2')"))
         bs = c.execute(
             text("SELECT id FROM bitstreams WHERE label='TEST'")).fetchone()[0]
 
@@ -84,10 +84,12 @@ def _load_fixture():
             "INSERT INTO pad_map (bitstream,pin,label,direction,net_in,net_out) "
             "VALUES (:b,20,'OUT_A','out',NULL,'n80')"), {"b": bs})
 
-        # efb_ports: JUPDATE -> n307
+        # hard_cells / hard_cell_ports: EFB.JUPDATE -> n307
         c.execute(text(
-            "INSERT INTO efb_ports (bitstream,port_name,net) "
-            "VALUES (:b,'JUPDATE','n307')"), {"b": bs})
+            "INSERT INTO hard_cells (bitstream,cell,kind) VALUES (:b,'EFB','EFB')"), {"b": bs})
+        c.execute(text(
+            "INSERT INTO hard_cell_ports (bitstream,cell,port,direction,net) "
+            "VALUES (:b,'EFB','JUPDATE','out','n307')"), {"b": bs})
 
         # ffs
         c.execute(text(
@@ -105,11 +107,11 @@ def _load_fixture():
                 "INSERT INTO reachability (bitstream,src,dst,min_hops) "
                 "VALUES (:b,'n307',:d,:h)"), {"b": bs, "d": dst, "h": hops})
 
-        # patterns + shift_reg_bits: one 2-bit shift register
+        # netlist_patterns + shift_reg_bits: one 2-bit shift register
         detail = json.dumps({"length": 2, "clk_net": "clk0", "ce_net": "1'b1",
                              "head_ff": "sr0", "tail_ff": "sr1"})
         pat_id = c.execute(text(
-            "INSERT INTO patterns (bitstream,pattern_type,label,detail) "
+            "INSERT INTO netlist_patterns (bitstream,pattern_type,label,detail) "
             "VALUES (:b,'shift_reg','shift_reg_0',:d) RETURNING id"),
             {"b": bs, "d": detail}).fetchone()[0]
         for bi, (ff, q) in enumerate((("sr0", "q0"), ("sr1", "q1"))):
@@ -121,7 +123,7 @@ def _load_fixture():
 
         # a non-shift pattern too, so patterns() filtering is exercised
         c.execute(text(
-            "INSERT INTO patterns (bitstream,pattern_type,label,detail) "
+            "INSERT INTO netlist_patterns (bitstream,pattern_type,label,detail) "
             "VALUES (:b,'const_ff','ff_x',:d)"),
             {"b": bs, "d": json.dumps({"stuck_value": "0"})})
 

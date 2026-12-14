@@ -38,12 +38,12 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "scripts"))
-CORPUS = REPO / "corpus" / "cyclonev"
+CORPUS = REPO / "corpus" / os.environ.get("PLURIBUS_CV_CORPUS", "cyclonev")   # PLURIBUS_CV_CORPUS / _DEVICE: other die
 WORK = REPO / "tmp" / "simcheck"
 LOG = REPO / "tmp" / "logs" / "cyclonev_lifted_sim_check.log"
 SIMLIB = Path("/mnt/2tb/opt/altera/quartus-25.1/quartus/eda/sim_lib")
 PRIMS = SIMLIB / "altera_primitives.v"
-DEVICE = "5CEBA4U19C8"
+DEVICE = os.environ.get("PLURIBUS_CV_DEVICE", "5CEBA4U19C8")
 FPLL_MODEL = REPO / "lifters" / "data" / "cyclonev_fpll_model.v"
 MAC_MODEL = REPO / "lifters" / "data" / "cyclonev_mac_model.v"
 PLL_GUARD_PS = 200   # vendor vs our VCO edges differ by <= a few ps (1 ps rounding); 200 ps keeps samples clear
@@ -93,7 +93,7 @@ SUPPORTED = {"cyclonev_lcell_comb", "cyclonev_io_ibuf", "cyclonev_io_obuf", "cyc
              "cyclonev_mac"}                                 # DSP: our model (lifters/data/cyclonev_mac_model.v)
 # Step limits (lift / iverilog / vvp), https://github.com/awto-au/awto-dan/issues/53:
 # - STALL_S: no CPU progress for 60 s = hung (primary guard).
-# - OVERALL_S: backstop = 3x the measured cold worst step; measurement in awtoau/pluribus#121.
+# - OVERALL_S: backstop = 3x the measured cold worst step; measurement in awto-au/pluribus#121.
 STALL_S = 60
 OVERALL_S = 125
 STEP_LOG = []       # (tool, seconds) of every finished step

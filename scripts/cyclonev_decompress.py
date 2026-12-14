@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Cyclone V compressed .rbf -> uncompressed .rbf, byte-identical to quartus_cpf's own output.
 
-Format (docs/cyclonev-compressed-rbf.md), offsets relative to the 'jjjj' sync S:
+Format (docs/altera/cycloneV/cyclonev-compressed-rbf.md), offsets relative to the 'jjjj' sync S:
 - S-0x80..S   0xFF preamble.  S+4..S+0xa4 option RAM (32 strips x 40 bits, bit-transposed),
               S+0xa6 CRC16 of S+4..S+0xa6, then 0xFF fill.  Raw in both modes.
 - PRAM frames (F bytes, CRC16 last 2) start at S+F-24; the last starts 2a c5 01.  Raw.
@@ -26,9 +26,10 @@ LAST_CRAM = bytes.fromhex("429f00")
 NV = [bin(k).count("1") for k in range(16)]
 # Longest 0xFF tail quartus_cpf writes after the postamble (276..452 over 7 dies); more = padding.
 MAX_FF_TAIL = 1024
-# Encryption tell: coded CRAM entropy over the first 64 KiB (Quartus compressed: <= 2.5).
+# Diagnostic only: opaque CRAM is high-entropy while the Quartus compressed controls here are not.
+# This is not an encryption marker and must not be used as a definitive encryption classifier.
 ENTROPY_PROBE = 1 << 16
-ENCRYPTED_ENTROPY = 7.9
+OPAQUE_ENTROPY = 7.9
 
 
 def _crc_table():
@@ -194,8 +195,8 @@ def cram_check(u, start, raw=None):
         if raw:
             e = entropy(raw[:ENTROPY_PROBE])
             msg += f"; coded CRAM byte entropy {e:.3f} bits/byte"
-            if e > ENCRYPTED_ENTROPY:
-                msg += " (Quartus-compressed CRAM <= 2.5): looks encrypted"
+            if e > OPAQUE_ENTROPY:
+                msg += " (Quartus-compressed controls <= 2.5): opaque/random-like CRAM; encryption unproven"
         raise FormatError(msg)
     for g in range(64, 0x10000, 4):
         if crc_ok(u, start, g) and crc_ok(u, start + g, g):

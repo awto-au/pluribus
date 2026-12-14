@@ -80,6 +80,7 @@ and only its contents are, since it documents that the config exists.
 |-----------|-------|------|--------|--------|
 | `aw2-2d82auto/` | Hantek 2D82AUTO | LCMXO2-1200HC TQFP100 | machxo2 | production |
 | `cynthion-r1/` | GSG Cynthion r1.x | LFE5U-12F BG256 | ecp5 | stub — pins.tsv + ECP5 lifter pending (#9/#15) |
+| *(moved)* | DJI Lightbridge ground FPGA (m2001) | EP4CGX150 F672 | cycloneiv_clean | lives in awto-au/awto-dji `fpga/m2001/board/` (pins.tsv, nets.tsv, blocks.json); not a `load.py --board` config |
 
 ## Adding a new board
 

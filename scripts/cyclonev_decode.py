@@ -4,7 +4,7 @@
 No mistral-cv. Tables come from scripts/cyclonev_native_tables.py (Mistral `data/` text as bootstrap
 source). Output grammar is the one lifters/cyclonev_lift.py reads (m/o/r/s/i lines).
 Oracle-backed corrections to the bootstrap tables: scripts/cyclonev_native_overrides.py.
-Format, verification and gaps: docs/cyclonev-native-decoder.md.
+Format, verification and gaps: docs/altera/cycloneV/cyclonev-native-decoder.md.
 
   python3.15t scripts/cyclonev_decode.py IN.rbf OUT.bt [--device 5CEBA4U19C8] [--no-overrides] [--claims OUT.json]
 """
@@ -205,6 +205,27 @@ def cd_crc16(buf):
     return crc16(bytes(buf))
 
 
+# Option-RAM die byte: strip 6, bits 19..26, LSB first (= low byte of the Mistral variant idcode).
+# Evidence: 0x05 in every e50f corpus .rbf, 0x13 in the 5CEBA7 builds (docs/altera/cycloneV/cyclonev-ddb-format.md "Die map").
+DIE_BYTE_STRIP, DIE_BYTE_BIT0 = 6, 19
+DEVICE_BY_DIE_BYTE = {0x05: "5CEBA4U19C8", 0x13: "5CEBA7U19C8"}
+
+
+def die_byte(data):
+    a = np.frombuffer(data, np.uint8, count=0x84 + 4 * 40)
+    return sum(1 << k for k in range(8)
+               if a[0x84 + (DIE_BYTE_STRIP >> 3) + ((DIE_BYTE_BIT0 + k) << 2)] & (0x80 >> (DIE_BYTE_STRIP & 7)))
+
+
+def detect_device(data):
+    """Representative model name for the die byte of an uncompressed-header .rbf; ContainerError if unsupported."""
+    db = die_byte(data)
+    if db not in DEVICE_BY_DIE_BYTE:
+        raise ContainerError(f"option-RAM die byte {db:#04x}: no tables for this die (known: "
+                             + ", ".join(f"{k:#04x}={v}" for k, v in sorted(DEVICE_BY_DIE_BYTE.items())) + ")")
+    return DEVICE_BY_DIE_BYTE[db]
+
+
 def load_rbf(tables, data, geo=None, need_framed=False, strict=True):
     geo = geo or Geometry(tables["geom"])
     b = Bits(geo)
@@ -213,6 +234,8 @@ def load_rbf(tables, data, geo=None, need_framed=False, strict=True):
     if len(a) < geo.cram_off:
         raise ContainerError(f"rbf too short ({len(a)} < {geo.cram_off}): wrong die?")
     b.problems = container_problems(a, geo)
+    if len(a) >= 0x84 + 4 * 40 and die_byte(data) != tables["model"]["idcode"] & 0xFF:
+        b.problems.append(f"die byte {die_byte(data):#04x} != model {tables['model']['name']} ({tables['model']['idcode'] & 0xFF:#04x})")
     if strict and b.problems:
         raise ContainerError("not a Cyclone V .rbf of this die: " + "; ".join(b.problems) + " (--force to decode anyway)")
     # ORAM: 32 strips x 40 bits
@@ -631,6 +654,11 @@ class Model:
                             ("T_DSP", "DSP", "dsp")):
             tiles = [(p, self.pos2bit(p), -1) for p in t["pos"][tp]]
             res += self._decode_group(key, self.mux[mk], tiles, "cram", S)
+        return res + self.pram_settings(S, with_dcram=True)
+
+    def pram_group_list(self):
+        """[(block key, mux-list key, [(pos, pram base, variant)], mode)] for every PRAM-resident block."""
+        t = self.t
         pram_groups = []
         gp = [(r["pos"], r["pram"], (r["pram"] >> 24) & 1) for r in t["iob"] if r["idx"] == 0 and r["btype"] == "gpio"]
         pram_groups.append(("GPIO", "gpio", gp, "pram"))
@@ -642,12 +670,20 @@ class Model:
                              ("LVL", "lvl", "lvl"), ("SERPAR", "serpar", "serpar"), ("TERM", "term", "term"),
                              ("HIP", "hip", "hip"), ("HMC", "hmc", "hmc")):
             pram_groups.append((key, mk, [(p, b, -1) for p, b in fx[src] if p is not None], "pram"))
-        for key, mk, tiles, mode in pram_groups:
-            res += self._decode_group(key, self.mux[mk], tiles, mode, S)
         p3 = [(p, b, (b >> 24) & 1) for p, b in fx["pma3"] if p is not None]
-        res += self._decode_group("PMA3", self.mux["pma3"], p3, "pram", S)
-        res += self._decode_group("PMA3", self.mux["pma3c"], [(p, 18 * ((b >> 24) & 3), -1) for p, b, _ in p3],
-                                  "dcram", S)
+        pram_groups.append(("PMA3", "pma3", p3, "pram"))
+        return pram_groups
+
+    def pram_settings(self, S=None, with_dcram=False):
+        """Peripheral-block settings read from the PRAM plane only (PMA3 'c' muxes read CRAM: opt-in)."""
+        S = S or Solve(self)
+        res = []
+        for key, mk, tiles, mode in self.pram_group_list():
+            res += self._decode_group(key, self.mux[mk], tiles, mode, S)
+        if with_dcram:
+            p3 = [(p, b, (b >> 24) & 1) for p, b in self.pram_group_list()[-1][2]]
+            res += self._decode_group("PMA3", self.mux["pma3c"], [(p, 18 * ((b >> 24) & 3), -1) for p, b, _ in p3],
+                                      "dcram", S)
         return res
 
     def options(self):
@@ -1068,6 +1104,8 @@ def encode_rbf(tables, bits, compress=None):
 # ---- API ---------------------------------------------------------------------------------------
 
 def decode(data, device="5CEBA4U19C8", overrides=True, claims=False, compat=False, tables=None, strict=True):
+    if device == "auto":
+        device = detect_device(data)
     tb = tables or nt.load(device)
     ov = None
     if overrides:
@@ -1082,7 +1120,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("rbf")
     ap.add_argument("bt")
-    ap.add_argument("--device", default="5CEBA4U19C8")
+    ap.add_argument("--device", default="5CEBA4U19C8", help="model name, or 'auto' = pick the die from the option-RAM die byte")
     ap.add_argument("--no-overrides", action="store_true", help="bootstrap tables exactly (differential runs)")
     ap.add_argument("--mistral-compat", action="store_true", help="reproduce libmistral quirks (SCLK/DCMUX link skip)")
     ap.add_argument("--force", action="store_true", help="decode even if the container checks fail")

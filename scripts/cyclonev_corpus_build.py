@@ -38,7 +38,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-CORPUS = REPO / "corpus" / "cyclonev"
+# PLURIBUS_CV_CORPUS / PLURIBUS_CV_DEVICE: build another die's corpus (corpus/<dir>, same gitignore rule)
+CORPUS = REPO / "corpus" / os.environ.get("PLURIBUS_CV_CORPUS", "cyclonev")
 os.environ.setdefault("PLURIBUS_SQLITE_PATH", str(CORPUS / "corpus.db"))
 sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "scripts"))
@@ -46,13 +47,13 @@ sys.path.insert(0, str(REPO / "scripts"))
 import heavy_guard  # noqa: E402
 import toolchain  # noqa: E402
 
-DEVICE = "5CEBA4U19C8"
+DEVICE = os.environ.get("PLURIBUS_CV_DEVICE", "5CEBA4U19C8")
 LOG_PATH = REPO / "tmp" / "logs" / "cyclonev_corpus_build.log"
 KEEP = {"src", "design.toml"}
 PY = shutil.which("python3.15t") or sys.executable
 
 # Host-process guard (agent-rules): stall = no output line for 60 s -> kill + fail.
-# Overall = 3x the measured cold worst case per step (docs/cyclonev-postfit-oracle.md).
+# Overall = 3x the measured cold worst case per step (docs/altera/cycloneV/cyclonev-postfit-oracle.md).
 STALL_S = 60
 OVERALL_S = {"quartus_map": 12, "quartus_fit": 23, "quartus_asm": 6,
              "quartus_eda": 3, "quartus_cpf": 2, "quartus_sta": 4, "quartus_cdb": 4, "decomp": 4,
@@ -228,11 +229,11 @@ def toolchain_version(ddir):
 
 
 def record_build(name, ddir, spec, srcs, status):
-    """Replace this design's postfit_builds row (cascade clears atoms/conns/compare)."""
+    """Replace this design's corpus_builds row (cascade clears atoms/conns/compare)."""
     import db
     import schema
     from sqlalchemy import delete, insert
-    t = schema.postfit_builds
+    t = schema.corpus_builds
     with db.engine().begin() as conn:
         conn.execute(delete(t).where(t.c.design == name))
         return conn.execute(insert(t).values(
@@ -324,7 +325,7 @@ def main():
     ap.add_argument("--skip-quartus", action="store_true",
                     help="reuse existing outputs; only re-parse + re-compare")
     ap.add_argument("--match", help="glob on design names, e.g. 'c_*'")
-    ap.add_argument("--missing", action="store_true", help="only designs with no postfit_builds row")
+    ap.add_argument("--missing", action="store_true", help="only designs with no corpus_builds row")
     ap.add_argument("--rebuild", action="store_true",
                     help="rerun Quartus even when the input hash matches the last build")
     ap.add_argument("--adopt-keys", action="store_true",
@@ -346,7 +347,7 @@ def main():
     if args.missing:
         import db
         with db.engine().connect() as conn:
-            have = {r[0] for r in conn.exec_driver_sql("select design from postfit_builds")}
+            have = {r[0] for r in conn.exec_driver_sql("select design from corpus_builds")}
         names = [n for n in names if n not in have]
     if args.adopt_keys:
         for n in names:

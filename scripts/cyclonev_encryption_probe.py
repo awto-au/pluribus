@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-"""Detection-only: is a Cyclone V .rbf image's CRAM an encrypted stream, or a mis-decoded one?
+"""Detection-only: classify Cyclone V format markers before diagnosing an opaque CRAM.
 
 Sections (each prints to stdout and tmp/logs/cyclonev_encryption_probe.log):
+  markers actual Cyclone V compression flag, option/PRAM validation, and CRAM markers
   opt    option-RAM bits of the images vs every Quartus-produced stream (bit-by-bit value sets)
   align  CRAM re-alignment search: bit offset 0..7 x byte delta, nibble-coded and raw, CRC16 chain
   stats  byte statistics of the CRAM vs Quartus-compressed CRAM, random bytes, synthetic dense data
-  pair   ciphertext relation between two images at equal offsets
+  pair   opaque-stream relation between two images at equal offsets
 No key handling of any kind: nothing here tries to recover, guess or test a key.
 
 Usage: python3.15t scripts/cyclonev_encryption_probe.py --image NAME=PATH [--image ...]
-           --corpus DIR --sfl DIR [--section opt align stats pair] [--workers 8]
+           --corpus DIR --sfl DIR [--section markers opt align stats pair] [--workers 8]
   --corpus: dirs holding bitstream.rbf + bitstream.compressed.rbf; --sfl: output dir of
   cyclonev_compressed_pairs.py --sfl.
 """
@@ -72,6 +73,19 @@ def opt_bits(d, s):
     """1280-bit option RAM as a numpy uint8 array indexed strip*40+bit."""
     return np.array([(cd.oram_strip(d, s, st) >> b) & 1 for st in range(32) for b in range(40)],
                     dtype=np.uint8)
+
+
+def sec_markers(images):
+    """Report format facts without using entropy as a classifier."""
+    emit("== markers: Cyclone V format markers (classification before statistics)")
+    emit("image compression_dis option_crc pram last_pram decoded_first_cram expected")
+    for name, (d, s, sh) in images.items():
+        h = cd.parse_header(d)  # also validates the option CRC and complete PRAM CRC chain
+        last_pram = h["cram_start"] - h["pram_frame"]
+        decoded, _ = cd.nibble_decode(d[h["cram_start"]:])
+        comp_dis = (cd.oram_strip(d, s, 6) >> 35) & 1
+        emit(f"{name} {comp_dis} ok {h['pram_frames']}x{h['pram_frame']}:ok "
+             f"{d[last_pram:last_pram + 3].hex()} {decoded[:3].hex()} {cd.FIRST_CRAM.hex()}")
 
 
 def quartus_headers(corpus, sfl, refs=()):
@@ -221,7 +235,7 @@ def align_scan(d, cs, workers, gmax=2048, deltas=range(-16, 17)):
 
 def sec_align(images, corpus, workers):
     emit("== align: CRAM re-alignment search (bit offset 0..7 x byte delta -16..16, coded and raw)")
-    ctl = next(Path(corpus).iterdir()) / "bitstream.compressed.rbf"
+    ctl = next(Path(corpus).glob("*/bitstream.compressed.rbf"))
     d, s, sh = load_image(ctl)
     h = cd.parse_header(d)
     n, hits = align_scan(d, h["cram_start"], workers)
@@ -232,7 +246,8 @@ def sec_align(images, corpus, workers):
     for name, (d, s, sh) in images.items():
         h = cd.parse_header(d)
         n, hits = align_scan(d, h["cram_start"], workers)
-        emit(f"{name}: realigned by {sh} bits; cram_start {h['cram_start']} (PRAM 64 frames CRC ok); "
+        emit(f"{name}: realigned by {sh} bits; cram_start {h['cram_start']} "
+             f"(PRAM {h['pram_frames']} x {h['pram_frame']} B, CRC ok); "
              f"{n} trials, CRC16-chain hits: {len(hits)} {hits[:4]}")
         # at the whole-file level every shift: only one makes the sync/option CRC valid
         raw = Path(images_paths[name]).read_bytes()
@@ -372,7 +387,7 @@ def sec_pair(images, corpus):
     emit(f"byte entropy of the XOR of the two CRAM regions: {float(-(p * np.log2(p)).sum()):.4f} bits/byte")
     p1, p2 = [d[cram_region(d)[0] - 524 * 64:cram_region(d)[0]] for d in (d1, d2)]
     emit(f"PRAM identical bytes at equal offsets: {sum(u == v for u, v in zip(p1, p2))} of {len(p1)}")
-    ctl = next(Path(corpus).iterdir()) / "bitstream.compressed.rbf"
+    ctl = next(Path(corpus).glob("*/bitstream.compressed.rbf"))
     dq, _, _ = load_image(ctl)
     pq = dq[cram_region(dq)[0] - 524 * 64:cram_region(dq)[0]]
     emit(f"PRAM identical bytes, {n1} vs a Quartus-built same-die stream ({ctl.parent.name}): "
@@ -390,7 +405,7 @@ def main():
     ap.add_argument("--sfl", required=True)
     ap.add_argument("--ref", action="append", default=[],
                     help="dir of extra Quartus-built .rbf (e.g. third-party, older toolchains); gitignored inputs")
-    ap.add_argument("--section", nargs="*", default=["opt", "align", "stats", "pair"])
+    ap.add_argument("--section", nargs="*", default=["markers", "opt", "align", "stats", "pair"])
     ap.add_argument("--workers", type=int, default=8)
     a = ap.parse_args()
     LOG.parent.mkdir(parents=True, exist_ok=True)
@@ -401,6 +416,8 @@ def main():
         n, p = spec.split("=", 1)
         images_paths[n] = p
         images[n] = load_image(p)
+    if "markers" in a.section:
+        sec_markers(images)
     if "opt" in a.section:
         sec_opt(images, a.corpus, a.sfl, a.ref)
     if "align" in a.section:

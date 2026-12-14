@@ -1,0 +1,159 @@
+{
+ "entries": [
+  {
+   "analysis": {
+    "cram_crc_ok": true,
+    "cram_frames": 6154,
+    "device": "EP4CGX150",
+    "device_source": "INFERRED: frame 796 = 793-byte lanes of lifters/data/cycloneiv_ep4cgx150_geom.json; boards are EP4CGX150",
+    "frame_bytes": 796,
+    "geometry_supported": true,
+    "header_compressed": true,
+    "periphery_frames": 37,
+    "plane_shape": [
+     6191,
+     6368
+    ],
+    "reader_ok": true,
+    "set_bits": 399649
+   },
+   "asset": "GalaksijaPLUS_poseidon-ep4cgx150.rbf",
+   "bytes": 1412585,
+   "file": "GalaksijaPLUS_poseidon-ep4cgx150.rbf",
+   "kind": "release",
+   "licence": "MIT",
+   "name": "poseidon_galaksija",
+   "repo": "turri21/GalaksijaPLUS_poseidon-ep4cgx150",
+   "retrieved": "2026-10-29T07:16:32+10:00",
+   "sha256": "658b36b365a4d3538459d4f5f6f1d2c79e5687cc0fd0f61acf9ba50d84deebbc",
+   "src": "HDL in the same repo",
+   "tag": "v0.1",
+   "url": "https://github.com/turri21/GalaksijaPLUS_poseidon-ep4cgx150/releases/download/v0.1/GalaksijaPLUS_poseidon-ep4cgx150.rbf",
+   "what": "Galaksija PLUS home computer core"
+  },
+  {
+   "analysis": {
+    "cram_crc_ok": true,
+    "cram_frames": 6154,
+    "device": "EP4CGX150",
+    "device_source": "INFERRED: frame 796 = 793-byte lanes of lifters/data/cycloneiv_ep4cgx150_geom.json; boards are EP4CGX150",
+    "frame_bytes": 796,
+    "geometry_supported": true,
+    "header_compressed": true,
+    "periphery_frames": 37,
+    "plane_shape": [
+     6191,
+     6368
+    ],
+    "reader_ok": true,
+    "set_bits": 587794
+   },
+   "asset": "TatungEinstein_poseidon-ep4cgx150_20250405.rbf",
+   "bytes": 1502642,
+   "file": "TatungEinstein_poseidon-ep4cgx150_20250405.rbf",
+   "kind": "release",
+   "licence": "GPL-2.0",
+   "name": "poseidon_einstein",
+   "repo": "turri21/TatungEinstein_poseidon-ep4cgx150",
+   "retrieved": "2026-10-29T07:16:34+10:00",
+   "sha256": "d15c2f1a5a5855aaba038b7edaa2813b2e717d11dcd1276001aa406884436ff0",
+   "src": "HDL in the same repo",
+   "tag": "20250405",
+   "url": "https://github.com/turri21/TatungEinstein_poseidon-ep4cgx150/releases/download/20250405/TatungEinstein_poseidon-ep4cgx150_20250405.rbf",
+   "what": "Tatung Einstein core"
+  },
+  {
+   "analysis": {
+    "cram_crc_ok": true,
+    "cram_frames": 6154,
+    "device": "EP4CGX150",
+    "device_source": "INFERRED: frame 796 = 793-byte lanes of lifters/data/cycloneiv_ep4cgx150_geom.json; boards are EP4CGX150",
+    "frame_bytes": 796,
+    "geometry_supported": true,
+    "header_compressed": true,
+    "periphery_frames": 37,
+    "plane_shape": [
+     6191,
+     6368
+    ],
+    "reader_ok": true,
+    "set_bits": 365224
+   },
+   "asset": "scv_psdcgx150_20250918.rbf",
+   "bytes": 1395654,
+   "file": "scv_psdcgx150_20250918.rbf",
+   "kind": "release",
+   "licence": "GPL-2.0",
+   "name": "poseidon_scv",
+   "repo": "turri21/SCV_poseidon-ep4cgx150",
+   "retrieved": "2026-10-29T07:16:36+10:00",
+   "sha256": "0a1acb057d7d54406bb0a8c39f8d01def5a1ea7be7b164f7e78e1cc135baca18",
+   "src": "HDL in the same repo",
+   "tag": "20250918",
+   "url": "https://github.com/turri21/SCV_poseidon-ep4cgx150/releases/download/20250918/scv_psdcgx150_20250918.rbf",
+   "what": "Epoch Super Cassette Vision core"
+  },
+  {
+   "analysis": {
+    "cram_crc_ok": true,
+    "cram_frames": 6154,
+    "device": "EP4CGX150",
+    "device_source": "INFERRED: frame 796 = 793-byte lanes of lifters/data/cycloneiv_ep4cgx150_geom.json; boards are EP4CGX150",
+    "frame_bytes": 796,
+    "geometry_supported": true,
+    "header_compressed": true,
+    "periphery_frames": 37,
+    "plane_shape": [
+     6191,
+     6368
+    ],
+    "reader_ok": true,
+    "set_bits": 320332
+   },
+   "bytes": 1374113,
+   "commit": "fe3f486204560ed8cad34cc5af7f89d8d4071b1b",
+   "file": "ComputerSpace_psdcgx150_20260202.rbf",
+   "kind": "git",
+   "licence": "none stated (repo)",
+   "name": "poseidon_computerspace",
+   "path": "releases/ComputerSpace_psdcgx150_20260202.rbf",
+   "repo": "turri21/ComputerSpace_poseidon-ep4cgx150",
+   "retrieved": "2026-10-29T07:16:39+10:00",
+   "sha256": "31b39286d9ada9c2b75baaa77c06a3c0d03a5af264d098cd203d25664f79ed76",
+   "src": "HDL in the same repo",
+   "url": "https://github.com/turri21/ComputerSpace_poseidon-ep4cgx150/blob/fe3f486204560ed8cad34cc5af7f89d8d4071b1b/releases/ComputerSpace_psdcgx150_20260202.rbf",
+   "what": "Computer Space arcade core"
+  },
+  {
+   "analysis": {
+    "cram_crc_ok": true,
+    "cram_frames": 6154,
+    "device": "EP4CGX150",
+    "device_source": "INFERRED: frame 796 = 793-byte lanes of lifters/data/cycloneiv_ep4cgx150_geom.json; boards are EP4CGX150",
+    "frame_bytes": 796,
+    "geometry_supported": true,
+    "header_compressed": false,
+    "periphery_frames": 37,
+    "plane_shape": [
+     6191,
+     6368
+    ],
+    "reader_ok": true,
+    "set_bits": 278767
+   },
+   "bytes": 4928127,
+   "commit": "8477d223bfbd385ee85f56eb24a8e70e3b1e34e0",
+   "file": "mc2.rbf",
+   "kind": "git",
+   "licence": "none stated (repo)",
+   "name": "neptuno_cgx150_mc2",
+   "path": "sources/Neptuno_firmware/Neptuno_MC2_firmware_1.05v/_MC2_firmware/synth/neptUNO_EP4CGX150/output_files/mc2.rbf",
+   "repo": "distwave/neptuno-ep4cgx150",
+   "retrieved": "2026-10-29T07:17:35+10:00",
+   "sha256": "83c2137a7d269e43648008c6bcfb9e04f5c4b46ff6efe67cf427dec5849b20ae",
+   "src": "HDL in the same repo",
+   "url": "https://github.com/distwave/neptuno-ep4cgx150/blob/8477d223bfbd385ee85f56eb24a8e70e3b1e34e0/sources/Neptuno_firmware/Neptuno_MC2_firmware_1.05v/_MC2_firmware/synth/neptUNO_EP4CGX150/output_files/mc2.rbf",
+   "what": "NeptUNO/MC2 firmware (NIOS II) on EP4CGX150"
+  }
+ ]
+}

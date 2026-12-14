@@ -42,7 +42,7 @@ from sqlalchemy import select, insert
 # Resolved via the shared toolchain module (#90-style convention: env var,
 # then conventional install globs, newest version wins) rather than a
 # hardcoded path -- see scripts/toolchain.py:quartus_bin() and
-# docs/cyclonev-verification.md for re-running against a different install.
+# docs/altera/cycloneV/cyclonev-verification.md for re-running against a different install.
 QUARTUS_BIN = Path(toolchain.quartus_bin())
 
 
@@ -165,32 +165,8 @@ def compile_die(die_name, part, work_dir: Path, logger):
     return sigs
 
 
-def store_fingerprints(results, logger):
-    """Upsert into device_fingerprints (SQLite: delete-then-insert per key)."""
-    schema.init()
-    eng = db.engine()
-    probe_hash = hashlib.sha256(PROBE_VERILOG.encode()).hexdigest()[:16]
-    now = datetime.datetime.now(datetime.timezone.utc)
-    with eng.begin() as conn:
-        for r in results:
-            conn.execute(
-                schema.device_fingerprints.delete().where(
-                    (schema.device_fingerprints.c.vendor == "altera") &
-                    (schema.device_fingerprints.c.part == r["part"]) &
-                    (schema.device_fingerprints.c.toolchain == TOOLCHAIN) &
-                    (schema.device_fingerprints.c.probe_design == probe_hash) &
-                    (schema.device_fingerprints.c.rbf_mode == r["rbf_mode"])
-                )
-            )
-            conn.execute(insert(schema.device_fingerprints).values(
-                vendor="altera", family="Cyclone V", die=r["die"], part=r["part"],
-                toolchain=TOOLCHAIN, probe_design=probe_hash, rbf_mode=r["rbf_mode"],
-                rbf_size=r["rbf_size"], leading_ff_len=r["leading_ff"],
-                header_entropy=r["header_entropy"], first_payload_byte=r["first_byte"],
-                generated_at=now,
-            ))
-    logger.info(f"Stored {len(results)} fingerprints in device_fingerprints "
-                f"(vendor=altera, toolchain={TOOLCHAIN}, probe_design={probe_hash})")
+# store_fingerprints() removed 2026-10-29 with the write-only device_fingerprints table (docs/schema-audit.md);
+# results go to tmp/cyclonev_die_probe.json. compile_die() stays: scripts/cyclonev_verify_all.py reuses it.
 
 
 def main():
@@ -218,9 +194,6 @@ def _main():
     out_path.write_text(json.dumps(results, indent=2))
     logger.info(f"Done. {len(results)} fingerprints "
                 f"({len(results) // 2 if results else 0}/{len(DIES)} dies x 2 modes). Results: {out_path}")
-
-    if results:
-        store_fingerprints(results, logger)
 
     for mode in ("uncompressed", "compressed"):
         print(f"\n=== Die rbf_size, {mode} ===")

@@ -13,7 +13,7 @@ Usage
 
 from sqlalchemy import (
     BigInteger, Boolean, Column, DateTime, Float, ForeignKey, Index,
-    Integer, JSON, MetaData, SmallInteger, String, Table, Text,
+    Integer, JSON, LargeBinary, MetaData, SmallInteger, String, Table, Text,
     UniqueConstraint,
 )
 
@@ -27,7 +27,8 @@ bitstreams = Table("bitstreams", metadata,
     Column("filename",         Text,     nullable=False),
     Column("device",           Text,     nullable=False),
     Column("package",          Text,     nullable=False),
-    Column("diamond_version",  Text),    # e.g. "3.14.0.201", NULL if unknown
+    Column("family",           Text,     nullable=False),  # lifter name: machxo2 | ecp5 | gowin | anlogic | cyclonev
+    Column("toolchain",        Text),    # vendor tool version string (e.g. Diamond "3.14.0.201"), NULL if unknown
     Column("loaded_at",        DateTime(timezone=True)),
 )
 
@@ -76,6 +77,7 @@ luts = Table("luts", metadata,
     Column("fn",    Text),
     UniqueConstraint("bitstream", "cell"),
 )
+Index("idx_luts_z", luts.c.bitstream, luts.c.z)
 
 # GOWIN ALU (carry/arithmetic) cells.  Empty for MachXO2 (CCU2 carry is folded
 # into the LUT/FF recovery there).  Each row is one ALU bit with the apycula
@@ -93,17 +95,6 @@ alu_cells = Table("alu_cells", metadata,
     UniqueConstraint("bitstream", "cell"),
 )
 
-mux_cells = Table("mux_cells", metadata,
-    Column("id",        Integer, primary_key=True, autoincrement=True),
-    Column("bitstream", Integer, ForeignKey("bitstreams.id", ondelete="CASCADE"), nullable=False),
-    Column("cell",   Text, nullable=False),
-    Column("i0",     Text),      # first input net (O = S ? I1 : I0)
-    Column("i1",     Text),      # second input net
-    Column("sel",    Text),      # select signal
-    Column("o",      Text),      # output net
-    UniqueConstraint("bitstream", "cell"),
-)
-
 net_fanout = Table("net_fanout", metadata,
     Column("id",        Integer, primary_key=True, autoincrement=True),
     Column("bitstream", Integer, ForeignKey("bitstreams.id", ondelete="CASCADE"), nullable=False),
@@ -115,6 +106,10 @@ net_fanout = Table("net_fanout", metadata,
 )
 Index("idx_fanout_net", net_fanout.c.bitstream, net_fanout.c.net)
 Index("idx_fanout_out", net_fanout.c.bitstream, net_fanout.c.out_net)
+# Point-lookup indexes added 2026-10-29 after measuring each on a kept-DB copy (scripts/bench_reach_sql.py
+# session, 2,000 random lookups): net_fanout by cell 153x, arcs by sink_wire 720x, hard-cell ports by net 14x,
+# luts by z 21x. Readers: undriven_classify / chains (cell), verilog / gowin traces (sink_wire, net, z).
+Index("idx_fanout_cell", net_fanout.c.bitstream, net_fanout.c.cell)
 
 pad_map = Table("pad_map", metadata,
     Column("id",          Integer, primary_key=True, autoincrement=True),
@@ -136,35 +131,39 @@ pad_map = Table("pad_map", metadata,
     UniqueConstraint("bitstream", "pin"),
 )
 
-efb_ports = Table("efb_ports", metadata,
+# Hard-block instances, every family (phase F step 4, docs/schema-audit.md): one row per
+# block.  `kind`: EFB / EBR (MachXO2), BSRAM (Gowin), or the Cyclone V vendor atom
+# (cyclonev_ram_block, cyclonev_mlab_cell, cyclonev_mac, pluribus_cv_fpll).  `params` is
+# the lifter's record (Cyclone V: {params, pins, outs, init, unmodelled}, lifters/cyclonev_hard.py).
+hard_cells = Table("hard_cells", metadata,
     Column("id",        Integer, primary_key=True, autoincrement=True),
     Column("bitstream", Integer, ForeignKey("bitstreams.id", ondelete="CASCADE"), nullable=False),
-    Column("port_name", Text, nullable=False),
-    Column("net",       Text, nullable=False),
-    # Direction AS OBSERVED IN THE ROUTING, not as the datasheet defines the
-    # primitive: "out" means the EFB wire is the SOURCE of the arc, i.e. the block
-    # drives this net into the fabric.  Recording what the bitstream shows keeps
-    # this a measurement; inferring a port's datasheet direction would be a guess.
-    #
-    # Needed by #49: an EFB instantiation cannot be emitted without knowing which
-    # ports are driven and which are driving, and the emitter must not invent it.
-    Column("direction", Text),
-    UniqueConstraint("bitstream", "port_name"),
+    Column("cell",      Text, nullable=False),
+    Column("kind",      Text, nullable=False),
+    Column("params",    JSON),
+    UniqueConstraint("bitstream", "cell"),
 )
 
-ebr_ports = Table("ebr_ports", metadata,
+# Hard-block port -> fabric net.  `cell` names the hard_cells row ('EFB' for the MachXO2
+# EFB, R{row}C{col} for an EBR/BSRAM block).  `direction` is AS OBSERVED IN THE ROUTING,
+# not the datasheet's: "out" = the block wire is the arc SOURCE (block drives the fabric).
+# `role` = write / read / ctrl for memory blocks (NULL for the EFB).
+hard_cell_ports = Table("hard_cell_ports", metadata,
     Column("id",        Integer, primary_key=True, autoincrement=True),
     Column("bitstream", Integer, ForeignKey("bitstreams.id", ondelete="CASCADE"), nullable=False),
-    Column("block", Text, nullable=False),
-    Column("port",  Text, nullable=False),
-    Column("role",  Text, nullable=False),
-    Column("net",   Text),
-    UniqueConstraint("bitstream", "block", "port"),
+    Column("cell",      Text, nullable=False),
+    Column("port",      Text, nullable=False),
+    Column("direction", Text),
+    Column("role",      Text),
+    Column("net",       Text),
+    UniqueConstraint("bitstream", "cell", "port"),
 )
+Index("idx_hard_cell_ports_net",  hard_cell_ports.c.bitstream, hard_cell_ports.c.net)
+Index("idx_hard_cell_ports_cell", hard_cell_ports.c.bitstream, hard_cell_ports.c.cell)
 
 # EBR block-RAM initial contents recovered from the bitstream 0x72 sections
 # (native decoder).  `block` is the physical EBR9K block name (R{row}C{col},
-# same convention as ebr_ports); `wid` is the bitstream EBR write index that
+# same convention as hard_cell_ports.cell); `wid` is the bitstream EBR write index that
 # the block's EBR.WID config word decodes to (the RE key linking .bram_init
 # <index> to a tile).  `word9` is the raw 9-bit physical word at `addr`
 # (0..1023).  Logical word width / mode live in ebr_init_blocks.
@@ -257,16 +256,14 @@ clock_domains = Table("clock_domains", metadata,
     UniqueConstraint("bitstream", "clk_net", "ff_cell"),
 )
 
-# Anlogic EG4 (eagle_s20) tile-grid + per-tile CRAM occupancy (issue #67).
-# One row per placed tile from the Tang-Dynasty fuse DB (scripts/anlogic_dbdecode.py):
-# where it sits in the grid, where its bits live in the CRAM, and how many of
-# those bits the bitstream sets (utilisation).  This is the structural floorplan
-# recovered from an Anlogic bitstream; the LUT-init layer lands in `luts`, while
-# the routing/mux layer (binary-encoded, needs the per-bit boolean expr) is not
-# yet decoded (arcs stay empty for the anlogic family).
-anlogic_tiles = Table("anlogic_tiles", metadata,
+# Tile grid + per-tile CRAM occupancy, any family (`family` = lifter name; phase F step 5).
+# One row per placed tile: grid position, where its bits live in the CRAM, how many of
+# those bits the bitstream sets.  Written today by the Anlogic EG4 path only (issue #67,
+# Tang-Dynasty fuse DB via scripts/anlogic_dbdecode.py); arcs stay empty for that family.
+tiles = Table("tiles", metadata,
     Column("id",          Integer, primary_key=True, autoincrement=True),
     Column("bitstream",   Integer, ForeignKey("bitstreams.id", ondelete="CASCADE"), nullable=False),
+    Column("family",      Text,    nullable=False),
     Column("name",        Text,    nullable=False),
     Column("tile_type",   Text,    nullable=False),
     Column("x",           Integer, nullable=False),
@@ -278,9 +275,11 @@ anlogic_tiles = Table("anlogic_tiles", metadata,
     Column("occupancy",   Integer, nullable=False, server_default="0"),
     UniqueConstraint("bitstream", "name"),
 )
-Index("idx_anlogic_tiles_type", anlogic_tiles.c.bitstream, anlogic_tiles.c.tile_type)
+Index("idx_tiles_type", tiles.c.bitstream, tiles.c.tile_type)
 
 # ── 2. Analysis layer ─────────────────────────────────────────────────────────
+# Retired 2026-10-29 (write-only, docs/schema-audit.md): mux_cells, hpbx_branches, ff_d_functions,
+# critical_paths, dominators, device_fingerprints.
 
 reachability = Table("reachability", metadata,
     Column("id",        Integer, primary_key=True, autoincrement=True),
@@ -302,7 +301,9 @@ pad_ff_influence = Table("pad_ff_influence", metadata,
     UniqueConstraint("bitstream", "pad_label", "ff_cell"),
 )
 
-patterns = Table("patterns", metadata,
+# Netlist STRUCTURE patterns (shift registers, stuck/orphan pads, const FFs; reach3.py +
+# patterns.py).  Unrelated to the provenance `claim_patterns` table — hence the prefix.
+netlist_patterns = Table("netlist_patterns", metadata,
     Column("id",        Integer, primary_key=True, autoincrement=True),
     Column("bitstream", Integer, ForeignKey("bitstreams.id", ondelete="CASCADE"), nullable=False),
     Column("pattern_type", Text, nullable=False),
@@ -312,25 +313,12 @@ patterns = Table("patterns", metadata,
 
 shift_reg_bits = Table("shift_reg_bits", metadata,
     Column("id",          Integer, primary_key=True, autoincrement=True),
-    Column("pattern_id",  Integer, ForeignKey("patterns.id", ondelete="CASCADE"), nullable=False),
+    Column("pattern_id",  Integer, ForeignKey("netlist_patterns.id", ondelete="CASCADE"), nullable=False),
     Column("bit_index",   Integer, nullable=False),
     Column("ff_cell",     Text,    nullable=False),
     Column("q_net",       Text,    nullable=False),
     Column("clk_net",     Text),
     Column("load_en_net", Text),
-)
-
-ff_d_functions = Table("ff_d_functions", metadata,
-    Column("id",        Integer, primary_key=True, autoincrement=True),
-    Column("bitstream", Integer, ForeignKey("bitstreams.id", ondelete="CASCADE"), nullable=False),
-    # ff_cell is unique PER bitstream, not globally — a bare unique=True here
-    # collided cell names across bitstreams in a shared DB, so INSERT-OR-IGNORE
-    # silently dropped every later bitstream's rows (data loss, caught by #60).
-    Column("ff_cell",   Text,    nullable=False),
-    Column("fn_expr",   Text),
-    Column("depth",     Integer),
-    Column("pad_inputs", JSON),  # TEXT[] → JSON list
-    UniqueConstraint("bitstream", "ff_cell"),
 )
 
 # ── 3. Knowledge layer ────────────────────────────────────────────────────────
@@ -406,28 +394,6 @@ ff_cones = Table("ff_cones", metadata,
 )
 Index("idx_ff_cones_ff",  ff_cones.c.bitstream, ff_cones.c.ff_cell, ff_cones.c.cone_type)
 Index("idx_ff_cones_net", ff_cones.c.bitstream, ff_cones.c.net, ff_cones.c.cone_type)
-
-critical_paths = Table("critical_paths", metadata,
-    Column("id",        Integer, primary_key=True, autoincrement=True),
-    Column("bitstream", Integer, ForeignKey("bitstreams.id", ondelete="CASCADE"), nullable=False),
-    Column("src_ff",    Text, nullable=False),
-    Column("dst_ff",    Text, nullable=False),
-    Column("hops",      SmallInteger, nullable=False),
-    Column("path_nets", JSON),  # TEXT[] → JSON list
-    UniqueConstraint("bitstream", "src_ff", "dst_ff"),
-)
-Index("idx_crit_hops", critical_paths.c.bitstream, critical_paths.c.hops)
-
-dominators = Table("dominators", metadata,
-    Column("id",        Integer, primary_key=True, autoincrement=True),
-    Column("bitstream", Integer, ForeignKey("bitstreams.id", ondelete="CASCADE"), nullable=False),
-    Column("ff_cell",  Text, nullable=False),
-    Column("net",      Text, nullable=False),
-    Column("n_paths",  Integer, nullable=False),
-    UniqueConstraint("bitstream", "ff_cell", "net"),
-)
-Index("idx_dom_ff",  dominators.c.bitstream, dominators.c.ff_cell)
-Index("idx_dom_net", dominators.c.bitstream, dominators.c.net)
 
 # ── 5. Symbolic / reach3 layer ────────────────────────────────────────────────
 
@@ -512,17 +478,7 @@ Index("idx_arcs_bs",     arcs.c.bitstream)
 Index("idx_arcs_sink",   arcs.c.bitstream, arcs.c.sink_net)
 Index("idx_arcs_source", arcs.c.bitstream, arcs.c.source_net)
 Index("idx_arcs_tile",   arcs.c.bitstream, arcs.c.tile_row, arcs.c.tile_col)
-
-hpbx_branches = Table("hpbx_branches", metadata,
-    Column("id",        Integer, primary_key=True, autoincrement=True),
-    Column("bitstream", Integer, ForeignKey("bitstreams.id", ondelete="CASCADE"), nullable=False),
-    Column("tile_row",  Integer, nullable=False),
-    Column("tile_col",  Integer, nullable=False),
-    Column("track",     Text, nullable=False),
-    Column("local_net", Text, nullable=False),
-    UniqueConstraint("bitstream", "tile_row", "tile_col", "track"),
-)
-Index("idx_hpbx_net", hpbx_branches.c.bitstream, hpbx_branches.c.local_net)
+Index("idx_arcs_sink_wire", arcs.c.bitstream, arcs.c.sink_wire)
 
 clock_domain_summary = Table("clock_domain_summary", metadata,
     Column("id",        Integer, primary_key=True, autoincrement=True),
@@ -548,41 +504,6 @@ cdc_synchronisers = Table("cdc_synchronisers", metadata,
     Column("stage2_ff", Text, nullable=False),
     Column("dst_clk",   Text, nullable=False),
     UniqueConstraint("bitstream", "stage1_ff"),
-)
-
-# ── Device identification fingerprints (not tied to a lifted bitstream) ──────
-# Structural signatures for identifying an unknown bitstream's device family by
-# comparison, independent of the Lattice lifter pipeline above. First use:
-# Altera Cyclone V (no IDCODE in the raw bitstream and no IDCODE in Quartus's
-# Tcl API, so die family is narrowed by header framing and
-# near-empty-design .rbf size instead). Rows are ground truth generated by
-# compiling a trivial design per part in the vendor toolchain, not derived from
-# an unknown image -- vendor-sourced data, same status as device-db/.
-#
-# rbf_size is real signal: cross-checked against the Cyclone V datasheet's
-# (683801) published uncompressed .rbf size table, matches byte-for-byte --
-# but only resolves to die-size-class granularity (several part numbers share
-# one die's fabric size, same limit Mistral's 7-die set already has).
-#
-# leading_ff_len is NOT a die signature: it is a quartus_cpf generation-option
-# artifact (default options give the same value for every die). Kept as a raw
-# observation per rbf_mode, not for cross-die identification.
-
-device_fingerprints = Table("device_fingerprints", metadata,
-    Column("id",              Integer, primary_key=True, autoincrement=True),
-    Column("vendor",          Text,    nullable=False),  # e.g. "altera"
-    Column("family",          Text,    nullable=False),  # e.g. "Cyclone V"
-    Column("die",             Text,    nullable=False),  # e.g. "e50f"
-    Column("part",            Text,    nullable=False),  # e.g. "5CEBA4U19C8"
-    Column("toolchain",       Text,    nullable=False),  # e.g. "quartus-25.1std.0.1129"
-    Column("probe_design",    Text,    nullable=False),  # name/hash of the source design compiled
-    Column("rbf_mode",        Text,    nullable=False),  # "uncompressed" | "compressed"
-    Column("rbf_size",        Integer, nullable=False),
-    Column("leading_ff_len",  Integer, nullable=False),
-    Column("header_entropy",  Float),
-    Column("first_payload_byte", Text),
-    Column("generated_at",    DateTime(timezone=True)),
-    UniqueConstraint("vendor", "part", "toolchain", "probe_design", "rbf_mode"),
 )
 
 # ── Cyclone V device data (vendored, Mistral-derived) ────────────────────────
@@ -808,7 +729,7 @@ Index("idx_cv_p2p_dst", cv_p2p.c.die, cv_p2p.c.dst_block_type, cv_p2p.c.dst_bloc
 # cv_route_muxes (see that table's comment): useful today, not meant to be
 # pluribus's permanent source of Cyclone V block-mux truth long-term. A
 # Quartus-fuzzing campaign covering LAB/M10K/DSP/GPIO/PLL/HSSI muxes is real
-# future work (docs/cyclonev-blockmux-status.md), not attempted this session.
+# future work (docs/altera/cycloneV/cyclonev-blockmux-status.md), not attempted this session.
 #
 # TABLE SHAPE: one row per mux_to_source.py `nm` dict (one dict per non-
 # indented line in a *-mux.txt file, AFTER lab_expand() for lab/mlab's 'i'
@@ -879,24 +800,12 @@ Index("idx_cv_block_muxes_file", cv_block_muxes.c.source_file)
 Index("idx_cv_block_muxes_target", cv_block_muxes.c.dump_target)
 Index("idx_cv_block_muxes_mux", cv_block_muxes.c.dump_target, cv_block_muxes.c.mux)
 
-# Cyclone V hard-block instances (M10K / MLAB RAM, DSP, PLL): one row per vendor atom.
-# `data` = JSON {kind, params, pins, outs, init, unmodelled}; verilog.py instantiates the
-# vendor primitive from it.  Records: lifters/cyclonev_hard.py.
-cv_hard_cells = Table("cv_hard_cells", metadata,
-    Column("id",        Integer, primary_key=True, autoincrement=True),
-    Column("bitstream", Integer, ForeignKey("bitstreams.id", ondelete="CASCADE"), nullable=False),
-    Column("cell",      Text, nullable=False),
-    Column("kind",      Text, nullable=False),
-    Column("data",      JSON, nullable=False),
-    UniqueConstraint("bitstream", "cell"),
-)
-
 # ── Post-fit oracle corpus (vendor post-fit netlist vs our lift) ─────────────
 # One row per corpus design build; atoms/conns/compare cascade from it.
 # Always-rebuild: scripts/cyclonev_corpus_build.py deletes the build row and
 # reinserts.  Layout + example SQL: corpus/README.md.
 
-postfit_builds = Table("postfit_builds", metadata,
+corpus_builds = Table("corpus_builds", metadata,
     Column("id",          Integer, primary_key=True, autoincrement=True),
     Column("design",      Text,    nullable=False, unique=True),  # corpus dir name
     Column("family",      Text,    nullable=False),               # e.g. "cyclonev"
@@ -910,14 +819,14 @@ postfit_builds = Table("postfit_builds", metadata,
     Column("built_at",    DateTime(timezone=True)),
     Column("out_dir",     Text,    nullable=False),               # repo-relative
     Column("lift_label",  Text),                                  # bitstreams.label of our lift
-    Column("status",      Text,    nullable=False),               # "ok" | "fail:<step>"
+    Column("status",      Text,    nullable=False),               # "ok" | "fail:<step>" | "failed:<reason>" | "refused:<reason>" (corpus.record_build_outcome)
 )
 
 # Placed atoms from the post-fit netlist.  Top-level ports are type "pin"
 # (location = PIN_xx, params = io standard etc.).
 postfit_atoms = Table("postfit_atoms", metadata,
     Column("id",        Integer, primary_key=True, autoincrement=True),
-    Column("build",     Integer, ForeignKey("postfit_builds.id", ondelete="CASCADE"), nullable=False),
+    Column("build",     Integer, ForeignKey("corpus_builds.id", ondelete="CASCADE"), nullable=False),
     Column("name",      Text,    nullable=False),   # instance name, escapes removed
     Column("type",      Text,    nullable=False),   # e.g. cyclonev_lcell_comb, dffeas, pin
     Column("location",  Text),                      # raw, e.g. LABCELL_X1_Y19_N3
@@ -934,7 +843,7 @@ Index("idx_postfit_atoms_type", postfit_atoms.c.build, postfit_atoms.c.type)
 # aliases resolved); const is "0"/"1" for gnd/vcc/literals, else NULL.
 postfit_conns = Table("postfit_conns", metadata,
     Column("id",        Integer, primary_key=True, autoincrement=True),
-    Column("build",     Integer, ForeignKey("postfit_builds.id", ondelete="CASCADE"), nullable=False),
+    Column("build",     Integer, ForeignKey("corpus_builds.id", ondelete="CASCADE"), nullable=False),
     Column("atom",      Integer, ForeignKey("postfit_atoms.id", ondelete="CASCADE"), nullable=False),
     Column("port",      Text,    nullable=False),
     Column("bit",       Integer, nullable=False),   # 0 for scalar ports, LSB = 0
@@ -946,10 +855,11 @@ postfit_conns = Table("postfit_conns", metadata,
 Index("idx_postfit_conns_atom", postfit_conns.c.atom)
 Index("idx_postfit_conns_net", postfit_conns.c.build, postfit_conns.c.net)
 
-# Per-atom, per-field comparison: vendor value vs our lifted value.
-postfit_compare = Table("postfit_compare", metadata,
+# Per-atom, per-field verdicts (the fine-grained companion of gate_results; renamed from postfit_compare 2026-10-29).
+gate_verdicts = Table("gate_verdicts", metadata,
     Column("id",            Integer, primary_key=True, autoincrement=True),
-    Column("build",         Integer, ForeignKey("postfit_builds.id", ondelete="CASCADE"), nullable=False),
+    Column("build",         Integer, ForeignKey("corpus_builds.id", ondelete="CASCADE"), nullable=False),
+    Column("run_id",        Integer),                  # gate_runs.id of the aggregated run (set by record_gate_run callers)
     Column("atom",          Text),                  # postfit_atoms.name, NULL for lift-only rows
     Column("location",      Text),
     Column("field",         Text,    nullable=False),  # e.g. lut_mask, ff.clk, conn.dataa, pin
@@ -957,13 +867,13 @@ postfit_compare = Table("postfit_compare", metadata,
     Column("lifted_value",  Text),
     Column("verdict",       Text,    nullable=False),  # MATCH|MISMATCH|LIFT_MISSING|QUARTUS_ONLY
 )
-Index("idx_postfit_compare_build", postfit_compare.c.build, postfit_compare.c.field)
+Index("idx_gate_verdicts_build", gate_verdicts.c.build, gate_verdicts.c.field)
 
 # Vendor timing-report routes, one row per hop, every reported path kept (no dedupe).
 # Source: quartus_sta report_timing -show_routing (route_report.txt per build).
 route_hops = Table("route_hops", metadata,
     Column("id",        Integer, primary_key=True, autoincrement=True),
-    Column("build",     Integer, ForeignKey("postfit_builds.id", ondelete="CASCADE"), nullable=False),
+    Column("build",     Integer, ForeignKey("corpus_builds.id", ondelete="CASCADE"), nullable=False),
     Column("analysis",  Text,    nullable=False),   # "setup" | "recovery"
     Column("path",      Integer, nullable=False),   # Path #N within that analysis
     Column("from_node", Text),
@@ -994,7 +904,7 @@ Index("idx_route_hops_loc", route_hops.c.build, route_hops.c.location)
 # kind: elem | label (implicit element named by `label =`, a fan-out point).
 rcf_routes = Table("rcf_routes", metadata,
     Column("id",       Integer, primary_key=True, autoincrement=True),
-    Column("build",    Integer, ForeignKey("postfit_builds.id", ondelete="CASCADE"), nullable=False),
+    Column("build",    Integer, ForeignKey("corpus_builds.id", ondelete="CASCADE"), nullable=False),
     Column("net",      Text,    nullable=False),    # signal_name
     Column("branch",   Integer, nullable=False),    # 0-based within net, file order
     Column("parent_branch", Integer),               # NULL for branch 0
@@ -1015,29 +925,420 @@ rcf_routes = Table("rcf_routes", metadata,
 Index("idx_rcf_routes_net", rcf_routes.c.build, rcf_routes.c.net, rcf_routes.c.branch)
 Index("idx_rcf_routes_loc", rcf_routes.c.build, rcf_routes.c.element, rcf_routes.c.x, rcf_routes.c.y)
 
-# Directed routing fuzz: one RCF element swapped, bits changed vs the unedited build.
-rcf_fuzz_bits = Table("rcf_fuzz_bits", metadata,
-    Column("id",       Integer, primary_key=True, autoincrement=True),
-    Column("build",    Integer, ForeignKey("postfit_builds.id", ondelete="CASCADE"), nullable=False),
-    Column("net",      Text,    nullable=False),
-    Column("branch",   Integer, nullable=False),
-    Column("hop",      Integer, nullable=False),
-    Column("element",  Text,    nullable=False),    # element type at the mux
-    Column("x",        Integer),
-    Column("y",        Integer),
-    Column("orig_idx", Integer),
-    Column("alt_idx",  Integer),                    # edit mode: idx tried; exclude mode: depth (1..); NULL = control
-    Column("mode",     Text),                       # edit | exclude
-    Column("status",   Text,    nullable=False),    # control | accepted | rerouted | fail:<step> | no_alternative
-    Column("excluded", JSON),                       # exclude mode: ["TYPE:XxYyS0Ik", ...] listed in the exclusion section
-    Column("new_route", JSON),                      # exported route of the target branch after the fit
-    Column("replay",   Text),                       # exported RCF re-imported alone: accepted | rejected | fail:<step>
-    Column("n_changed", Integer),
-    Column("changed_bits", JSON),                   # [[rbf byte offset, bit 0-7], ...] vs the control variant
-    Column("bt_diff", JSON),                        # mistral-cv decomp lines added/removed vs the control
-    Column("note",     Text),
+# rcf_fuzz_bits retired 2026-10-29: scripts/cyclonev_rcf_fuzz.py writes evidence(specimen-pair) rows instead.
+
+# ── Device pins (package ball -> die site + vendor function names; per-family DB) ───────────
+# Filled by scripts/pins_register.py from vendor data already on disk: Quartus fit.rpt "All Package
+# Pins" / "Dual Purpose and Dedicated Pins", build.pin, postfit.vo IO buffer locations (corpus
+# builds), and the Quartus IBIS package XMLs (every package, built or not). `source` records which
+# source gave each field; `conflicts` lists fields where sources disagree (never silently resolved).
+device_pins = Table("device_pins", metadata,
+    Column("id",            Integer, primary_key=True, autoincrement=True),
+    Column("family",        Text, ForeignKey("families.id"), nullable=False),
+    Column("device",        Text, nullable=False),     # part + package, e.g. EP4CGX150DF31 (speed grade irrelevant to pinout)
+    Column("part",          Text, nullable=False),     # EP4CGX150
+    Column("package",       Text, nullable=False),     # DF31 (vendor package code)
+    Column("opns",          JSON),                     # full ordering codes seen, e.g. ["EP4CGX150DF31C7"]
+    Column("pin",           Text, nullable=False),     # package ball / pin id, e.g. AB12
+    Column("pad_number",    Integer),                  # die pad index (fit.rpt)
+    Column("bank",          Text),                     # I/O bank
+    Column("side",          Text),                     # top | bottom | left | right | none
+    Column("tile_x",        Integer),
+    Column("tile_y",        Integer),
+    Column("z",             Integer),                  # site index within the tile (IOxBUF_X_Y_N)
+    Column("io_site",       Text),                     # vendor site name where known, e.g. IOIBUF_X34_Y91_N23
+    Column("io_type",       Text),                     # Column I/O | Row I/O | Dedicated | ...
+    Column("func_names",    JSON),                     # vendor pin-function names, e.g. ["DIFFIO_B1n", "NCEO"]
+    Column("ibis_net",      Text),                     # IBIS package net, e.g. X_B8_X_LVDST_10N (encodes bank + side + pair)
+    Column("special",       Text),                     # config | jtag | clock | transceiver | power | ground | reference | none
+    Column("bonded",        Boolean),                  # ball exists and is not NC / DNU
+    Column("usage_default", Text),                     # vendor default for an unused pin (RESERVED_INPUT..., NC, DNU)
+    Column("source",        JSON, nullable=False),     # {field: [source ids]}
+    Column("conflicts",     JSON),                     # [{field, values: {source: value}}]
+    Column("evidence_id",   Integer, ForeignKey("evidence.id")),
+    Column("updated_at",    DateTime(timezone=True)),
+    UniqueConstraint("device", "package", "pin"),
 )
-Index("idx_rcf_fuzz_build", rcf_fuzz_bits.c.build, rcf_fuzz_bits.c.net)
+Index("idx_device_pins_site", device_pins.c.device, device_pins.c.tile_x, device_pins.c.tile_y, device_pins.c.z)
+Index("idx_device_pins_bank", device_pins.c.device, device_pins.c.bank)
+
+
+# ── Provenance framework (docs/provenance-schema.md, #141) ───────────────────
+# Generic for every family: subjects keyed (family, device, space, subject_key); sets of
+# subjects compressed as scope rows (expanded in numpy, never stored per bit); tier fixed
+# at creation, status moves; claim_events append-only; conflicts first-class.
+# Vocabulary (tiers, statuses, kinds) is closed: provenance/tiers.py dies on anything else.
+
+families = Table("families", metadata,
+    Column("id",            Text, primary_key=True),   # machxo2 | ecp5 | gowin | anlogic | cycloneiv | cyclonev
+    Column("vendor",        Text, nullable=False),
+    Column("name",          Text, nullable=False),
+    Column("lut_inputs",    Integer, nullable=False),
+    Column("bit_model",     Text, nullable=False),     # how a bit is addressed: "frame,v" | "tile,frame,bit" | "cram x,y"
+    Column("device_db",     Text),                     # where the vendored/open device data lives
+)
+
+devices = Table("devices", metadata,
+    Column("id",            Integer, primary_key=True, autoincrement=True),
+    Column("family",        Text, ForeignKey("families.id"), nullable=False),
+    Column("name",          Text, nullable=False),     # e.g. EP4CGX150, LCMXO2-1200, LFE5U-25F, GW1N-2
+    Column("die",           Text),
+    Column("packages",      JSON),                     # list
+    Column("die_bits",      Integer),                  # coverage denominator (NULL = not established)
+    Column("geometry",      JSON),                     # frames, bits_per_frame, FX/VY tables, tile grid, ...
+    Column("source_ref",    Text),                     # geometry source (file / doc)
+    UniqueConstraint("family", "name"),
+)
+
+address_spaces = Table("address_spaces", metadata,
+    Column("id",            Integer, primary_key=True, autoincrement=True),
+    Column("family",        Text, ForeignKey("families.id"), nullable=False),
+    Column("space",         Text, nullable=False),     # bit | tile-bit | pip | mux-input | cell-param | net-attr | stream-option | coord-map | port-map
+    Column("key_grammar",   Text, nullable=False),     # how subject_key is spelled in this space (as data)
+    Column("n_objects",     Integer),                  # size of the space when enumerable (bit: die_bits; pip: ddb fan-out)
+    UniqueConstraint("family", "space"),
+)
+
+scopes = Table("scopes", metadata,
+    Column("id",            Integer, primary_key=True, autoincrement=True),
+    Column("family",        Text, ForeignKey("families.id"), nullable=False),
+    Column("device",        Text, nullable=False),
+    Column("space",         Text, nullable=False),
+    Column("kind",          Text, nullable=False),     # cells | range | tile | tile-class | keys | formula | all
+    Column("definition",    JSON, nullable=False),     # expanded by provenance/scopes.py
+    Column("scope_key",     Text, nullable=False),     # canonical string of (space, kind, definition)
+    Column("n_objects",     Integer, nullable=False, server_default="0"),  # written by the register from the expansion
+    Column("parent",        Integer, ForeignKey("scopes.id")),             # the wider scope this narrows
+    Column("label",         Text),
+    UniqueConstraint("family", "device", "scope_key"),
+)
+Index("idx_scopes_space", scopes.c.family, scopes.c.device, scopes.c.space, scopes.c.kind)
+
+evidence = Table("evidence", metadata,
+    Column("id",            Integer, primary_key=True, autoincrement=True),
+    Column("kind",          Text, nullable=False),     # specimen-pair | vendor-decode | oracle-compare | audit | elimination | absence | image-hit | roundtrip
+    Column("family",        Text, ForeignKey("families.id"), nullable=False),
+    Column("device",        Text, nullable=False),
+    Column("name",          Text, nullable=False),     # pair / design / image / decoder name
+    Column("source_ref",    Text, nullable=False),     # repo-relative file the row was read from
+    Column("sha256",        Text),                     # of source_ref (provenance rot check)
+    Column("generator",     Text),                     # script that produced the artefact
+    Column("build_base",    Integer, ForeignKey("corpus_builds.id")),
+    Column("build_spec",    Integer, ForeignKey("corpus_builds.id")),
+    Column("tool_version",  Text),
+    Column("stable",        Boolean),                  # rebuild gave identical bits (NULL = not rebuilt)
+    Column("result",        JSON, nullable=False),     # per-pair metadata (src/snk/hop/rcf...), digest, absence record, compare summary
+    # Changed-bit sets, packed: sorted flat indices (frame * bits_per_frame + v), delta-encoded
+    # LEB128 varints (provenance/evidence_io.py). ~1 byte/bit dense, 4-5 sparse; JSON is 8-14.
+    Column("bits_spec",     LargeBinary),              # set in the specimen, clear in the base
+    Column("bits_base",     LargeBinary),              # set in the base, clear in the specimen
+    Column("bit_encoding",  Text),                     # "dvarint:flat:<bits_per_frame>"
+    Column("n_objects",     Integer, nullable=False, server_default="0"),
+    Column("commit",        Text, nullable=False),
+    Column("created_at",    DateTime(timezone=True)),
+    UniqueConstraint("family", "device", "kind", "name", "source_ref"),
+)
+Index("idx_evidence_kind", evidence.c.family, evidence.c.device, evidence.c.kind)
+
+evidence_scopes = Table("evidence_scopes", metadata,
+    Column("id",            Integer, primary_key=True, autoincrement=True),
+    Column("evidence_id",   Integer, ForeignKey("evidence.id", ondelete="CASCADE"), nullable=False),
+    Column("scope_id",      Integer, ForeignKey("scopes.id"), nullable=False),
+    UniqueConstraint("evidence_id", "scope_id"),
+)
+Index("idx_evidence_scopes_scope", evidence_scopes.c.scope_id)
+
+matchers = Table("matchers", metadata,
+    Column("id",            Text, primary_key=True),   # slug incl. version: affine-v1, llm-proposer-v1
+    Column("kind",          Text, nullable=False),     # deterministic | statistical | llm-proposed
+    Column("name",          Text, nullable=False),
+    Column("version",       Integer, nullable=False),
+    Column("code_ref",      Text, nullable=False),     # module:class
+    Column("parameters",    JSON),
+    Column("training_evidence", JSON),                 # evidence ids a statistical matcher was fitted on
+    Column("created_commit", Text, nullable=False),
+)
+
+claim_patterns = Table("claim_patterns", metadata,
+    Column("id",            Text, primary_key=True),   # slug: ll-translate-v1; a changed law is a NEW id
+    Column("family",        Text, ForeignKey("families.id"), nullable=False),
+    Column("device",        Text),                     # NULL = family-wide
+    Column("matcher_id",    Text, ForeignKey("matchers.id")),
+    Column("space",         Text, nullable=False),
+    Column("description",   Text, nullable=False),
+    Column("law",           JSON, nullable=False),     # parameters as data; law.dims drives the sampling N rule
+    Column("scope_id",      Integer, ForeignKey("scopes.id")),   # where it is applied
+    Column("status",        Text, nullable=False, server_default="open"),
+    Column("confirmations", Integer, nullable=False, server_default="0"),
+    Column("refutations",   Integer, nullable=False, server_default="0"),
+    Column("verified_scope", JSON),                    # hull of confirmed scopes
+    Column("created_commit", Text, nullable=False),
+    Column("updated_at",    DateTime(timezone=True)),
+)
+Index("idx_claim_patterns_family", claim_patterns.c.family, claim_patterns.c.status)
+
+pattern_evidence = Table("pattern_evidence", metadata,
+    Column("id",            Integer, primary_key=True, autoincrement=True),
+    Column("pattern_id",    Text, ForeignKey("claim_patterns.id", ondelete="CASCADE"), nullable=False),
+    Column("evidence_id",   Integer, ForeignKey("evidence.id"), nullable=False),
+    Column("role",          Text, nullable=False),     # parent | confirm | refute
+    UniqueConstraint("pattern_id", "evidence_id", "role"),
+)
+Index("idx_pattern_evidence_ev", pattern_evidence.c.evidence_id)
+
+claims = Table("claims", metadata,
+    Column("id",            Integer, primary_key=True, autoincrement=True),
+    Column("family",        Text, ForeignKey("families.id"), nullable=False),
+    Column("device",        Text, nullable=False),
+    Column("space",         Text, nullable=False),
+    Column("subject_key",   Text, nullable=False),     # grammar per address_spaces
+    Column("scope_id",      Integer, ForeignKey("scopes.id"), nullable=False),
+    Column("meaning",       JSON, nullable=False),     # the answer
+    Column("tier",          Text, nullable=False),     # fixed at creation (provenance.tiers.TIERS)
+    Column("status",        Text, nullable=False, server_default="open"),
+    Column("pattern_id",    Text, ForeignKey("claim_patterns.id")),   # NULL unless pattern-predicted
+    Column("n_objects",     Integer, nullable=False, server_default="0"),
+    Column("inventory_class", Text),                   # 1a..6 (ties to the ledger)
+    Column("confidence_basis", Text),
+    Column("confirmations", Integer, nullable=False, server_default="0"),
+    Column("refutations",   Integer, nullable=False, server_default="0"),
+    Column("superseded_by", Integer, ForeignKey("claims.id")),
+    Column("created_commit", Text, nullable=False),
+    Column("updated_at",    DateTime(timezone=True)),
+    UniqueConstraint("family", "device", "space", "subject_key", "scope_id"),
+)
+Index("idx_claims_pattern", claims.c.pattern_id)
+Index("idx_claims_tier", claims.c.family, claims.c.device, claims.c.tier, claims.c.status)
+Index("idx_claims_subject", claims.c.family, claims.c.device, claims.c.space, claims.c.subject_key)
+Index("idx_claims_scope", claims.c.scope_id)
+
+claim_evidence = Table("claim_evidence", metadata,
+    Column("id",            Integer, primary_key=True, autoincrement=True),
+    Column("claim_id",      Integer, ForeignKey("claims.id", ondelete="CASCADE"), nullable=False),
+    Column("evidence_id",   Integer, ForeignKey("evidence.id"), nullable=False),
+    Column("role",          Text, nullable=False),     # direct | parent | confirm | refute
+    UniqueConstraint("claim_id", "evidence_id", "role"),
+)
+Index("idx_claim_evidence_ev", claim_evidence.c.evidence_id)
+
+claim_events = Table("claim_events", metadata,
+    Column("id",            Integer, primary_key=True, autoincrement=True),
+    Column("claim_id",      Integer, ForeignKey("claims.id", ondelete="CASCADE")),
+    Column("pattern_id",    Text, ForeignKey("claim_patterns.id")),
+    Column("expectation_id", Integer),                 # FK omitted: expectations defined below; append-only log
+    Column("unknown_id",    Integer),
+    Column("event",         Text, nullable=False),     # created | confirmed | refuted | suspect | cleared | superseded | audited | stale | conflict | parked | reopened | hit
+    Column("evidence_id",   Integer, ForeignKey("evidence.id")),
+    Column("commit",        Text, nullable=False),
+    Column("ts",            DateTime(timezone=True), nullable=False),
+    Column("detail",        JSON),
+)
+Index("idx_claim_events_pattern", claim_events.c.pattern_id, claim_events.c.ts)
+Index("idx_claim_events_claim", claim_events.c.claim_id, claim_events.c.ts)
+
+claim_conflicts = Table("claim_conflicts", metadata,
+    Column("id",            Integer, primary_key=True, autoincrement=True),
+    Column("claim_a",       Integer, ForeignKey("claims.id", ondelete="CASCADE"), nullable=False),
+    Column("claim_b",       Integer, ForeignKey("claims.id", ondelete="CASCADE"), nullable=False),
+    Column("status",        Text, nullable=False, server_default="open"),   # open | adjudicated
+    Column("resolution",    Text),
+    Column("winner",        Integer, ForeignKey("claims.id")),
+    Column("opened_commit", Text, nullable=False),
+    Column("detail",        JSON),
+    UniqueConstraint("claim_a", "claim_b"),
+)
+
+expectations = Table("expectations", metadata,
+    Column("id",            Integer, primary_key=True, autoincrement=True),
+    Column("family",        Text, ForeignKey("families.id"), nullable=False),
+    Column("device",        Text, nullable=False),
+    Column("space",         Text, nullable=False),
+    Column("subject_key",   Text, nullable=False),
+    Column("scope_id",      Integer, ForeignKey("scopes.id"), nullable=False),
+    Column("matcher_id",    Text, ForeignKey("matchers.id"), nullable=False),
+    Column("pattern_id",    Text, ForeignKey("claim_patterns.id")),
+    Column("expected",      JSON, nullable=False),
+    Column("confidence",    Float),
+    Column("confidence_basis", Text),
+    Column("supporting_evidence", JSON),               # evidence ids the prediction was derived from
+    Column("status",        Text, nullable=False, server_default="open"),  # open | confirmed | refuted | parked
+    Column("resolved_evidence", Integer, ForeignKey("evidence.id")),
+    Column("claim_id",      Integer, ForeignKey("claims.id")),              # the measured claim that confirmed it
+    Column("n_objects",     Integer, nullable=False, server_default="0"),
+    Column("created_commit", Text, nullable=False),
+    Column("updated_at",    DateTime(timezone=True)),
+    UniqueConstraint("family", "device", "space", "subject_key", "scope_id", "matcher_id"),
+)
+Index("idx_expectations_status", expectations.c.family, expectations.c.device, expectations.c.status)
+Index("idx_expectations_pattern", expectations.c.pattern_id)
+Index("idx_expectations_scope", expectations.c.scope_id)
+
+unknowns = Table("unknowns", metadata,
+    Column("id",            Integer, primary_key=True, autoincrement=True),
+    Column("family",        Text, ForeignKey("families.id"), nullable=False),
+    Column("device",        Text, nullable=False),
+    Column("space",         Text, nullable=False),
+    Column("subject_key",   Text),                     # NULL = the whole scope
+    Column("scope_id",      Integer, ForeignKey("scopes.id"), nullable=False),
+    Column("reason",        Text, nullable=False),     # unasked | unforceable | seen-in-image | orphan | conflict | not-required-by-corpus
+    Column("status",        Text, nullable=False, server_default="open"),   # open | parked | promoted
+    Column("absence_evidence", Integer, ForeignKey("evidence.id")),        # set => never-exercised
+    Column("inventory_class", Text),
+    Column("n_objects",     Integer, nullable=False, server_default="0"),
+    Column("note",          Text),
+    Column("created_commit", Text, nullable=False),
+    Column("updated_at",    DateTime(timezone=True)),
+    UniqueConstraint("family", "device", "space", "subject_key", "scope_id"),
+)
+Index("idx_unknowns_status", unknowns.c.family, unknowns.c.device, unknowns.c.status)
+Index("idx_unknowns_scope", unknowns.c.scope_id)
+
+audits = Table("audits", metadata,
+    Column("id",            Integer, primary_key=True, autoincrement=True),
+    Column("family",        Text, ForeignKey("families.id"), nullable=False),
+    Column("device",        Text, nullable=False),
+    Column("pattern_id",    Text, ForeignKey("claim_patterns.id")),
+    Column("claim_id",      Integer, ForeignKey("claims.id")),
+    Column("expectation_id", Integer, ForeignKey("expectations.id")),
+    Column("scope_id",      Integer, ForeignKey("scopes.id"), nullable=False),
+    Column("priority",      Integer, nullable=False, server_default="0"),  # n_objects at stake
+    Column("reason",        Text, nullable=False),     # suspect | sampling | new-pattern | corpus-fail
+    Column("status",        Text, nullable=False, server_default="queued"),  # queued | built | confirmed | refuted | cancelled
+    Column("evidence_id",   Integer, ForeignKey("evidence.id")),
+    Column("queued_commit", Text, nullable=False),
+    Column("updated_at",    DateTime(timezone=True)),
+)
+Index("idx_audits_queue", audits.c.family, audits.c.status, audits.c.priority)
+
+lift_provenance = Table("lift_provenance", metadata,
+    Column("id",            Integer, primary_key=True, autoincrement=True),
+    Column("bitstream",     Integer, ForeignKey("bitstreams.id", ondelete="CASCADE"), nullable=False),
+    Column("object_kind",   Text, nullable=False),     # lut | ff | arc | net | hard-cell | pad
+    Column("object_key",    Text, nullable=False),
+    Column("min_tier",      Text, nullable=False),
+    Column("min_status",    Text, nullable=False),
+    Column("claim_ids",     JSON, nullable=False),
+    UniqueConstraint("bitstream", "object_kind", "object_key"),
+)
+Index("idx_lift_provenance_tier", lift_provenance.c.bitstream, lift_provenance.c.min_tier)
+
+corpus_members = Table("corpus_members", metadata,
+    Column("id",            Integer, primary_key=True, autoincrement=True),
+    Column("family",        Text, ForeignKey("families.id"), nullable=False),
+    Column("name",          Text, nullable=False),
+    Column("kind",          Text, nullable=False),     # oracle-build | third-party-image | roundtrip | lec
+    Column("device",        Text),
+    Column("build_id",      Integer, ForeignKey("corpus_builds.id")),
+    Column("source_ref",    Text),                     # dir / manifest entry
+    Column("sha256",        Text),
+    Column("gate_script",   Text),                     # scripts/<family>_gate.py or equivalent
+    Column("required",      Boolean, nullable=False, server_default="1"),
+    Column("expected",      JSON),                     # {headline: 100, wrong: 0} by default
+    Column("added_commit",  Text, nullable=False),
+    UniqueConstraint("family", "name"),
+)
+
+gate_runs = Table("gate_runs", metadata,
+    Column("id",            Integer, primary_key=True, autoincrement=True),
+    Column("family",        Text, ForeignKey("families.id"), nullable=False),
+    Column("script",        Text, nullable=False),
+    Column("commit",        Text, nullable=False),
+    Column("code_stamp",    Text),
+    Column("params",        JSON),
+    Column("ts",            DateTime(timezone=True), nullable=False),
+    Column("passed",        Boolean),                  # every required member passed
+    Column("summary",       JSON),                     # totals per category, fusion/split counts
+)
+Index("idx_gate_runs_family", gate_runs.c.family, gate_runs.c.ts)
+
+gate_results = Table("gate_results", metadata,
+    Column("id",            Integer, primary_key=True, autoincrement=True),
+    Column("run_id",        Integer, ForeignKey("gate_runs.id", ondelete="CASCADE"), nullable=False),
+    Column("member_id",     Integer, ForeignKey("corpus_members.id"), nullable=False),
+    Column("category",      Text, nullable=False),     # pips | nets | connections | register clocks | sites | lut_init | ...
+    Column("matched",       Integer, nullable=False, server_default="0"),
+    Column("missing",       Integer, nullable=False, server_default="0"),
+    Column("extra",         Integer, nullable=False, server_default="0"),
+    Column("wrong",         Integer, nullable=False, server_default="0"),
+    Column("headline",      Float),                    # matched / (matched + missing + extra + wrong), %
+    Column("passed",        Boolean, nullable=False, server_default="0"),
+    Column("failing_claims", JSON),                    # claim ids under the failing cone (lift_provenance)
+    UniqueConstraint("run_id", "member_id", "category"),
+)
+Index("idx_gate_results_member", gate_results.c.member_id)
+
+done_criteria = Table("done_criteria", metadata,
+    Column("id",            Integer, primary_key=True, autoincrement=True),
+    Column("family",        Text, ForeignKey("families.id"), nullable=False, unique=True),
+    Column("criterion",     JSON, nullable=False),     # {headline: 100, wrong: 0, required_members: n}
+    Column("state",         Text, nullable=False, server_default="open"),   # open | met
+    Column("met_run",       Integer, ForeignKey("gate_runs.id")),
+    Column("met_commit",    Text),
+    Column("updated_at",    DateTime(timezone=True)),
+)
+
+coverage_ledger = Table("coverage_ledger", metadata,
+    Column("id",            Integer, primary_key=True, autoincrement=True),
+    Column("family",        Text, ForeignKey("families.id"), nullable=False),
+    Column("device",        Text, nullable=False),
+    Column("commit",        Text, nullable=False),
+    Column("ts",            DateTime(timezone=True), nullable=False),
+    Column("inventory_class", Text, nullable=False),
+    Column("tier",          Text, nullable=False),
+    Column("status",        Text, nullable=False),
+    Column("n_objects",     Integer, nullable=False),
+    Column("denominator",   Text, nullable=False, server_default="die_bits"),  # die_bits | shown_reachable
+    Column("source",        Text, nullable=False),     # claims | inventory-live
+)
+Index("idx_coverage_ledger", coverage_ledger.c.family, coverage_ledger.c.device, coverage_ledger.c.commit)
+
+# Image annotations (#165): named blocks over physical ids (ff_X_Y_N, lc_X_Y_N, m9k_X_Y, mac_X_Y, pll_K, pad_BALL).
+# Local to the family DB (commercial RE); only counts leave the machine.  Writer: scripts/cycloneiv_clean_annotate.py
+annotations = Table("annotations", metadata,
+    Column("id",            Integer, primary_key=True, autoincrement=True),
+    Column("image",         Text, nullable=False),     # netlist label the ids belong to
+    Column("block_id",      Text, nullable=False),     # kind-prefixed counter (SCR001); stable while member_hash is unchanged
+    Column("layer",         Text, nullable=False, server_default="physical"),  # physical (disjoint partition) | functional (overlapping super-blocks); disjointness is enforced per-layer
+    Column("kind",          Text, nullable=False),     # SCR CRC CNT FSM SPI MEM MAC PLL IO DAT CLK
+    Column("name",          Text, nullable=False),
+    Column("claim",         Text, nullable=False),
+    Column("tag",           Text, nullable=False),     # V traced | I inferred | H hypothesis | U unknown
+    Column("evidence",      Text, nullable=False),     # ';'-separated kind:ref (log trace ledger json script issue doc)
+    Column("date",          Text, nullable=False),     # ISO date
+    Column("member_hash",   Text, nullable=False),     # sha1 of the sorted member ids
+    Column("n_members",     Integer, nullable=False),
+    UniqueConstraint("image", "block_id"),
+)
+
+annotation_members = Table("annotation_members", metadata,
+    Column("id",            Integer, primary_key=True, autoincrement=True),
+    Column("annotation_id", Integer, ForeignKey("annotations.id", ondelete="CASCADE"), nullable=False),
+    Column("image",         Text, nullable=False),
+    Column("obj_kind",      Text, nullable=False),     # ff | lut | m9k | mac | pll | pad | clk
+    Column("obj_id",        Text, nullable=False),     # physical id, never renumbered
+    Column("alias",         Text),                     # optional readable name (emit renames to it)
+)
+Index("idx_annotation_members_obj", annotation_members.c.image, annotation_members.c.obj_id)
+Index("idx_annotation_members_ann", annotation_members.c.annotation_id)
+
+# Counts only, one row per `coverage` run, beside the gate run it was taken next to.
+annotation_coverage = Table("annotation_coverage", metadata,
+    Column("id",            Integer, primary_key=True, autoincrement=True),
+    Column("image",         Text, nullable=False),
+    Column("ts",            DateTime(timezone=True), nullable=False),
+    Column("gate_run_id",   Integer, ForeignKey("gate_runs.id")),
+    Column("ff_total",      Integer, nullable=False),
+    Column("ff_named",      Integer, nullable=False),
+    Column("lut_total",     Integer, nullable=False),
+    Column("lut_named",     Integer, nullable=False),
+    Column("m9k_total",     Integer, nullable=False),
+    Column("m9k_named",     Integer, nullable=False),
+    Column("mac_total",     Integer, nullable=False),
+    Column("mac_named",     Integer, nullable=False),
+    Column("by_tag",        JSON),                     # {tag: {blocks, ff, lut, m9k, mac}}
+)
+Index("idx_annotation_coverage", annotation_coverage.c.image, annotation_coverage.c.ts)
+
 
 # ── Schema management ─────────────────────────────────────────────────────────
 
@@ -1060,31 +1361,50 @@ def init(eng=None):
     _assert_no_drift(eng)
 
 
-def _assert_no_drift(eng):
-    """Compare declared columns against what the database actually has."""
+def drift_report(eng) -> dict[str, list[str]]:
+    """Declared vs actual: {"columns": [...], "fks": [...], "indexes": [...]}.
+
+    Tables absent from the database are ignored (create_all makes them).
+    Extra tables / extra indexes in the database are not drift.
+    """
     from sqlalchemy import inspect as _inspect
     insp = _inspect(eng)
     have_tables = set(insp.get_table_names())
-    missing: list[str] = []
+    out: dict[str, list[str]] = {"columns": [], "fks": [], "indexes": []}
     for table in metadata.sorted_tables:
         if table.name not in have_tables:
-            continue  # create_all just made it, or it is genuinely new
+            continue
         actual = {c["name"] for c in insp.get_columns(table.name)}
-        for col in table.columns:
-            if col.name not in actual:
-                missing.append(f"{table.name}.{col.name}")
-    if not missing:
+        out["columns"] += [f"{table.name}.{c.name}" for c in table.columns
+                           if c.name not in actual]
+        want = {(tuple(e.parent.name for e in fk.elements),
+                 fk.elements[0].column.table.name,
+                 tuple(e.column.name for e in fk.elements))
+                for fk in table.foreign_key_constraints}
+        got = {(tuple(f["constrained_columns"]), f["referred_table"],
+                tuple(f["referred_columns"]))
+               for f in insp.get_foreign_keys(table.name)}
+        out["fks"] += [f"{table.name}{k[0]} -> {k[1]}{k[2]}" for k in sorted(want ^ got)]
+        have_idx = {i["name"] for i in insp.get_indexes(table.name)}
+        out["indexes"] += [f"{table.name}.{i.name}" for i in table.indexes
+                           if i.name not in have_idx]
+    return out
+
+
+def _assert_no_drift(eng):
+    """Fail fast on missing columns or foreign keys that differ from schema.py."""
+    rep = drift_report(eng)
+    if not (rep["columns"] or rep["fks"]):
         return
-    shown = ", ".join(missing[:8]) + (" ..." if len(missing) > 8 else "")
     import db as _db
+    shown = "; ".join((rep["columns"] + rep["fks"])[:8])
     _db.die(
-        f"database schema is OUT OF DATE: {len(missing)} declared column(s) are "
-        f"absent from the existing tables ({shown}).\n"
-        f"CREATE TABLE IF NOT EXISTS cannot add columns, so this database predates "
-        f"the current schema.py and writes to it will fail mid-pipeline.\n"
-        f"Derived data has no legacy here -- delete the database and rebuild "
-        f"rather than migrating it. For SQLite that is simply removing the file "
-        f"named by $PLURIBUS_SQLITE_PATH (default ./pluribus.db).")
+        f"database schema is OUT OF DATE: {len(rep['columns'])} missing column(s), "
+        f"{len(rep['fks'])} foreign-key difference(s) ({shown}).\n"
+        f"CREATE TABLE IF NOT EXISTS cannot alter existing tables.\n"
+        f"User-owned DB (evidence, gates, claims): python3 scripts/migrate_family_db.py "
+        f"--apply (lossless, backs up first).\n"
+        f"Derived-only DB: delete the file named by $PLURIBUS_SQLITE_PATH and rebuild.")
 
 
 def drop_all(eng=None):

@@ -3,7 +3,7 @@
 - A record is {name, kind, params, pins}: `kind` is the Quartus atom (cyclonev_ram_block ...),
   `params` its decoded parameters, `pins` {port: [net | "1'b0" | "1'b1", ...]} LSB first (outputs: nets).
 - verilog.py instantiates the vendor model with these; the sim gate runs both sides on the same model.
-- Every rule is a corpus differential against build.vo (docs/cyclonev-postfit-oracle.md "RAM and MLAB");
+- Every rule is a corpus differential against build.vo (docs/altera/cycloneV/cyclonev-postfit-oracle.md "RAM and MLAB");
   a block outside the rules is returned with `unmodelled` set, never guessed.
 """
 import re
@@ -193,11 +193,20 @@ def mlab_cell(tile, alm, half, raw, kv, w, perm):
 
 
 # ---- FPLL -----------------------------------------------------------------------------------------
-# Reference-clock pad per (FPLL tile, CLKIN_0_SRC): corpus evidence only (c_pll_vnd_*, 3/3 designs on H10,
-# Quartus pll_clkin_0_src = "clk_0").  Other values / tiles: NOT LIFTED, never guessed.
-FPLL_REFCLK_PAD = {((54, 37), 4): "GPIO.038.045.0:COMBOUT"}
+# Reference-clock pad per (FPLL tile, CLKIN_0_SRC): CLKIN_0_SRC = 4 + position in the FPLL `clkin` pad list,
+# evidenced by Quartus builds with the refclk pinned (c_pll_vnd_*: H10; c_pllpin_*: the rest, #112).
+# Values below 4 and pads without a build: NOT LIFTED, never guessed.
+FPLL_REFCLK_PAD = {
+    ((54, 37), 4): "GPIO.038.045.0:COMBOUT", ((54, 37), 5): "GPIO.044.045.0:COMBOUT",   # H10, G13
+    ((0, 37), 4): "GPIO.014.045.0:COMBOUT", ((0, 37), 5): "GPIO.022.045.0:COMBOUT",     # K7, G10
+    ((0, 37), 6): "GPIO.038.045.0:COMBOUT", ((0, 37), 7): "GPIO.044.045.0:COMBOUT",     # H10, G13
+    ((54, 0), 4): "GPIO.038.000.0:COMBOUT", ((54, 0), 5): "GPIO.046.000.0:COMBOUT",     # U13, T15
+    ((54, 0), 6): "GPIO.054.018.0:COMBOUT",                                             # L17
+    ((0, 0), 4): "GPIO.022.000.0:COMBOUT", ((0, 0), 5): "GPIO.029.000.0:COMBOUT",       # P9, R10
+    ((0, 0), 6): "GPIO.038.000.0:COMBOUT", ((0, 0), 7): "GPIO.046.000.0:COMBOUT",       # U13, T15
+}
 # Settings the model covers: value None = any value (analog / lock-filter, no effect on simulation).
-_FPLL_KNOWN = {"FPLL_ENABLE": "1", "NREVERT_INVERT": "1", "FRACTIONAL_DIVISION_SETTING": "00000001",
+_FPLL_KNOWN = {"FPLL_ENABLE": "1", "PL_AUX_BG_POWERDOWN": None, "NREVERT_INVERT": "1", "FRACTIONAL_DIVISION_SETTING": "00000001",
                "VCO_DIV": "0", "TCLK_SEL": "0", "CTRL_OVERRIDE_SETTING": "0", "CNT_IN_SRC": "0",
                "CLKIN_0_SRC": None, "BWCTRL": None, "CP_CURRENT": None, "LOCK_FILTER_CFG_SETTING": None,
                "UNLOCK_FILTER_CFG_SETTING": None, "VCO0PH_EN": None, "M_CNT_HI_DIV_SETTING": None,
@@ -235,7 +244,8 @@ def fpll_cell(tile, kv, nets=None):
             why.append(f"{key}={val}")
     clkin = hx("CLKIN_0_SRC", None, 2)
     if ((x, y), clkin) not in FPLL_REFCLK_PAD:
-        why.append(f"refclk pad for CLKIN_0_SRC={clkin} (no corpus evidence)")
+        why.append(f"refclk from the clock network (CLKIN_0_SRC=0: core / PLL cascade)" if clkin == 0 else
+                   f"refclk pad for CLKIN_0_SRC={clkin} (no corpus evidence)")
     for need in ("refclk", "nreset"):
         if not nets.get(need):
             why.append(f"{need} net not found")
@@ -257,7 +267,7 @@ def fpll_cell(tile, kv, nets=None):
 # ---- DSP (cyclonev_mac) -------------------------------------------------------------------------
 # Mistral DSP pins: DATAIN.<n> of bank bi (9 bits per bank), RESULT.<k>, CLKIN.<c>.  Which atom port bit
 # a (bank, n) is depends on the operation mode; learned from the corpus by pad correlation (build.vo
-# port bit -> pad -> lifted pin), docs/cyclonev-postfit-oracle.md "DSP".
+# port bit -> pad -> lifted pin), docs/altera/cycloneV/cyclonev-postfit-oracle.md "DSP".
 #   m9x9        : ax[n] = bank0.n   bx[n] = bank1.n   ay[n] = bank2.n   by[n] = bank3.n   (lane 0 only)
 #   m27x27      : ax[0:9]=bank0 ax[9:18]=bank6 ax[18:27]=bank7; ay: banks 2, 8, 9
 #   m18x18_sumof2 (Mistral M18X19_COMBINED): ax/ay as m18x18_full, bx = banks 6,7, by = banks 8,9; by[18] = bank11.8

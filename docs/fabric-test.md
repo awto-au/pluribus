@@ -1,7 +1,7 @@
 # Fabric self-test: is this die actually good?
 
 A suite of self-checking bitstreams anyone can flash onto their own board to get
-a broad answer. Tracked as [#101](https://github.com/awtoau/pluribus/issues/101).
+a broad answer. Tracked as [#101](https://github.com/awto-au/pluribus/issues/101).
 
 ## Why this exists
 
@@ -13,7 +13,7 @@ Nothing in the open flow tests fabric **function**:
   user-accessible. It is also the process that would have binned a part.
 - **Off-the-shelf for ECP5**: nothing we are aware of.
 
-The question became concrete with [#98](https://github.com/awtoau/pluribus/issues/98):
+The question became concrete with [#98](https://github.com/awto-au/pluribus/issues/98):
 `LFE5U-12F` and `-25F` are the same die, and the open flow gives a 12F all 24,288
 LUTs unpatched. That extra fabric worked on the one part tested, but
 binning/salvage is only *bounded*, not excluded — so "does my die work?" is a

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""One-shot: file the native-decoder epic + sub-issues (awtoau/pluribus) and the
-prjtrellis-correctness epic + A-I (awtoau/prjtrellis), link subs to their epic,
+"""One-shot: file the native-decoder epic + sub-issues (awto-au/pluribus) and the
+prjtrellis-correctness epic + A-I (awto-au/prjtrellis), link subs to their epic,
 and log every URL. Run ONCE. Log: ./tmp/file_issues.log
 
 Content is deliberately GENERIC (MachXO2 / toolchain in the abstract) — no private
@@ -30,8 +30,8 @@ def gh_close(repo, num, comment):
     subprocess.run(["gh", "issue", "close", str(num), "--repo", repo, "--comment", comment],
                    capture_output=True, text=True)
 
-PLU = "awtoau/pluribus"
-TRE = "awtoau/prjtrellis"
+PLU = "awto-au/pluribus"
+TRE = "awto-au/prjtrellis"
 
 def at(s): return f"\n\n**Acceptance test:** {s}"
 

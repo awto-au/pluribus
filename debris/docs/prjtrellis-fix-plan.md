@@ -97,7 +97,7 @@ again with this fixed" step.
 
 ### Phase 5 — fork hygiene + publish (APPROVAL GATE — public)
 Considered commits on the fork (device-forcing corrected, `0x72` handling,
-completeness flag, fuzzer check-suite); file issues A–I; push to `awtoau/prjtrellis`.
+completeness flag, fuzzer check-suite); file issues A–I; push to `awto-au/prjtrellis`.
 Requires explicit approval of exact public content.
 
 ### Then — resume vendor stream RE

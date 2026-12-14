@@ -28,12 +28,12 @@ import numpy as np
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "scripts"))
 import cycloneiv_corpus as cc  # noqa: E402
-import cycloneiv_route_learn as rl  # noqa: E402
+import cycloneiv_common as cm  # noqa: E402
 
 log = logging.getLogger("cycloneiv_le_features")
 WIN_F = (-34, 9)
 WIN_V = 3
-FEATS = ["lut", "cin", "ff", "ena", "sclr", "sload", "clrn", "asdata", "clkinv", "d_lut"]
+FEATS = ["lut", "cin", "ff", "ena", "sclr", "sload", "clrn", "asdata", "clkinv", "d_lut", "d_other"]
 LOC = re.compile(r"^(LCCOMB|FF)_X(\d+)_Y(\d+)_N(\d+)$")
 
 
@@ -64,6 +64,7 @@ def le_features(vo):
             f["ff"] = True
             for port, idle in (("ena", "1"), ("sclr", "0"), ("sload", "0"), ("clrn", "1"), ("asdata", None)):
                 net, inv, const = conn(a, port)
+                f[port + "_inv"] = bool(inv and const is None and net is not None)
                 f[port] = net is not None and const is None or (const is not None and idle is not None
                                                                and const != idle)
             net, inv, _c = conn(a, "clk")
@@ -72,6 +73,7 @@ def le_features(vo):
             f["_d"] = vo.canon(dnet) if dnet else None
     for k, f in out.items():
         f["d_lut"] = bool(f.get("ff") and f.get("_d") and f.get("_d") == comb_out.get(k))
+        f["d_other"] = bool(f.get("ff") and not f["d_lut"])
         f.pop("_d", None)
     return out
 
@@ -85,22 +87,33 @@ def le_bits(plane, geom, x, y, le):
     vs = [v0 + s * dv for dv in range(-WIN_V, WIN_V + 1)]
     if fa < 0 or fb > nf or min(vs) < 0 or max(vs) >= nv:
         return None
-    return plane[fa:fb][:, vs].reshape(-1)
+    ff, vv = np.meshgrid(np.arange(fa, fb), np.array(vs), indexing="ij")
+    return plane.has(ff, vv).reshape(-1)
+
+
+SUBSET = "any"     # any | ff | lut : which LEs form the instance set
 
 
 def collect(name, geom):
     d = cc.load(name)
     feats = le_features(d["vo"])
     rows, fx = [], []
+    touched = {(x, y) for (x, y, _le) in feats}
     for x in range(geom.xmax + 1):
         if geom.col_kind(x) != "LAB":
             continue
         for y in range(1, geom.ymax):
+            if (x, y) not in touched:
+                continue      # empty LABs add no information and 150k LEs per design of memory
             for le in range(16):
                 b = le_bits(d["plane"], geom, x, y, le)
                 if b is None:
                     continue
                 f = feats.get((x, y, le), {})
+                if SUBSET == "either" and not (f.get("lut") or f.get("ff")):
+                    continue
+                if SUBSET in ("ff", "lut") and not f.get(SUBSET):
+                    continue
                 rows.append(b)
                 fx.append([bool(f.get(k)) for k in FEATS])
     return name, np.array(rows, dtype=bool), np.array(fx, dtype=bool)
@@ -117,18 +130,21 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--designs", default="rnd_l*")
     ap.add_argument("--workers", type=int, default=6)
+    ap.add_argument("--subset", default="any", choices=["any", "ff", "lut", "either"])
     a = ap.parse_args()
+    global SUBSET
+    SUBSET = a.subset
     (REPO / "tmp" / "logs").mkdir(parents=True, exist_ok=True)
     log.setLevel(logging.INFO)
     for h in (logging.FileHandler(REPO / "tmp" / "logs" / "cycloneiv_le_features.log", "w"), logging.StreamHandler()):
         h.setFormatter(logging.Formatter("%(message)s"))
         log.addHandler(h)
     names = cc.designs(a.designs)
-    geom = rl.one_geom(names)
+    geom = cm.one_geom(names)
     with ThreadPoolExecutor(a.workers) as ex:
         res = list(ex.map(lambda n: collect(n, geom), names))
-    tr = [r for r in res if rl.split_of(r[0], "even")]
-    te = [r for r in res if not rl.split_of(r[0], "even")]
+    tr = [r for r in res if cm.split_of(r[0], "even")]
+    te = [r for r in res if not cm.split_of(r[0], "even")]
     Xtr, Ytr = np.concatenate([r[1] for r in tr]), np.concatenate([r[2] for r in tr])
     Xte, Yte = np.concatenate([r[1] for r in te]), np.concatenate([r[2] for r in te])
     nfr = WIN_F[1] - WIN_F[0]

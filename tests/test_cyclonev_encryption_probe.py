@@ -31,6 +31,16 @@ def test_random_cram_is_reported_as_not_decodable():
         cd.decompress(d + b"\xff" * 16, info)  # container padding, as in a flash image
 
 
+def test_marker_report_classifies_compression_before_statistics(capsys):
+    d = fixture()
+    s, sh = cd.find_sync(d)
+    ep.sec_markers({"control": (d, s, sh)})
+    out = capsys.readouterr().out
+    assert "compression_dis option_crc" in out
+    assert "control 0 ok" in out
+    assert "2ac501 843e01 843e01" in out
+
+
 def test_chain_search_finds_real_cram_not_noise():
     c = fixture()
     h = cd.parse_header(c)
