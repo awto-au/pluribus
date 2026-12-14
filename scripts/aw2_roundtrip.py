@@ -78,7 +78,7 @@ def lpf_for(label, verilog="", device="LCMXO2-1200", package="TQFP100"):
     """
     import db
     from sqlalchemy import text
-    import verilog   # port-name sanitising lives with the emitter
+    import verilog as emitter   # port-name sanitising lives with the emitter
     iodb = json.loads((REPO / "device-db/MachXO2" / device / "iodb.json").read_text())
     bank_of = {(m["row"], m["col"], m["pio"]): m["bank"] for m in iodb["pio_metadata"]}
     lines = ["BLOCK RESETPATHS;", "BLOCK ASYNCPATHS;", ""]
@@ -91,7 +91,7 @@ def lpf_for(label, verilog="", device="LCMXO2-1200", package="TQFP100"):
     v25_banks = {bank_of.get((r, cc, p)) for _pin, _l, _d, std, _dr, _pu, r, cc, p in rows
                  if std and "SSTL25" in std}
     for pin, lbl, direction, iostd, drive, pull, r, cc, p in rows:
-        base = verilog._sanitise(lbl)
+        base = emitter._sanitise(lbl)
         port = f"pin{pin}" if (base == "_" or base in seen) else base
         seen.add(port)
         io = (iostd or "").split("_", 1)[-1] if iostd else "LVTTL33"

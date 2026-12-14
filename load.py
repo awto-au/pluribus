@@ -602,7 +602,7 @@ def load_cyclonev(label, config_path, device, pins_tsv=None, package=None):
             for ff in _dflt:
                 _kinds[ff["d_fault"]] = _kinds.get(ff["d_fault"], 0) + 1
             print(f"  FAULT: {len(_dflt)}/{n_ffs} FFs have an unresolved D "
-                  f"(tied to 1'b0): {_kinds}")
+                  f"(missing connection, ffs.d_fault): {_kinds}")
 
         # ── net_fanout (LUT inputs only — FF d/clk/ce/lsr are all None) ───
         fanout_rows = []
@@ -853,7 +853,7 @@ def load(label, config_path, pins_tsv, device, package, nets_tsv=None, fuzz=Fals
             for ff in _dflt:
                 _kinds[ff["d_fault"]] = _kinds.get(ff["d_fault"], 0) + 1
             print(f"  FAULT: {len(_dflt)}/{n_ffs} FFs have an unresolved D "
-                  f"(tied to 1'b0): {_kinds}")
+                  f"(missing connection, ffs.d_fault): {_kinds}")
 
         # ── LUTs ──────────────────────────────────────────────────────────────
         lut_rows = [{"bitstream": bs_id, "cell": lt["name"], "init": lt["init"],
