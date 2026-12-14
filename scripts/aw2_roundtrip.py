@@ -78,7 +78,7 @@ def lpf_for(label, verilog="", device="LCMXO2-1200", package="TQFP100"):
     """
     import db
     from sqlalchemy import text
-    import verilog   # port-name sanitising lives with the emitter
+    import verilog as emitter   # port-name sanitising lives with the emitter
     iodb = json.loads((REPO / "device-db/MachXO2" / device / "iodb.json").read_text())
     bank_of = {(m["row"], m["col"], m["pio"]): m["bank"] for m in iodb["pio_metadata"]}
     lines = ["BLOCK RESETPATHS;", "BLOCK ASYNCPATHS;", ""]
@@ -91,7 +91,7 @@ def lpf_for(label, verilog="", device="LCMXO2-1200", package="TQFP100"):
     v25_banks = {bank_of.get((r, cc, p)) for _pin, _l, _d, std, _dr, _pu, r, cc, p in rows
                  if std and "SSTL25" in std}
     for pin, lbl, direction, iostd, drive, pull, r, cc, p in rows:
-        base = verilog._sanitise(lbl)
+        base = emitter._sanitise(lbl)
         port = f"pin{pin}" if (base == "_" or base in seen) else base
         seen.add(port)
         io = (iostd or "").split("_", 1)[-1] if iostd else "LVTTL33"
@@ -122,6 +122,31 @@ def lpf_for(label, verilog="", device="LCMXO2-1200", package="TQFP100"):
             lines.append(f'LOCATE COMP "{m.group(1)}" SITE "{pin}";')
             lines.append(f'IOBUF PORT "{m.group(1)}" IO_TYPE={io};')
     return "\n".join(lines) + "\n"
+
+
+def register_multiset(cfg_path):
+    """Placement-invariant register fingerprint: one entry per used FF (REGSET line present) =
+    (REGSET, D source SD, SRMODE of the LSR<slice index> block)."""
+    import compare_config
+    c = Counter()
+    for name, td in compare_config.parse_config(str(cfg_path)).items():
+        if name == "_meta":
+            continue
+        for k, v in td.enums.items():
+            m = re.fullmatch(r"SLICE(\w)\.REG(\d)\.REGSET", k)
+            if not m:
+                continue
+            sl, r = m.group(1), m.group(2)
+            c[(v, td.enums.get(f"SLICE{sl}.REG{r}.SD", "1"),
+               td.enums.get(f"LSR{'ABCD'.index(sl)}.SRMODE", ""))] += 1
+    return c
+
+
+def register_headline(orig_cfg, new_cfg):
+    """(matched, missing, extra) of the register fingerprint multisets (CLAUDE.md "Scoring faults")."""
+    a, b = register_multiset(orig_cfg), register_multiset(new_cfg)
+    m = sum((a & b).values())
+    return m, sum(a.values()) - m, sum(b.values()) - m
 
 
 def main():
@@ -206,12 +231,16 @@ def main():
     matched = sum((ca & cb).values())
     missing, extra = sum(ca.values()) - matched, sum(cb.values()) - matched
     regs = lambda p: len(re.findall(r"^enum: SLICE\w\.REG\d\.REGSET ", Path(p).read_text(), re.M))
+    rm, rmiss, rextra = register_headline(a.config, new_cfg)
     done("compare", **{k: v for k, v in cmp.items() if k not in ("orig_luts", "new_luts")},
          orig_lut_count=sum(cmp["orig_luts"].values()), new_lut_count=sum(cmp["new_luts"].values()),
          headline=f"matched {matched} / (matched {matched} + missing {missing} + extra {extra} + wrong 0)"
                   f" = {100.0 * matched / (matched + missing + extra) if matched + missing + extra else 0:.2f}%",
          lut_matched=matched, lut_missing=missing, lut_extra=extra,
-         regset_enums_orig=regs(a.config), regset_enums_new=regs(new_cfg))
+         regset_enums_orig=regs(a.config), regset_enums_new=regs(new_cfg),
+         reg_headline=f"matched {rm} / (matched {rm} + missing {rmiss} + extra {rextra} + wrong 0)"
+                      f" = {100.0 * rm / (rm + rmiss + rextra) if rm + rmiss + rextra else 0:.2f}%",
+         reg_matched=rm, reg_missing=rmiss, reg_extra=rextra)
     return 0
 
 

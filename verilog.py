@@ -217,7 +217,7 @@ def load_data(conn, bs_id: int) -> dict:
     if "ebr" in off:
         ebr_cells, ebr_pins = [], {}
     hard_ip = [h for h in hard_ip if not (("pll" in off and h[1] == "EHXPLLJ")
-                                          or ("ddr" in off and h[1] in ("ODDRXE", "UNSUPPORTED"))
+                                          or ("ddr" in off and h[1] in ("ODDRXE", "IDDRXE", "UNSUPPORTED"))
                                           or ("dpram" in off and h[1] == "DPR16X4C")
                                           or ("ccu2" in off and h[1] == "CCU2D"))]
 
@@ -2473,7 +2473,7 @@ def emit_pll_modules(data: dict) -> list[str]:
 
 def emit_oddrs(data: dict) -> list[str]:
     """ODDRXE per IOLOGIC output DDR (issue #127); Q drives the pad via data["oddr_pad_q"]."""
-    cells = [h for h in data.get("hard_ip", []) if h[1] in ("ODDRXE", "UNSUPPORTED")]
+    cells = [h for h in data.get("hard_ip", []) if h[1] in ("ODDRXE", "IDDRXE", "UNSUPPORTED")]
     if not cells:
         return []
     rn = lambda net: resolve_net(net, data["net_name_map"], data["const_net_map"])
@@ -2484,6 +2484,23 @@ def emit_oddrs(data: dict) -> list[str]:
     for name, prim, params, pins, not_lifted in cells:
         for nl in not_lifted:
             lines.append(f"    // NOT LIFTED: {name}: {nl}")
+        if prim == "IDDRXE":
+            conns = []
+            for port in ("D", "SCLK", "RST"):
+                pin = pins[port]
+                ex = rn(pin["net"]) if pin.get("net") else "1'b0"
+                if pin.get("inv") and ex not in ("1'b0", "1'b1"):
+                    ex = f"~{ex}"
+                conns.append(f".{port}({ex})")
+            nid = name.lower()
+            for qp in ("Q0", "Q1"):
+                qn = pins[qp].get("net")
+                if qn:
+                    conns.append(f".{qp}({rn(qn)})")
+                else:
+                    lines.append(f"    // NOT LIFTED: {name}: {qp} unrouted (no decoded load)")
+            lines.append(f'    IDDRXE #(.GSR("{params["GSR"]}")) iddr_{nid} (' + ", ".join(conns) + ");")
+            continue
         if prim != "ODDRXE":
             continue
         conns = []
@@ -2506,12 +2523,18 @@ def emit_oddrs(data: dict) -> list[str]:
 
 
 def emit_oddr_modules(data: dict) -> list[str]:
-    if not any(h[1] == "ODDRXE" for h in data.get("hard_ip", [])):
-        return []
-    return ["", "// ODDRXE blackbox: vendor model is the Diamond MachXO2 simulation library ODDRXE.v",
-            "(* blackbox *)", 'module ODDRXE #(parameter GSR = "ENABLED") (',
-            "    input wire D0, input wire D1, input wire RST, input wire SCLK, output wire Q);",
-            "endmodule"]
+    out = []
+    if any(h[1] == "ODDRXE" for h in data.get("hard_ip", [])):
+        out += ["", "// ODDRXE blackbox: vendor model is the Diamond MachXO2 simulation library ODDRXE.v",
+                "(* blackbox *)", 'module ODDRXE #(parameter GSR = "ENABLED") (',
+                "    input wire D0, input wire D1, input wire RST, input wire SCLK, output wire Q);",
+                "endmodule"]
+    if any(h[1] == "IDDRXE" for h in data.get("hard_ip", [])):
+        out += ["", "// IDDRXE blackbox: vendor model is the Diamond MachXO2 simulation library IDDRXE.v",
+                "(* blackbox *)", 'module IDDRXE #(parameter GSR = "ENABLED") (',
+                "    input wire D, input wire RST, input wire SCLK, output wire Q0, output wire Q1);",
+                "endmodule"]
+    return out
 
 
 def emit_dprams(data: dict) -> list[str]:
