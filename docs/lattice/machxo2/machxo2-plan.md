@@ -39,7 +39,7 @@ decode → iomap → `load.py` (lift: cells/nets/arcs, hard IP) → `reach.py`�
 | issue | item | state |
 |---|---|---|
 | #100 | EFB inputs | 21 in / 9 out; oracle 20 / (20 + 0 + 1 + 0); WBCLKI wrong (global spine, #109) |
-| #113 | FFs with constant D, undriven nets | mostly fixed 2026-10-24 (64 → 5); agent re-measuring on today's main |
+| #113 | FFs with constant D, undriven nets | fixed: 1 / 1,105 FFs with unresolved D (DPRAM write pin unconnected), 5 legitimately `1'b1`; unresolved D is now an undriven net, never `1'b0` (2026-12-15). Rebuild LUT INIT 1,034 / (1,034 + 223 + 50 + 0) = 79.11% |
 | #127 | input DDR (ADC pads, IDDRXE), 22 stuck registers, rebuild headline | agent running |
 | #150 | shift-register detection | fixed 2026-12-15 (walk keyed by net instead of cell; 0 → 51 chains on V07, not oracle-checked) |
 | #105 | pips: 63% matched, the largest fault class | agent running (breakdown + Diamond per-net routing oracle) |
@@ -70,6 +70,4 @@ decode → iomap → `load.py` (lift: cells/nets/arcs, hard IP) → `reach.py`�
 ## Open
 
 - CLAUDE.md gate headline says "11 global-network designs"; there are 9. Correct with the next gate run.
-- 6 tests fail on `main` (Cyclone IV housekeeping, #202).
-- `verilog-efb-config` branch: 2 July commits not on main (#57, #49); check whether they are superseded (#201).
 - `lift_summary.py` compares `n_patterns` across all pattern types; should be per type (#150 follow-up).
