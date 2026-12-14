@@ -19,12 +19,12 @@ Two loops; the first makes the second trustworthy.
 |---|---|---|---|
 | 1. Examine | decode + lift the V07 bitstream | `scripts/run_pipeline.py --board boards/aw2-2d82auto --label V07` | works; fault rates from loop A |
 | 2. Name | apply the board's TSV maps (pins, nets, SPI registers, cell names) | `load.py` (pins/nets), `annotate.py` (spi_registers, cell_names), `auto_name.py` | works, but the TSVs date from 2026-07; refresh requested from awto-2000 (awto-2000#265) |
-| 3. Simplify | raise the gate netlist to readable RTL (counters, shift regs, muxes, FSMs, register file) | `reach3.py`, `patterns.py`, `chains.py` only find structures; **no MachXO2 RTL-raising stage yet** (Cyclone IV has one: `lifters/cycloneiv_clean/`, template matching #188) | gap |
-| 4. Rebuild | emit Verilog → Diamond → decode → compare with the original | `scripts/aw2_roundtrip.py` | LUT INIT 1,034 / (1,034 + 223 + 50 + 0) = 79.11% (2026-12-15) |
+| 3. Simplify | raise the gate netlist to readable RTL (counters, shift regs, muxes, FSMs, register file) | `reach3.py`, `patterns.py`, `chains.py` only find structures; RTL-raising stage in progress: strip-and-match templates built from Diamond specimens | agent running |
+| 4. Rebuild | emit Verilog → Diamond → decode → compare with the original | `scripts/aw2_roundtrip.py` | LUT INIT 1,036 / (1,036 + 221 + 48 + 0) = 79.39%, registers 910 / (910 + 160 + 20 + 0) = 83.49% (2026-12-15) |
 
 - Done when the rebuilt image matches the original and the simplified RTL still rebuilds to it.
 - External input comes from awto-2000 (MCU firmware RE, `fpga_spi.h`, bench). Single source there; pluribus reads it, never copies (awto-2000#265).
-- Silicon ground truth: the bench loads probe builds and reads values back over the EFB SPI slave where the lift is missing data or looks wrong (awto-2000#266: PLL LOCK, pin reader, ODDR clock polarity, unused DCC, stuck register).
+- Silicon ground truth: the bench loads probe builds and reads values back over the EFB SPI slave where the lift is missing data or looks wrong (awto-2000#266: PLL LOCK done; pin reader, ODDR clock polarity, unused DCC, stuck register: probe builds in progress, `boards/aw2-2d82auto/probes/`).
 
 ## Goal
 
@@ -76,10 +76,10 @@ decode → iomap → `load.py` (lift: cells/nets/arcs, hard IP) → `reach.py`�
 | item | state |
 |---|---|
 | EFB SPI slave on silicon | works (awto-2000#257) |
-| PLL LOCK never asserts | cause found: `ICP_CURRENT` / `LPF_RESISTOR` must be synthesis attributes, else Diamond writes 0 (`pll_oracle.py --loop-filter`). Emitter fixed (52df25c4c). **Not yet bench-proven.** |
+| PLL LOCK never asserts | cause found: `ICP_CURRENT` / `LPF_RESISTOR` must be synthesis attributes, else Diamond writes 0 (`pll_oracle.py --loop-filter`). Emitter fixed (52df25c4c). **Proven on silicon 2026-12-15: LOCK = 1** (awto-2000#266). |
 | EFB SPI emission in lifted Verilog (BB pads, no TSMUX INV, 0x72 preload) | landed 25e46a8eb: rebuild reproduces the stock 0x72 SPI payload, lint passes, input side 20 / 21. Not bench-proven |
 | Safety lint (`SLAVE_SPI_PORT` ENABLE, no TSMUX INV on EFB SPI pads) | landed 2b030dd3a; run on every `.bit` before a CF write |
-| EBR init patching without resynthesis | agent running (#102) |
+| EBR init patching without resynthesis (#102) | landed e83a02dba: `scripts/machxo2_ebr_patch.py` (list / dump / patch); patched `.bit` equals the Diamond build of the same change except the header date. Zero-init EBRs have no stream section and are refused |
 | run_pluribus tilemap crash (removed `ebr_ports` table) | awto-2000#260, fixed in awto-2000 |
 | open-toolchain EFB emission | deferred (decision above) |
 
@@ -96,4 +96,3 @@ decode → iomap → `load.py` (lift: cells/nets/arcs, hard IP) → `reach.py`�
 - CLAUDE.md gate headline says "11 global-network designs"; there are 9. Correct with the next gate run.
 - `lift_summary.py` compares `n_patterns` across all pattern types; should be per type (#150 follow-up).
 - `annotate.py` reads `spi_registers.tsv` / `cell_names.tsv` only from the board dir; needs `board.toml [files]` entries so they can live in awto-2000.
-- Step 3 (simplify) has no MachXO2 stage: decide approach (port the Cyclone IV template matcher, or start from awto-2000 `fpga/hantek/replacement/aw2_scope.v`).
