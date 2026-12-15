@@ -378,7 +378,11 @@ def _walk_ff_chains(edges, ff_by_q_net):
     Walk the Q→D edge graph and return all maximal chains of length >= 2
     where every step has the same CLK and CE net.
 
-    Returns list of (chain_cells, clk_net, ce_net).
+    Also returns closed rings (every FF has an in-edge, so there is no head)
+    where all stages share a CLK; CE may differ per stage (#150).
+
+    Returns list of (chain_cells, clk_net, ce_net, ring_ce_nets) where
+    ring_ce_nets is None for a chain and the sorted CE-net list for a ring.
     """
     cells_that_are_destinations = {dst for dst, _clk, _ce, _buf in edges.values()}
     visited = set()
@@ -415,7 +419,34 @@ def _walk_ff_chains(edges, ff_by_q_net):
 
         visited.update(chain)
         if len(chain) >= 2:
-            chains.append((chain, src_clk, src_ce))
+            chains.append((chain, src_clk, src_ce, None))
+
+    # Rings: functional graph (one out-edge per cell), so a cycle is found by walking
+    for start_cell in sorted(ff_by_cell):
+        if start_cell in visited or start_cell not in edges:
+            continue
+        path, pos = [], {}
+        cur = start_cell
+        while cur in edges and cur not in visited and cur not in pos:
+            pos[cur] = len(path)
+            path.append(cur)
+            cur = edges[cur][0]
+        visited.update(path)
+        if cur not in pos:
+            continue
+        ring = path[pos[cur]:]
+        if len(ring) < 2:
+            continue
+        if any(c not in ff_by_cell for c in ring):
+            continue
+        clks = {ff_by_cell[c][1] for c in ring}
+        if len(clks) != 1:
+            continue
+        k = ring.index(min(ring))
+        ring = ring[k:] + ring[:k]
+        ces = [ff_by_cell[c][2] for c in ring]
+        main_ce = max(set(ces), key=ces.count)
+        chains.append((ring, clks.pop(), main_ce, sorted(set(ces))))
 
     return chains
 
@@ -466,7 +497,7 @@ def pass_shift_registers(bs_id):
     n_chains     = 0
     n_total_bits = 0
 
-    for chain_cells, clk_net, ce_net in chains:
+    for chain_cells, clk_net, ce_net, ring_ces in chains:
         label  = f"shift_reg_{n_chains}"
         detail = {
             "length":  len(chain_cells),
@@ -475,6 +506,9 @@ def pass_shift_registers(bs_id):
             "head_ff": chain_cells[0],
             "tail_ff": chain_cells[-1],
         }
+        if ring_ces is not None:
+            detail["ring"] = True
+            detail["ce_nets"] = ring_ces
 
         with engine().begin() as conn:
             result = conn.execute(

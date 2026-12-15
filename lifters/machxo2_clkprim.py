@@ -65,6 +65,30 @@ def _eclksync_in_tile(en, tenums, tarcs):
     return out
 
 
+def pin_wires(pc, resolve, dbroot=None, family="MachXO2"):
+    """{(row, col, wire): net} of Diamond pin wires a fixed conn ties to a decoded cell:
+    - JSTOP<n>_ECLKSYNC <- CIB wire, for an ECLKSYNCA with its MODE bit set (STOP=1);
+    - CLKI<n>_CLKDIV <- JECLKO<n>_ECLKSYNC, for a CLKDIVC with its DIV field decoded: the ECLK<n> bus net."""
+    arcs = _arcs_by_tile(pc)
+    out = {}
+    for (r, c), ttype in pc.tile_type.items():
+        en = pc.enums.get((r, c), {})
+        tenums, fixed = _tile_db(dbroot, family, ttype)
+        for side, n, mode, _s in _eclksync_in_tile(en, tenums, arcs.get((r, c), [])):
+            pair = next(((d, s) for d, s in fixed if d.endswith(f"JSTOP{n}_ECLKSYNC")), None)
+            if mode and pair:
+                dd, dcc, w = _loc(pair[0])
+                sr, sc, sw = _loc(pair[1])
+                out[(r + dd, c + dcc, w)] = _res(resolve, r + sr, c + sc, sw)
+        for side in "TB":
+            for n in "01":
+                d = next((d for d, _s in fixed if d.endswith(f"CLKI{n}_CLKDIV")), None)
+                if d and en.get(f"{side}CLKDIV{n}.DIV") is not None:
+                    dd, dcc, w = _loc(d)
+                    out[(r + dd, c + dcc, w)] = _res(resolve, r, c, f"G_{side}ECLK{n}")
+    return out
+
+
 def eclk_bus_users(pc, dbroot, family="MachXO2"):
     """{(side, n)} of the edge-clock buses a gearing IOLOGIC ECLK pin reads (decoded ECLK mux arc, else its default)."""
     from lifters import machxo2_ioddr
