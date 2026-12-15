@@ -925,6 +925,7 @@ class MachXO2Lift:
         MUX2_INIT = "1100101011001010"   # 0xCACA: Z = C ? B : A
         XOR2_INIT = "0110011001100110"   # 0x6666: Z = A ^ B
         carry_driven = set()             # FCO roots we have emitted a driver for
+        enum_def = plc_enum_defaults(self.dbroot)   # missing enum key = bits.db default
 
         def internal_net(tag):
             """Name a net internal to a slice (no fabric wire, hence no DSU
@@ -995,12 +996,26 @@ class MachXO2Lift:
                 for k in (0, 1):
                     init = pc.lut_init.get((r, c, sl, str(k)))
                     pins = bels.get(f"SLICE{sl}.K{k}")
-                    if init is None or not pins:
+                    if not pins:
                         continue
                     fkey = pins.get("F")
                     if fkey is None:
                         continue
-                    inject = senum.get(f"CCU2.INJECT1_{k}", "NO") == "YES"
+                    if init is None:
+                        # Absent INIT word = bits.db default 0xFFFF (a real half
+                        # with constant-1 LUT, e.g. a chain-top carry capture).
+                        # Emit only if something reads the half.
+                        ffq = (bels.get(f"SLICE{sl}.FF{k}") or {}).get("Q")
+                        fco_k = pins.get("FCO")
+                        if not (dsu.find(fkey) in d.used_roots
+                                or (ffq is not None and dsu.find(ffq) in d.used_roots)
+                                or (fco_k is not None and dsu.find(fco_k) in d.used_roots)
+                                or (k == 0 and pc.lut_init.get((r, c, sl, "1")) is not None)):
+                            continue
+                        init = "1" * 16
+                    # Absent enum = bits.db default (INJECT1_x defaults to YES).
+                    inject = senum.get(f"CCU2.INJECT1_{k}",
+                                       enum_def[f"SLICE{sl}.CCU2.INJECT1_{k}"]) == "YES"
                     # The carry-in only exists if something drives it: the
                     # chain head's FCI is unioned to the tile's routing-side
                     # node by a fixed_conn, so it always resolves to SOME net
@@ -1097,7 +1112,7 @@ class MachXO2Lift:
                     })
 
         # ---- flip-flops ----
-        enum_def = plc_enum_defaults(self.dbroot)   # missing enum key = bits.db default
+        di_arc_sinks = {(r, c, sk) for (r, c, sk, _s) in pc.arcs if sk.startswith("DI")}
         for (r, c) in sorted(plc_tiles):
             bels = self.bels_of(r, c)
             for sl in "ABCD":
@@ -1117,6 +1132,12 @@ class MachXO2Lift:
                     d_default = "1'b0"
                     if ff_d_source(senum, j) == "F":
                         dkey = bels.get(f"SLICE{sl}.K{j}", {}).get("F")
+                        # An explicit DI<-OFX arc moves D off the F->DI default.
+                        di_key = pins.get("DI")
+                        di_arc = (di_key is not None
+                                  and (r, c, f"DI{2 * 'ABCD'.index(sl) + j}") in di_arc_sinks)
+                        if di_arc:
+                            dkey = di_key
                         # A used register whose paired LUT slot carries no INIT
                         # word has had that LUT optimized to a constant and
                         # removed; its DI has no logic source and floats to the
@@ -1138,8 +1159,11 @@ class MachXO2Lift:
                         # (all constant-1 once D is tied low) fail LEC (#46).
                         # Memory modes are excluded: there the DPRAM pass
                         # synthesises a driver onto F with no INIT word present.
+                        # CCU2 halves are excluded too: an absent INIT is 0xFFFF
+                        # there, but F is still sum/carry logic.
                         if ((r, c, sl, str(j)) not in pc.lut_init
-                                and senum.get("MODE") not in ("DPRAM", "RAMW")):
+                                and not di_arc
+                                and senum.get("MODE") not in ("DPRAM", "RAMW", "CCU2")):
                             dkey, d_default = None, "1'b1"
                     else:
                         dkey = pins.get("M")
