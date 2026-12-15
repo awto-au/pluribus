@@ -203,18 +203,18 @@ def eval_595(ds, clk, latch, t0, t1, value, order="msb"):
 
 
 def eval_duty(pad, t0, t1, want):
-    """(status, detail, measured) duty of pad over the full periods in the window."""
+    """(status, detail, measured) duty over the LAST full period in the window (earlier ones may predate the write)."""
     rises = edges(pad, t0, t1, "rise")
     if len(rises) >= 2:
-        tot = rises[-1] - rises[0]
-        hi, last, state = 0.0, rises[0], "1"
+        a, b = rises[-2], rises[-1]
+        hi, last, state = 0.0, a, "1"
         for te, ve in pad:
-            if te <= rises[0] or te > rises[-1]:
+            if te <= a or te > b:
                 continue
             if state == "1":
                 hi += te - last
             last, state = te, ve
-        d = hi / tot if tot else float("nan")
+        d = hi / (b - a)
     else:
         v = value_at(pad, t1)
         if v not in "01":
@@ -296,18 +296,25 @@ def efb_port_faults(rtl_gen, undriven):
 
 # ---------------------------------------------------------------- run
 
-def build_stim(phs, win_ns, ffs):
-    lines = []
+def build_stim(phs, win_ns, ffs, pwm_clk=None, pwm_clks=0):
+    """pwm_clk: lifted net of the PWM clock; the window is then 3.2 PWM periods at the SIMULATED clock period."""
+    lines = ["        begin : spistim", "        realtime clk_t0, win_dyn;"]
+    if not pwm_clk:
+        lines.append(f"        win_dyn = {win_ns};")
+    if pwm_clk:
+        lines.append(f"        @(posedge dut.{pwm_clk}); clk_t0 = $realtime; @(posedge dut.{pwm_clk});")
+        lines.append(f"        win_dyn = 3.2 * {pwm_clks} * ($realtime - clk_t0); if (win_dyn < {win_ns}) win_dyn = {win_ns};")
     for sid, _pat, frames in phs:
         lines.append(f'        $display("MK {sid} S %0.3f", $realtime);')
         for lab, byts in frames:
             lines.append("        spi_begin; " + " ".join(f"spi_byte(8'h{b:02x});" for b in byts)
                          + f" spi_end;   // {lab}")
-        lines.append(f"        #{win_ns};")
+        lines.append("        #(win_dyn);")
         lines.append(f'        $display("MK {sid} E %0.3f", $realtime);')
         lines += [f'        $display("SV {sid} {f} %b", dut.{f});' for f in sorted(ffs)]
     lines.append('        $display("EFBP ' + " ".join(f"{p}=%b" for p in EFB_IN_PORTS) + '", '
                  + ", ".join(f"dut.efb_inst.{p}" for p in EFB_IN_PORTS) + ");")
+    lines.append("        end")
     return lines
 
 
@@ -403,8 +410,9 @@ def evaluate(items, pats, ev, mk, sv, pins, tb_nets, rtl):
         elif kind == "595_shift":
             gots, det = [], []
             for sid, pat in pats:
+                # shift happens right after the write frame: window starts at the phase start, not after settle
                 s, d, got = eval_595(ev.get(pad, []), ev.get(padnet(e.get("clk_pad")), []),
-                                     ev.get(padnet(e.get("latch_pad")), []), *win[sid], pat,
+                                     ev.get(padnet(e.get("latch_pad")), []), mk[sid]["S"], win[sid][1], pat,
                                      e.get("order", "msb"))
                 gots.append((pat, got))
                 det.append(f"{pat:02x}: {d}")
@@ -457,11 +465,21 @@ def main():
     ffs = {resolve_ff(f, pr["rtl"]) for it in items for f in (it["expect"].get("ffs") or {}).values()} - {None}
     phs = phases(items)
     win_ns = phase_window_ns(items)
-    stim = build_stim(phs, win_ns, ffs)
+    pwm = [it["expect"] for it in items if it["expect"].get("kind") == "pwm_duty"]
+    pclk = None
+    if pwm:
+        m = re.search(rf"\.{pwm[0].get('clk', 'CLKOP')}\((\w+)\)", pr["rtl"])
+        pclk = m.group(1) if m else None
+        if not pclk:
+            log.warning("PWM clock %s not found on the lifted PLL; fixed window", pwm[0].get("clk"))
+    pper = max((e.get("period_clks", 65536) for e in pwm), default=0)
+    stim = build_stim(phs, win_ns, ffs, pclk, pper)
     frames = sim.spi_script(board_dir)
     # frame time = bytes x 8 bits x 2 half-periods (+ CS setup/hold), summed over both phases
     frame_us = sum((len(b) * 16 + 6) * args.sck_half_ns / 1000 for fr in [f for _s, _p, f in phs] + [frames] for _l, b in fr)
-    total_us = 5 + len(phs) * win_ns / 1000 + frame_us + 50
+    # run-limit estimate only: PWM window at <= 16 ns per PWM clock (slowest PLL output)
+    win_est_ns = max(win_ns, 3.2 * pper * 16 if pclk else 0)
+    total_us = 5 + len(phs) * win_est_ns / 1000 + frame_us + 50
     tb = sim.build_tb(pr["tb_gen"], pr["plan"], frames, 1000, pr["ff_names"], args.sck_half_ns,
                       extra_stim=stim, monitors=pad_monitors(pads))
     tb = tb.replace("$dumpvars(0, aw2_tb);", "")   # VCD unused here; ~1 GB per 100 us otherwise
