@@ -48,6 +48,8 @@ BASE_ATTRS = {
     "EFB_TC": "DISABLED", "EFB_UFM": "DISABLED", "SPI_MODE": "SLAVE",
     "EFB_WB_CLK_FREQ": "100.0",
 }
+ALL_ON = {"EFB_I2C1": "ENABLED", "EFB_I2C2": "ENABLED", "EFB_SPI": "ENABLED",
+          "EFB_TC": "ENABLED", "EFB_UFM": "ENABLED"}
 # one attribute changed per variant, SPI slave side
 VARIANTS = {
     "spi_default": {},
@@ -64,6 +66,15 @@ VARIANTS = {
     "spi_master_div": {"SPI_MODE": "MASTER", "SPI_CLK_DIVIDER": "8"},
     "spi_wbclk_50": {"EFB_WB_CLK_FREQ": "50.0"},
     "wb_in": {},          # same attrs as spi_default, flop-driven inputs
+    # #109: WB_CLK_FREQ / UFM re-test over the whole .bit, prescaler-bearing peripherals on
+    "i2c1_wb100": {"EFB_I2C1": "ENABLED", "EFB_SPI": "DISABLED"},
+    "i2c1_wb50": {"EFB_I2C1": "ENABLED", "EFB_SPI": "DISABLED", "EFB_WB_CLK_FREQ": "50.0"},
+    "tc_wb100": {"EFB_TC": "ENABLED", "EFB_SPI": "DISABLED"},
+    "tc_wb50": {"EFB_TC": "ENABLED", "EFB_SPI": "DISABLED", "EFB_WB_CLK_FREQ": "50.0"},
+    "all_wb100": dict(ALL_ON),
+    "all_wb50": dict(ALL_ON, EFB_WB_CLK_FREQ="50.0"),
+    "all_wb12": dict(ALL_ON, EFB_WB_CLK_FREQ="12.5"),
+    "all_ufm_off": dict(ALL_ON, EFB_UFM="DISABLED"),
 }
 
 EFB_PORTS_TIED = (
@@ -363,6 +374,31 @@ def cmd_compare(args, log):
     return 0
 
 
+# (a, b, attribute that differs) pairs for `bitdiff`
+BITDIFF_PAIRS = [
+    ("spi_default", "spi_wbclk_50", "WB_CLK_FREQ, SPI"),
+    ("i2c1_wb100", "i2c1_wb50", "WB_CLK_FREQ, I2C1"),
+    ("tc_wb100", "tc_wb50", "WB_CLK_FREQ, TC"),
+    ("all_wb100", "all_wb50", "WB_CLK_FREQ, all peripherals"),
+    ("all_wb100", "all_wb12", "WB_CLK_FREQ 12.5, all peripherals"),
+    ("all_wb100", "all_ufm_off", "EFB_UFM, all peripherals"),
+]
+
+
+def cmd_bitdiff(args, log):
+    """Byte-compare whole .bit files of attribute-only pairs (header/date bytes reported)."""
+    for a, b, what in BITDIFF_PAIRS:
+        pa, pb = (WORK / n / "impl1" / "fuzz_impl1.bit" for n in (a, b))
+        if not (pa.exists() and pb.exists()):
+            log.info("%-12s vs %-12s [%s]: not built", a, b, what)
+            continue
+        x, y = pa.read_bytes(), pb.read_bytes()
+        d = [i for i in range(min(len(x), len(y))) if x[i] != y[i]]
+        log.info("%-12s vs %-12s [%s]: len %d/%d, %d differing bytes at %s",
+                 a, b, what, len(x), len(y), len(d), d[:12])
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -372,10 +408,12 @@ def main():
     b.add_argument("--force", action="store_true")
     sub.add_parser("report")
     sub.add_parser("compare")
+    sub.add_parser("bitdiff")
     args = ap.parse_args()
     log = setup_logging()
     WORK.mkdir(parents=True, exist_ok=True)
-    return {"build": cmd_build, "report": cmd_report, "compare": cmd_compare}[args.cmd](args, log)
+    return {"build": cmd_build, "report": cmd_report, "compare": cmd_compare,
+            "bitdiff": cmd_bitdiff}[args.cmd](args, log)
 
 
 if __name__ == "__main__":
