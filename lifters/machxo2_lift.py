@@ -125,7 +125,54 @@ _PULLMODE_NONE_GHOST_IOSTDS = frozenset(
 )
 
 
-def _correct_pio_iostandard(pio_enums: "dict[str, str]") -> "dict[str, str]":
+# Low-voltage output drive: the pad's DRIVE code means a different current per bank VCCIO, and
+# LVCMOS12/15/18 are not told apart by pad bits at all (#204; specimens re_iostd_LVCMOS{12,15,18}_*).
+# {vccio: {decoded DRIVE value: Diamond DRIVE}}; "2" is the base-DB name of code A.
+_LV_DRIVE = {"1.8": {"2": "4", "LV_E": "8", "LV_F": "12", "LV_G": "12"},
+             "1.5": {"LV_B": "4", "LV_F": "8", "LV_G": "12"},
+             "1.2": {"LV_C": "4", "LV_D": "8", "LV_G": "12"}}
+
+
+def bank_vccio(enums, tile_type, row, col):
+    """BANK.VCCIO ('1.8' ...) of the bank on the edge a pad tile (row,col) sits on, else None.
+
+    LCMXO2-1200 has one bank (one VCCIO tile) per edge; None if the pad is not on an edge or the
+    edge's VCCIO tile has no decoded value.
+    """
+    rs = [r for r, _c in tile_type]
+    cs = [c for _r, c in tile_type]
+    edges = (("T", row == min(rs)), ("B", row == max(rs)), ("L", col == min(cs)), ("R", col == max(cs)))
+    mine = {e for e, on in edges if on}
+    for (r, c), en in enums.items():
+        v = en.get("BANK.VCCIO")
+        if v is not None and mine & {e for e, on in (("T", r == min(rs)), ("B", r == max(rs)),
+                                                      ("L", c == min(cs)), ("R", c == max(cs))) if on}:
+            return v
+    return None
+
+
+def _resolve_lv_drive(corrected, vccio):
+    """Rewrite low-voltage drive codes to (BASE_TYPE=OUTPUT_LVCMOS1x, DRIVE=n) for each PIO in the dict."""
+    table = _LV_DRIVE.get(vccio)
+    if not table:
+        return
+    for key in [k for k in corrected if k == "DRIVE" or k.endswith(".DRIVE")]:
+        if corrected[key] in table:
+            pio = key[:-len("DRIVE")]
+            if vccio == "1.8" and corrected[key] == "LV_G":     # LVCMOS12/15 DRIVE=12 land in a 1.8 V bank: type ambiguous
+                corrected[key] = "12"
+                continue
+            old = corrected.get(pio + "BASE_TYPE", "")
+            d = old.split("_", 1)[0]
+            keep = d in ("OUTPUT", "BIDIR") and (old.split("_", 1)[1].startswith("LVCMOS1")
+                                                  or old in _PULLMODE_NONE_GHOST_IOSTDS)
+            corrected[pio + "BASE_TYPE"] = (d if keep else "OUTPUT") + "_LVCMOS" + vccio.replace(".", "")
+            if vccio == "1.2":
+                corrected[pio + "OPENDRAIN"] = "ON"     # Diamond: LVCMOS12 is OPENDRAIN=ON, PULLMODE=NONE (8/8 re_iostd specimens at 1.2 V)
+            corrected[key] = table[corrected[key]]
+
+
+def _correct_pio_iostandard(pio_enums: "dict[str, str]", vccio=None) -> "dict[str, str]":
     """Correct prjtrellis PULLMODE/BASE_TYPE overlap bug for MachXO2.
 
     When PULLMODE=NONE, the NONE bits (all zeros) overlap with the OUTPUT_MIPI
@@ -144,6 +191,8 @@ def _correct_pio_iostandard(pio_enums: "dict[str, str]") -> "dict[str, str]":
     available for diagnostics.
     """
     corrected = dict(pio_enums)
+    if vccio:
+        _resolve_lv_drive(corrected, vccio)
     # Handle both "PIOA.PULLMODE" (full-key form from pc.enums) and
     # plain "PULLMODE" (per-PIO-slice form from fpga_iomap parse_config).
     found_full_key_form = False
