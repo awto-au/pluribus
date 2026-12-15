@@ -4,7 +4,7 @@
 Per PIO in every corpus target: key = raw decoded PIO<letter>.* enums + bank VCCIO,
 value = Diamond (IO_TYPE, PULLMODE, DRIVE, OPENDRAIN, CLAMP, dir).  A key with >1
 Diamond IO_TYPE = bitstream-identical: the decode cannot tell them apart.
-Usage: python3.15t scripts/machxo2_pio_identity.py [--corpus DIR] [--table OUT]
+Usage: python3.15t scripts/machxo2_pio_identity.py [--corpus DIR...] [--table OUT]
 The table feeds the BIT_IDENTICAL verdict in machxo2_oracle_fields.pio_fields; regenerate after any decode change.
 Log:   tmp/logs/machxo2_pio_identity.log
 """
@@ -64,13 +64,14 @@ def collect(corpus, only=None, bits_dir=None):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--corpus", default=os.path.join(os.path.dirname(HERE), "corpus", "machxo2", "diamond-fuzz"))
+    ap.add_argument("--corpus", nargs="+", default=[os.path.join(os.path.dirname(HERE), "corpus", "machxo2", n)
+                                                    for n in ("diamond-fuzz", "coverage5")])
     ap.add_argument("--bits-dir", help="targets dir with impl1/fuzz_impl1.bit: re-decode each target first (rewrites decoded.config)")
     ap.add_argument("--json")
     ap.add_argument("--table", help="write the identity table (tests/baselines/machxo2_pio_identity.json)")
     ap.add_argument("--only", nargs="*")
     a = ap.parse_args()
-    rows = collect(a.corpus, a.only, a.bits_dir)
+    rows = [r for c in a.corpus for r in collect(c, a.only, a.bits_dir)]
     if a.json:
         json.dump(rows, open(a.json, "w"))
     g = defaultdict(lambda: {"io_types": defaultdict(list), "dirs": defaultdict(list)})

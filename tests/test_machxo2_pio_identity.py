@@ -62,3 +62,15 @@ def test_pci33_drive_fixed_and_clamp_not_in_bitstream():
     assert XF._FIXED_DRIVE["OUTPUT_PCI33"] == "24"
     assert XF.identity_key("PIC_B0", [["PIOC.DRIVE", "8"], ["PIOC.BASE_TYPE", "X"]], "2.5") == \
         "PIC_B0|None|PIOC.BASE_TYPE=X;PIOC.DRIVE=8"
+
+
+@pytest.mark.parametrize("raw,types", [
+    ([["PIOC.BASE_TYPE", "OUTPUT_MIPI"], ["PIOC.DRIVE", "8"], ["PIOC.PULLMODE", "NONE"]], {"MIPI", "LVCMOS33"}),
+    ([["PIOA.BASE_TYPE", "OUTPUT_MIPI"], ["PIOA.DRIVE", "8"], ["PIOA.PULLMODE", "NONE"]], {"SSTL25_I", "LVCMOS33"}),
+])
+def test_same_slot_pair_recorded(raw, types):
+    # coverage5 specimens: same pad bits under both Diamond IO_TYPEs (#204)
+    import machxo2_oracle_fields as XF
+    tile = "PIC_B0" if raw[0][0] == "PIOC.BASE_TYPE" else "PIC_L0"
+    rec = XF.identity_class(tile, raw, None)
+    assert rec and types <= set(rec["io_types"])
