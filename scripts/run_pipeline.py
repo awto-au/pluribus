@@ -108,7 +108,7 @@ def run(stage, label, cmd, extra_env=None):
 def run_one(label, config, pins, package, raw_bin, skip_load, workers,
             top="top", emit_verilog=True, nets=None, header_note=None,
             verify=True, strict_lec=False, board=None,
-            lifter="machxo2", device=None):
+            lifter="machxo2", device=None, allow_net_ids=False):
     # GOWIN path: the recovered netlist, pad_map (apicula db.pinout), latches and
     # loop-free LUT emission are modelled, so gowin now runs the recovered-Verilog
     # emit + yosys lint like MachXO2.  chains.py and the regression LEC-vs-prior
@@ -187,6 +187,8 @@ def run_one(label, config, pins, package, raw_bin, skip_load, workers,
         # auto-numbered clk_N placeholders instead of their semantic names.
         if nets:
             load_cmd += ["--nets", nets]
+            if allow_net_ids:
+                load_cmd += ["--allow-unverified-net-ids"]
         if is_cv:
             load_cmd += ["--lifter", "cyclonev", "--device", device or "5CEBA4U19C8"]
             if package:
@@ -289,6 +291,8 @@ def main():
     ap.add_argument("--pins", help="pin annotation TSV")
     ap.add_argument("--nets", help="net annotation TSV (clock names, freqs, "
                     "functions); defaults to the board's nets_tsv")
+    ap.add_argument("--allow-unverified-net-ids", action="store_true",
+                    help="pass through to load.py: accept nets.tsv nNNNN rows as unverified (#210)")
     ap.add_argument("--package", help="TRELLIS_PACKAGE for the iomap stage")
     ap.add_argument("--skip-load", action="store_true",
                     help="label already loaded; start at reach")
@@ -377,7 +381,7 @@ def main():
                 top=top, emit_verilog=not args.no_verilog, nets=nets,
                 header_note=header_note,
                 verify=not args.no_verify, strict_lec=args.strict_lec,
-                board=args.board,
+                board=args.board, allow_net_ids=args.allow_unverified_net_ids,
                 lifter=board.get("lifter", "machxo2"),
                 device=board.get("device"))
 
