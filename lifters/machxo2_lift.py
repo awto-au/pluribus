@@ -936,6 +936,15 @@ class MachXO2Lift:
         MUX2_INIT = "1100101011001010"   # 0xCACA: Z = C ? B : A
         XOR2_INIT = "0110011001100110"   # 0x6666: Z = A ^ B
         carry_driven = set()             # FCO roots we have emitted a driver for
+        # FCI roots of every CCU2-mode slice: an FCO is a real net only if it
+        # is routed away or feeds one of these (Diamond names no FCO net else).
+        ccu2_fci_roots = set()
+        for (r0, c0, sl0), e0 in pc.slice_enum.items():
+            if e0.get("MODE") == "CCU2":
+                for k0 in (0, 1):
+                    k0p = self.bels_of(r0, c0).get(f"SLICE{sl0}.K{k0}") or {}
+                    if k0p.get("FCI") is not None:
+                        ccu2_fci_roots.add(dsu.find(k0p["FCI"]))
         enum_def = plc_enum_defaults(self.dbroot)   # missing enum key = bits.db default
 
         def internal_net(tag):
@@ -1068,6 +1077,9 @@ class MachXO2Lift:
 
                     fcokey = pins.get("FCO")
                     if fcokey is None:
+                        continue
+                    fco_root = dsu.find(fcokey)
+                    if fco_root not in d.used_roots and fco_root not in ccu2_fci_roots:
                         continue
                     cc[k]["fcokey"] = fcokey
                     # COUT = (~prop & gen) | (prop & CIN), i.e. prop ? CIN : gen
