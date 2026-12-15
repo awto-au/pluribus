@@ -57,6 +57,63 @@ def test_verilog_emits_params():
     data = {"hard_ip": [(c["name"], c["prim"], c["params"], c["pins"], c["not_lifted"])
                         for c in C.cells(pc(OSCH_MODE="OSCH", OSCH_NOM_FREQ="10.23", JTAG_ER1="ENABLED"), DB)]}
     txt = "\n".join(verilog.emit_cfg_prims(data) + verilog.emit_cfg_prim_modules(data))
-    assert 'OSCH #(.NOM_FREQ("10.23")) osch_inst ();' in txt
-    assert 'JTAGF #(.ER1("ENABLED"), .ER2("DISABLED")) jtag_inst ();' in txt
+    assert 'OSCH #(.NOM_FREQ("10.23")) osch_inst (.STDBY(1\'b0), .OSC(), .SEDSTDBY());' in txt
+    assert 'JTAGF #(.ER1("ENABLED"), .ER2("DISABLED")) jtag_inst (' in txt
     assert "module OSCH #(parameter NOM_FREQ" in txt
+
+
+# --- pin nets (#206): Diamond fuzz specimens, decoded config kept as fixtures; expected pins from the ncd nets
+FIX = os.path.join(ROOT, "tests", "fixtures")
+
+
+@pytest.fixture(scope="module")
+def lifted():
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    try:
+        import toolchain
+        os.environ.setdefault("TRELLIS_DBROOT", toolchain.trellis_dbroot())
+        from lifters import machxo2_lift as ML
+        lift = ML.MachXO2Lift("LCMXO2-1200")
+    except Exception as exc:
+        pytest.skip(f"trellis routing graph unavailable: {exc}")
+
+    def run(name):
+        pcx = lift.parse_config(os.path.join(FIX, f"machxo2_cfgprim_{name}.config"))
+        d = lift.recover_netlist(pcx)
+
+        def res(r, c, w):
+            k = lift.gkey(r, c, w)
+            return d.net_name.get(d.dsu.find(k)) if k is not None and k in d.dsu.p else None
+        return by(C.cells(pcx, DB, resolve=res))
+    return run
+
+
+def routed(cell):
+    return {k for k, v in cell["pins"].items() if v["net"]}
+
+
+def test_pins_osch(lifted):          # oracle osc_w: OSC only
+    assert routed(lifted("osch_freq_2p08")["OSCH"]) == {"OSC"}
+
+
+def test_pins_pcntr(lifted):         # oracle: CLK, USERSTDBY in; STDBY, STOP, SFLAG out (CLK via CFG3 JCLK1)
+    assert routed(lifted("pcntr_inst")["PCNTR"]) == {"CLK", "USERSTDBY", "STDBY", "STOP", "SFLAG"}
+
+
+def test_pins_sedfa(lifted):         # oracle: SEDERR, SEDDONE, SEDINPROG
+    assert routed(lifted("sedfa_inst")["SEDFA"]) == {"SEDERR", "SEDDONE", "SEDINPROG"}
+
+
+def test_pins_jtagf(lifted):         # oracle: JTCK JTDI JSHIFT JUPDATE JRSTN JCE1; pad pins stay unlifted
+    c = lifted("re_jtag_er1er2")["JTAGF"]
+    assert routed(c) == {"JTCK", "JTDI", "JSHIFT", "JUPDATE", "JRSTN", "JCE1"}
+    assert any(n.startswith("TCK:") for n in c["not_lifted"])
+
+
+def test_verilog_connects_pins(lifted):
+    cell = lifted("pcntr_inst")["PCNTR"]
+    nets = {v["net"] for v in cell["pins"].values() if v["net"]}
+    data = {"hard_ip": [(cell["name"], cell["prim"], cell["params"], cell["pins"], cell["not_lifted"])],
+            "net_name_map": {n: n for n in nets}, "const_net_map": {}}
+    txt = "\n".join(verilog.emit_cfg_prims(data))
+    assert f".CLK({cell['pins']['CLK']['net']})" in txt and ".CLRFLAG(1'b0)" in txt and ".SFLAG(" in txt

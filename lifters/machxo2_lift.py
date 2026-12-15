@@ -2142,6 +2142,17 @@ def pad_net(design, lift, row, col, pio, direction):
     return design.net_name.get(design.dsu.find(key))
 
 
+# Pad-hardwired EFB inputs -> the 0x72 block of the peripheral that owns them.  The pad node exists with
+# the peripheral off, so a design using that pin for something else would show it as an EFB connection (#100).
+EFB_PAD_INPUT_BLOCK = {"JI2C1SCLI": 0x40, "JI2C1SDAI": 0x40}
+
+
+def efb_port_owned(port, efb_blocks):
+    """False for a pad-hardwired EFB input whose peripheral has no 0x72 config block (disabled)."""
+    need = EFB_PAD_INPUT_BLOCK.get(port)
+    return need is None or need in efb_blocks
+
+
 def pad_nets_without_arcs(design, lift, pads):
     """{(row, col, pio, dir): net} for configured pads that no .config arc names but whose JQ/JA
     joint node is a named DSU net: global-clock pads reach the fabric through the bit-less

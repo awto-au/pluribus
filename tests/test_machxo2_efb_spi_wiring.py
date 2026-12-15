@@ -47,3 +47,13 @@ def test_clock_pad_without_arc_is_discovered(lifted):
     got = ML.pad_nets_without_arcs(d, lift, [(0, 11, "A", "in"), (0, 11, "B", "in")])
     assert set(got) == {(0, 11, "A", "in")}
     assert got[(0, 11, "A", "in")] == d.net_name[d.dsu.find("JWBCLKI")]
+
+
+def test_disabled_i2c1_does_not_own_pad_inputs(lifted):
+    # wb_in pins 85/86 are the I2C1 hard pads (R0C11 PIO D/C): the pad nets reach JI2C1SDAI/SCLI through the
+    # fixed conns, but I2C1 is disabled (no 0x40 block) and Diamond ties the ports to ground (#100)
+    ML, lift, d = lifted
+    assert d.dsu.find("JI2C1SDAI") == d.dsu.find("JSPISCSN")
+    blocks = {0x54: []}
+    assert not ML.efb_port_owned("JI2C1SDAI", blocks) and not ML.efb_port_owned("JI2C1SCLI", blocks)
+    assert ML.efb_port_owned("JSPISCSN", blocks) and ML.efb_port_owned("JI2C1SDAI", {0x40: []})

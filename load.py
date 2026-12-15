@@ -1211,6 +1211,8 @@ def load(label, config_path, pins_tsv, device, package, nets_tsv=None, fuzz=Fals
             # is what made the recovered interface outputs-only (issue #100).
             efb_resolved = getattr(design, "efb_resolved", {})
             for efb_port in sorted(efb_resolved):
+                if not mx.efb_port_owned(efb_port, pc.efb_blocks):
+                    continue
                 root = design.dsu.find(efb_port)
                 net = design.net_name.get(root)
                 if net and efb_port not in found_efb:
@@ -1527,7 +1529,8 @@ def load(label, config_path, pins_tsv, device, package, nets_tsv=None, fuzz=Fals
                         bitstream=bs_id, name=h["name"], prim=h["prim"], params=h["params"],
                         pins=h["pins"], not_lifted=h["not_lifted"]))
                 from lifters import machxo2_cfgprims
-                for h in machxo2_cfgprims.cells(pc, dbroot):
+                for h in machxo2_cfgprims.cells(
+                        pc, dbroot, resolve=lambda rr, cc, w: resolve_net(design, lift, rr, cc, w)):
                     conn.execute(insert(schema.hard_ip).values(
                         bitstream=bs_id, name=h["name"], prim=h["prim"], params=h["params"],
                         pins=h["pins"], not_lifted=h["not_lifted"]))
