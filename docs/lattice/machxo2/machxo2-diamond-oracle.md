@@ -243,7 +243,8 @@ Decisions (config that marks the cell used):
   - ECLKSYNCA cell cut (MODE bit set, or its `G_<T|B>ECLK<n>` bus read by a gearing IOLOGIC): the `JECLKO<n>_ECLKSYNC <- ECLKI<n>_ECLKSYNC` fixed conn is skipped; `G_BECLK<n>` joins the center families (as `G_TECLK<n>`). A pad-fed ECLKI reaching only fabric (`eclksynca`, STOP=0) is bit-identical to the router pass-through (`dp8kc_vnd_9`, `bt_0`, `clkdivc_*`): stays fused, undecidable. Bridge-fed STOP=0 likewise.
   - Gearing IOLOGIC `ECLK<L>` mux at its bit-less default (`G_xECLK0`): unioned as a fixed link, so the ECLK pin and `ECLKA_<T|B>IOLOGIC` land on the ECLKSYNC output net.
   - PLLREFCS in use (REFCLK1 routed): `PLLCSOUT_PLLREFCS`~`CLKI_PLL` is its own net; PLL CLKI pin takes it. `REFCLK<n> <- JREFCLK0` fixed conns (default mux input) are skipped where a decoded arc sets the mux.
-  - `OUTDIVIDER_MUXA2=REFCLK` arc `CLKI_PLL -> JCLKOP_PLL` is inside the PLL bel: not unioned (still a LIFT_ONLY pip).
+  - `OUTDIVIDER_MUX<A-D>2=REFCLK` arc `CLKI_PLL -> JCLKO*_PLL` is inside the PLL bel: not unioned; scored MATCH (`pll_outdivider_refclk_param`) only when the Diamond PLL comp config carries the same `OUTDIVIDER_MUX<n>2=REFCLK`.
+  - PLL outputs with no routed global (`G_J<L|R>PLLCLK<n>`) take the net of the `JF<n>` fixed conn; `CLKFBBUFA` pin wires `JA<n>_CLKFBBUF` / `Z<n>_CLKFBBUF` are indexed from the lifted cell (#204).
   - Pad <-> `*_EFB` port fixed conns (SPI/I2C pads) are not unioned without EFB config; one EFB port hubbed pad O and T of an unrelated bidir pad (`both_B`).
   - Scoring: gearing `TXD/RXD/ECLK` pin wires, `ECLKI<n>_ECLKSYNC` and `JGSR_GSR` are registered in `cell_pin_index` (fixed pips vs the lifted pin net).
 - `UNDECIDABLE` is its own verdict column, not MATCH and not a fault count rise; a LIFT_MISSING for the same cell would hide a real gap.
