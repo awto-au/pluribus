@@ -1,7 +1,7 @@
 """Cyclone IV GX package pins (pkg ddb) and pads (pad ddb): DEV_PIN / DEV_PAD_BODY object streams.  Vendor-derived only (#165, #168).
 
 Layouts (source: libddb_dev DEV_PIN::operator<< @ 0x15e930, DEV_PAD_BODY::operator<<, QTL_BOOL_VECTOR operator<< @ 0x1751a0,
-static decompile; field order and counts in reference/ghidra/structs.tsv):
+static decompile; field order and counts in reference/altera/ghidra/structs.tsv):
   - i32 deltas run against the previous object's same field (ints), a QTL_BOOL_VECTOR is `u32 nbits` + ceil(nbits/32) i32 deltas,
     strings are `u32 len` + bytes (no padding), vector<int> = `u32 count` + deltas, string hash = `u32 count` + (string, string) pairs.
   - DEV_PIN: m_id, bool vector, 25 ints, 13 strings, 7 vector<int>, 4 string hashes, 5 enum-valid bool vectors, m_pad_id_list.

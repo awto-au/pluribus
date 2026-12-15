@@ -19,7 +19,7 @@ def test_binding_reproduces_pair_confirmed_option_groups():
 
 
 def test_binding_matches_earlier_decompile_findings():
-    # ASM_IO_USE_BUS_HOLD enum 165 (reference/ghidra/functions.tsv, #168 c4); LE_USE_CARRY = LE factory case 0xb
+    # ASM_IO_USE_BUS_HOLD enum 165 (reference/altera/ghidra/functions.tsv, #168 c4); LE_USE_CARRY = LE factory case 0xb
     assert H.groups_of("ASM_IO_USE_BUS_HOLD") == {"IO_USE_BUS_HOLD": 165}
     assert H.groups_of("ASM_LE_USE_CARRY") == {"LE_USE_CARRY": 11}
     assert all(r["source"] for r in H.rows())

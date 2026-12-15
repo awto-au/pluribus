@@ -82,7 +82,7 @@ def sec_class(db, cls, lib=None, words=48):
         for l, off, tg, va in vs[:40]:
             out(f"    +0x{off:x}\t{tg}\t0x{va:x}" if va is not None else f"    +0x{off:x}\t{tg}")
         if len(vs) > 40:
-            out(f"    ... {len(vs) - 40} more (reference/ghidra/vtables.tsv)")
+            out(f"    ... {len(vs) - 40} more (reference/altera/ghidra/vtables.tsv)")
     for r in db.execute("select distinct lib from functions where cls=?", (cls,)):
         sys.stdout.flush()
         try:

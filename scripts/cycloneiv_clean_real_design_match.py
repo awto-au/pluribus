@@ -1,7 +1,7 @@
 #!/usr/bin/env python3.15t
 """#188: build the 3 vetted real-design corpus candidates (sources/real-designs/, see its README for
 provenance/license) for EP4CGX150DF31C7 with the CURRENT Quartus install, lift each, and run the
-existing harness-stripped template library (reference/template_library.json, 90 templates) against
+existing harness-stripped template library (reference/altera/template_library.json, 90 templates) against
 each design's clocked-FF cones -- same matcher already run once against the real DJI m2001 image
 (2,963/35,873 = 8.3% matched).  This answers two things the DJI-only run could not: (a) sanity-checks
 the matcher against designs whose structure is actually known (so a hit can be verified real, not
@@ -237,7 +237,7 @@ def main():
     ap.add_argument("--optimization", default=None,
                      help="Quartus OPTIMIZATION_TECHNIQUE (e.g. AREA) for building these 3 specimens -- #188 disambiguation; omitted means Quartus default")
     ap.add_argument("--library", default=None,
-                     help="template library to match against (default reference/template_library.json; pass an AREA-built library for the matching #188 comparison)")
+                     help="template library to match against (default reference/altera/template_library.json; pass an AREA-built library for the matching #188 comparison)")
     ap.add_argument("--out", default=None, help="override the result JSON path (default tmp/logs/cycloneiv_clean_real_design_match_result.json)")
     a = ap.parse_args()
     os.makedirs(os.path.join(REPO, "tmp", "logs"), exist_ok=True)

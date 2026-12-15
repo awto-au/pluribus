@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Scan the decompile cache for known decompiler defects -> reference/ghidra/defects.tsv (#169).  Docs: docs/reversing-lessons.md.
+"""Scan the decompile cache for known decompiler defects -> reference/altera/ghidra/defects.tsv (#169).  Docs: docs/reversing-lessons.md.
 
   python3 scripts/ghidra_defects.py [lib ...]     # log: tmp/logs/ghidra_defects.log
 
@@ -17,7 +17,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.environ.get("PLURIBUS_REPO") or os.path.dirname(HERE)
 CACHE = os.path.join(REPO, "vendor-analysis", "altera", "analysis", "ghidra_out", "cache")
-OUT = os.path.join(REPO, "reference", "ghidra", "defects.tsv")
+OUT = os.path.join(REPO, "reference", "altera", "ghidra", "defects.tsv")
 LOG = os.path.join(REPO, "tmp", "logs", "ghidra_defects.log")
 BASE = 0x100000
 

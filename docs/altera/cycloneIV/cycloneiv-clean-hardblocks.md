@@ -7,7 +7,7 @@ Counts are matched / missing / extra / wrong; ambiguous = missing.
 
 ## Method
 
-- Vendor code first: `ASM_PLL_*::process_atom` decompiled (libcomp_asm); rows in `reference/ghidra/functions.tsv`.
+- Vendor code first: `ASM_PLL_*::process_atom` decompiled (libcomp_asm); rows in `reference/altera/ghidra/functions.tsv`.
 - Pair builds only confirm: one feature per pair, tiny designs, fit + asm only, 12 jobs max.
 - No fitted constants: addresses are vendor group offsets; placement tables are measured by specimens and cited per entry.
 

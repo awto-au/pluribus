@@ -1,6 +1,6 @@
 #!/usr/bin/env python3.15t
 """#188: match the DJI image's lifted netlist against the harness-stripped template library
-(reference/template_library.json, built by cycloneiv_clean_template_library_build.py).
+(reference/altera/template_library.json, built by cycloneiv_clean_template_library_build.py).
 
 For every clocked FF in the DJI design, compute its D-cone's leaf set (patterns.Design.support) --
 unlike the isolated specimens used to BUILD the library, real-design leaves are pads, other FF outputs,
@@ -41,7 +41,7 @@ sys.path.insert(0, REPO)
 sys.path.insert(0, os.path.join(REPO, "scripts"))
 from lifters.cycloneiv_clean import patterns as PT
 log = logging.getLogger("template_match")
-LIB = Path(REPO) / "reference" / "template_library.json"
+LIB = Path(REPO) / "reference" / "altera" / "template_library.json"
 DEFAULT_NL = Path(REPO) / "tmp" / "image_sim_dji_push" / "nl.pkl"
 MAX_LEAVES_EXACT = 8        # 8! = 40,320 permutations per cone, still sub-second; above this, permutation
                             # search cost grows factorially (9! = 362,880, 10! = 3.6M) -- report as skipped
@@ -121,7 +121,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--nl", default=str(DEFAULT_NL))
     ap.add_argument("--library", default=None,
-                     help="override reference/template_library.json (e.g. an AREA-built library, #188 disambiguation)")
+                     help="override reference/altera/template_library.json (e.g. an AREA-built library, #188 disambiguation)")
     ap.add_argument("--max-leaves-exact", type=int, default=MAX_LEAVES_EXACT)
     ap.add_argument("--workers", type=int, default=min(32, os.cpu_count() or 4),
                      help="threads for the per-FF cone_tt+permutation scan (pure Python, CPU-bound, free-threaded 3.15t)")

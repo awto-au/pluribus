@@ -1,6 +1,6 @@
 """Cyclone IV GX IO group value encoder, derived from the vendor select code (#168).  No pair builds involved.
 
-Source (static decompile, reference/ghidra/functions.tsv):
+Source (static decompile, reference/altera/ghidra/functions.tsv):
   - ASM_ARCH_GROUP::mux_select(group, site, value) -> ASMDB_ARCH_GROUP_STD::select(site, value, streams) @ libdb_asmdb 0x7a3ac:
     per m_mux_data_list entry i: mux = m_mux_path_list[site][i]; bits = mux.select(value); if entry.arch_value == 0: every bit inverted;
     next value = entry.next_mux_selection.vcall(value); 0xfffffffb ends the chain.

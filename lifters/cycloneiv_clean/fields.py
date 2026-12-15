@@ -6,7 +6,7 @@ Every entry carries a `source` tag.  No constant is fitted:
     16,368 cells) agrees with no added constant: tests/cycloneiv_clean/test_fields.py.
   - instance index = column * 90 + row (column-major, hi steps -70 per row, lo constant per column); the 90 rows / 104, 8, 4 columns
     are the BLOCK_INFO list lengths (9,360 / 720 / 360 over 104 / 8 / 4 columns).
-  - names: libdb_asmdb ASMDB_TRANSLATOR::m_asmdb_arch_group_type_debug_string_table (reference/ghidra/globals.tsv).
+  - names: libdb_asmdb ASMDB_TRANSLATOR::m_asmdb_arch_group_type_debug_string_table (reference/altera/ghidra/globals.tsv).
 Groups of the other 4,664-name block types (IO, PLL, clock, transceiver, ...) have no BLOCK_INFO instance list in this asmdb except
 HIO / VIO (CFF handled in io.py) and the two clock blocks, so their CRAM offsets stay relative: counted, not placed.
 """
@@ -17,7 +17,7 @@ import numpy as np
 from . import plane as P
 
 W = P.FRAMES                         # source: A4 (address = v * 6154 + s)
-# source: libdb_asmdb ASMDB_ARCH_GROUP_BLOCK_TYPE enum (reference/ghidra/globals.tsv, #168)
+# source: libdb_asmdb ASMDB_ARCH_GROUP_BLOCK_TYPE enum (reference/altera/ghidra/globals.tsv, #168)
 PLACED = {18: "LAB", 39: "MEAB", 41: "MAC"}
 BASE_LIST = 1                        # source: BLOCK_INFO m_block_lists key 1 = instance cell list for LAB / MEAB / MAC (asmdb walk)
 ROWS_PER_COLUMN = 90                 # source: 9,360 / 104 = 720 / 8 = 360 / 4; hi steps -70 per row in every list

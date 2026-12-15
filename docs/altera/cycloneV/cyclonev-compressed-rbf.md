@@ -36,7 +36,7 @@ Offsets relative to the `jjjj` sync `S` (`S = 0x80` in every Quartus file).
 - Opaque/suspected-encrypted streams: `COMPRESSION_DIS=0`, header and PRAM parse,
   but the decoded CRAM marker/CRC chain does not. The decoder reports entropy as
   a secondary diagnostic only; it is not an encryption marker. Evidence and
-  open questions: [fpga-encryption.md](../../fpga-encryption.md).
+  open questions: [fpga-encryption.md](../fpga-encryption.md).
 
 ## PRAM-first reversing of opaque images
 
@@ -120,10 +120,10 @@ Measured 2026-10-24 on base commit `b7d1ce7f0`, Quartus 25.1std.0 Lite (`scripts
 
 - Compressed-side length field low bit (1427 vs 1428 above) not derived; the decoder never needs it.
 - Compressor not written; Quartus' explicit-zero-nibble choices not modelled.
-- Encrypted (AES) streams: no oracle — Quartus 25.1 Lite refuses `--key` (`Error 213052: Design security feature is not enabled`). Which option bits mean "encrypted" is unconfirmed, so the DJI streams are classified as compressed-and-opaque rather than definitively encrypted: see [fpga-encryption.md](../../fpga-encryption.md).
+- Encrypted (AES) streams: no oracle — Quartus 25.1 Lite refuses `--key` (`Error 213052: Design security feature is not enabled`). Which option bits mean "encrypted" is unconfirmed, so the DJI streams are classified as compressed-and-opaque rather than definitively encrypted: see [fpga-encryption.md](../fpga-encryption.md).
 - Container `0xFF` padding beyond 1024 bytes is treated as padding and trimmed to a 32-bit boundary; the length field then follows the trimmed length, not the original Quartus file.
 - `scripts/cyclonev_unpack.py` keeps the 0xFF preamble + sync, validates with this decoder and dies on a failed check (#114). Check: `scripts/cyclonev_unpack_check.py` -> 236/236 `.bt` identical to the stored `decomp.bt`.
 
 ## Encrypted bitstreams
 
-Moved to [fpga-encryption.md](../../fpga-encryption.md) (all families, detection evidence, open questions).
+Moved to [fpga-encryption.md](../fpga-encryption.md) (all families, detection evidence, open questions).

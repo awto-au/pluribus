@@ -27,7 +27,7 @@ concurrent strip_one calls, not a bigger or falsely-cheap budget.
   python3.15t scripts/cycloneiv_clean_template_library_build.py [--jobs N] [--strip-workers N] [--resume]
 Log tmp/logs/cycloneiv_clean_template_library_build.log. Builds corpus/cycloneiv/tlib_<name>/ per
 construct (gitignored like every other cycloneiv fuzz specimen, src/+design.toml tracked). Writes the
-stripped library to reference/template_library.json (tracked -- derived-but-small, same role as
+stripped library to reference/altera/template_library.json (tracked -- derived-but-small, same role as
 reference/*.tsv ledgers, not a multi-MB corpus build output). --resume skips specimens whose dir already
 has rebuild.json status=ok (built, not stripped -- the library JSON is always rebuilt from scratch).
 """
@@ -48,7 +48,7 @@ sys.path.insert(0, os.path.join(REPO, "scripts"))
 log = logging.getLogger("template_library_build")
 DEVICE = "EP4CGX150DF31C7"
 LIMITS = {"quartus_map": 180, "quartus_fit": 600, "quartus_asm": 60, "quartus_cpf": 10}
-OUT = Path(REPO) / "reference" / "template_library.json"
+OUT = Path(REPO) / "reference" / "altera" / "template_library.json"
 
 # Verilog reduction-operator form per sub-gate: unambiguous, no string surgery.  The two 1-bit sub-gate
 # results are combined by a 2-input boolean function applied bit-wise -- expressed as a ternary over the
@@ -295,7 +295,7 @@ def main():
     ap.add_argument("--optimization", default=None,
                      help="Quartus OPTIMIZATION_TECHNIQUE (e.g. AREA) -- omitted means Quartus default (BALANCED), the setting none of this issue's prior builds ever controlled for (#188)")
     ap.add_argument("--out", default=None,
-                     help="override reference/template_library.json output path and corpus/cycloneiv/tlib_<name> directory prefix (default prefix stays 'tlib_'; pass e.g. --out reference/template_library_area.json to build a side-by-side AREA library without touching the default one)")
+                     help="override reference/altera/template_library.json output path and corpus/cycloneiv/tlib_<name> directory prefix (default prefix stays 'tlib_'; pass e.g. --out reference/altera/template_library_area.json to build a side-by-side AREA library without touching the default one)")
     a = ap.parse_args()
     out_path = Path(a.out) if a.out else OUT
     dir_prefix = "tlib_area_" if a.optimization else "tlib_"

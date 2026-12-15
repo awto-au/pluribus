@@ -1,6 +1,9 @@
 """Pure-logic checks of scripts/cycloneiv_bit_hunter.py (no Quartus)."""
+import os
 import sys
 from pathlib import Path
+
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import cycloneiv_bit_hunter as h  # noqa: E402
@@ -28,5 +31,9 @@ def test_default_knobs_do_not_change_names():
 
 
 def test_verilog_ties_every_port():
+    import dbtools
+    dbp = dbtools.family_db("cycloneiv")
+    if not os.path.exists(dbp):     # gitignored local DB; absent in worktrees (#202)
+        pytest.skip(f"local data missing: {dbp}")
     v = h.verilog(h.base_params())
     assert v.count("(ina)") >= 7      # no mask may depend on an unconnected port

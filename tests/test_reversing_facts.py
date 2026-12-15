@@ -26,7 +26,7 @@ except Exception:     # noqa: BLE001
     HAVE = False
 pytestmark = pytest.mark.skipif(not HAVE, reason="Quartus linux64 libs not installed")
 CACHE = os.path.join(REPO, "vendor-analysis", "altera", "analysis", "ghidra_out", "cache")
-TSV = os.path.join(REPO, "reference", "ghidra")
+TSV = os.path.join(REPO, "reference", "altera", "ghidra")
 
 
 @pytest.fixture(scope="module")
@@ -237,7 +237,7 @@ def test_le_reg_out_ygr_value_is_registered_plus_one():
     assert "CDB_ATOM_OTERM::is_registered" in t and re.search(r"\(cVar\d != '\\0'\) \+ 1", t)
 
 
-# --- transcript-mined verified facts (reference/ghidra/mined.tsv) -------------------------------------------------------------------
+# --- transcript-mined verified facts (reference/altera/ghidra/mined.tsv) -------------------------------------------------------------------
 def _mined(kind):
     return [c for c in tsv("mined.tsv") if c[0] == kind and len(c) > 5 and c[5].startswith("yes")]
 

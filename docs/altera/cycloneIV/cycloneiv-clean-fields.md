@@ -10,7 +10,7 @@ Measured 2026-10-30, Quartus 25.1 EP4CGX150 asmdb, existing corpus only (0 new b
 - Instance cell = `hi << 16 | lo` from BLOCK_INFO `m_block_lists[1]`; index = column * 90 + row; hi -70 per row.
   - LAB 9,360 (104 columns), MEAB 720 (8), MAC 360 (4). Row = Y - 1 (LAB sites; M9K 3 of 3 sites).
 - Walk fix: BLOCK_INFO list first element restarts at 0 per BLOCK_INFO. The old rule shifted every LAB `lo` by -4 frames (previous block's last first element). With the fix the LUT specimens match with no constant.
-- Names: libdb_asmdb arch-group-type table (4,664 names), `reference/ghidra/globals.tsv`.
+- Names: libdb_asmdb arch-group-type table (4,664 names), `reference/altera/ghidra/globals.tsv`.
 - `aux` bits = bits of the group's aux / next-selection muxes (shared routing selection); counted separately.
 - Shared bits are vendor-declared: 263 of 12,011 distinct bits in one instance of each type belong to two groups (e.g. LE_USE_SYNC_CLEAR / LE_USE_SYNC_LOAD, RAM_MS_DATA_INPUT 18..35 / _B 0..17).
 

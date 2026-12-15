@@ -58,7 +58,7 @@ Columns: bit | asmdb group (enum) | function and QSF setting | values | Ghidra f
 
 - Forced list (35): 1, 7, 38, 87, 94-95, 131-159. Default list (95): 19-26, 35-37, 39-86, 88-90, 96-127, 130 (the 95 + 35 + 30 sets are disjoint and cover 0..159).
 - Quartus accepts `ACTIVE_SERIAL_CLOCK` values CLKUSR, FREQ_20MHz, FREQ_40MHz only (assembler warning text); FREQ_12_5 / 25 / 50 / 100MHz were rejected with a warning and left the register at the default.
-- The other 20 ASM_OPTION_REG_* classes (nCE, nCONFIG, JTAG pin share, JTAG core access, CVP, PR, scrubbing, quad IO, well-bias, ...) have no asmdb group on this die and write no bit (`process_*` on a missing group; ENABLE_PR / USE_NCE etc. in `reference/ghidra/functions.tsv`).
+- The other 20 ASM_OPTION_REG_* classes (nCE, nCONFIG, JTAG pin share, JTAG core access, CVP, PR, scrubbing, quad IO, well-bias, ...) have no asmdb group on this die and write no bit (`process_*` on a missing group; ENABLE_PR / USE_NCE etc. in `reference/altera/ghidra/functions.tsv`).
 - Same 13 groups at the same indices, and the same forced list, in `ddb_stingray1/2/3_asmdb.ddb` (other IV GX dies); sfl sofs of 9 GX parts carry POF id 1.
 
 ## 4. Counts by bit class
@@ -113,7 +113,7 @@ Source: `libcomp_asm` `ASM_JTAG_*` classes, asmdb groups (block CONTROL), pairs 
 ## 8. Method
 
 - Group bits: asmdb walk (`asmdb_walk.py`): option-space addresses (`0x88000000 | index`) in the std / dumb / stl groups of block type DEVICE. 13 groups, 30 bits: exactly the 30 bits that were in neither list (address-space doc 3.1).
-- Names and semantics: Ghidra decompile of `ASM_OPTION_REG_*::process_atom / process_end_of_phase`, `ASM_DEVICE_USE_GLOBAL_*`, `ASM_JTAG_*` (`reference/ghidra/functions.tsv`, source `#169`). Each calls `ASM_ARCH_GROUP::mux_select(group, 0, value)`.
+- Names and semantics: Ghidra decompile of `ASM_OPTION_REG_*::process_atom / process_end_of_phase`, `ASM_DEVICE_USE_GLOBAL_*`, `ASM_JTAG_*` (`reference/altera/ghidra/functions.tsv`, source `#169`). Each calls `ASM_ARCH_GROUP::mux_select(group, 0, value)`.
 - Confirmation: `scripts/cycloneiv_clean_option_pairs.py` (detached, 12 jobs, memory lease via `heavy_guard`, 60 s stall guard in `cycloneiv_fuzz.run`, step limits 63 / 75 / 30 / 8 s = io_pairs pilot). Each pair = base + ONE assignment (chain pairs: reference carries the context assignment). Local results `databases/cycloneiv/option_pairs.json`.
 - Model: `options.encode(Config)` -> 160 bits. Rules per group are in the code, bit positions from the table.
 

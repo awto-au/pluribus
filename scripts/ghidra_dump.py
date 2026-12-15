@@ -3,7 +3,7 @@
 
   python3 scripts/ghidra_dump.py dump-table <lib> <symbol-regex|0xVADDR> <type> [count]
         type = u8 u16 u32 u64 i32 i64 ptr cstr (ptr = resolved pointer: symbol / string / data+off); count default = symbol size / width
-  python3 scripts/ghidra_dump.py dump-struct-array <lib> <struct> <0xVADDR|symbol> <count>     # layout from reference/ghidra/structs.tsv
+  python3 scripts/ghidra_dump.py dump-struct-array <lib> <struct> <0xVADDR|symbol> <count>     # layout from reference/altera/ghidra/structs.tsv
   python3 scripts/ghidra_dump.py dump-struct-array <lib> --layout "0:ptr,8:u32,12:i32" --stride 16 <0xVADDR|symbol> <count>
   python3 scripts/ghidra_dump.py ctor-tables <lib> <Class>      # data tables a class's constructors reference (lea rip) dumped as ptr/u32 words
   python3 scripts/ghidra_dump.py switch <lib> <0xTABLE_VADDR> <count> [first-case]   # jump table the decompiler could not recover: case -> target (+ enclosing symbol)
@@ -27,7 +27,7 @@ import toolchain  # noqa: E402
 
 REPO = os.environ.get("PLURIBUS_REPO") or os.path.dirname(HERE)
 QROOT = os.environ.get("PLURIBUS_QUARTUS_DIR") or os.path.dirname(toolchain.quartus_bin())
-TSV = os.path.join(REPO, "reference", "ghidra")
+TSV = os.path.join(REPO, "reference", "altera", "ghidra")
 WIDTH = {"u8": 1, "u16": 2, "u32": 4, "u64": 8, "i32": 4, "i64": 8, "ptr": 8}
 FMT = {"u8": "<B", "u16": "<H", "u32": "<I", "u64": "<Q", "i32": "<i", "i64": "<q"}
 CTYPE = {"byte": "u8", "bool": "u8", "char": "u8", "short": "u16", "ushort": "u16", "int": "i32", "uint": "u32", "long": "i64", "pointer": "ptr",
@@ -201,7 +201,7 @@ def dump_struct_array(L, args):
         sname, args = args[0], args[1:]
         layout, stride = struct_layout(L.name, sname)
         if not layout:
-            sys.exit(f"struct {sname}: not in reference/ghidra/structs.tsv for {L.name}")
+            sys.exit(f"struct {sname}: not in reference/altera/ghidra/structs.tsv for {L.name}")
     a, _, name = resolve_addr(L, args[0])
     count = int(args[1], 0)
     print(f"# {L.name} {sname}[{count}] @ {a:#x} stride={stride}")

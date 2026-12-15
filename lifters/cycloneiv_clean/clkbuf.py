@@ -25,7 +25,7 @@ NONE = 7                                          # source: ASM_CLKBUF_CLK_INPUT
 DB_ILLEGAL = 0xFFFFFFFA                           # source: cycloneiv_io.ADDRESS_SPACES comment: 0xfffffffa..e = DB_ILLEGAL_* markers
 PER_TILE = 6                                      # source: CLKBUF_IN z = 28..33 per clock buffer tile (routing.ddb element records)
 Z0 = 28
-# source: DEV_ELEMENT_ENUM names (reference/ghidra/enums.tsv) of the elements with a fan-out edge into CLKBUF_IN (routing.ddb scan)
+# source: DEV_ELEMENT_ENUM names (reference/altera/ghidra/enums.tsv) of the elements with a fan-out edge into CLKBUF_IN (routing.ddb scan)
 PARENTS = ("CLK_BUFFER", "IO_RAW_DATAIN", "PLL_BUFFER")
 BIT3 = 8                                          # source: process_atom `uVar7 | 8` when second_pll_feeds_clock_mux
 

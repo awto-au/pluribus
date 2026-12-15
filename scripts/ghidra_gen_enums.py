@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate reference/ghidra/enums.tsv from the vendor libs' debug-string tables (#165, #168).
+"""Generate reference/altera/ghidra/enums.tsv from the vendor libs' debug-string tables (#165, #168).
 
   python3 scripts/ghidra_gen_enums.py        # log: tmp/logs/ghidra_gen_enums.log
 
@@ -19,7 +19,7 @@ import toolchain  # noqa: E402
 
 REPO = os.environ.get("PLURIBUS_REPO") or os.path.dirname(HERE)
 QROOT = os.environ.get("PLURIBUS_QUARTUS_DIR") or os.path.dirname(toolchain.quartus_bin())
-OUT = os.path.join(REPO, "reference", "ghidra", "enums.tsv")
+OUT = os.path.join(REPO, "reference", "altera", "ghidra", "enums.tsv")
 LOG = os.path.join(REPO, "tmp", "logs", "ghidra_gen_enums.log")
 # (lib, symbol, enum, value width)
 TABLES = [

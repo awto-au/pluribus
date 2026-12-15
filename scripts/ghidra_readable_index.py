@@ -2,7 +2,7 @@
 """Generate docs/ghidra-readable-index.md: names, addresses, one-line purpose, clean-tree users.  (#165, #168)
 
   python3 scripts/ghidra_readable_index.py     # log: tmp/logs/ghidra_readable_index.log
-Sources: reference/ghidra/*.tsv, vendor-analysis/altera/analysis/readable/<lib>/*.c (counted, never quoted).
+Sources: reference/altera/ghidra/*.tsv, vendor-analysis/altera/analysis/readable/<lib>/*.c (counted, never quoted).
 No decompiled bodies are written.
 """
 import glob
@@ -10,7 +10,7 @@ import os
 import re
 
 REPO = os.environ.get("PLURIBUS_REPO") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-TSV = os.path.join(REPO, "reference", "ghidra")
+TSV = os.path.join(REPO, "reference", "altera", "ghidra")
 READ = os.path.join(REPO, "vendor-analysis", "altera", "analysis", "readable")
 OUT = os.path.join(REPO, "docs", "ghidra-readable-index.md")
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Mine struct layouts from decompiled PDB serializers (`X::operator<<(PDB_SEGMENT_TEMPLATE&)`) into reference/ghidra/structs.tsv.
+"""Mine struct layouts from decompiled PDB serializers (`X::operator<<(PDB_SEGMENT_TEMPLATE&)`) into reference/altera/ghidra/structs.tsv.
 
   python3 scripts/ghidra_mine_serializers.py <lib> <decomp.c> [...]     # log: tmp/logs/ghidra_mine_serializers.log
 
@@ -19,7 +19,7 @@ REPO = os.environ.get("PLURIBUS_REPO") or os.path.dirname(os.path.dirname(os.pat
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import toolchain  # noqa: E402
 QROOT = os.environ.get("PLURIBUS_QUARTUS_DIR") or os.path.dirname(toolchain.quartus_bin())
-OUT = os.path.join(REPO, "reference", "ghidra", "structs.tsv")
+OUT = os.path.join(REPO, "reference", "altera", "ghidra", "structs.tsv")
 LOG = os.path.join(REPO, "tmp", "logs", "ghidra_mine_serializers.log")
 IMAGE_BASE = 0x100000
 HDR = "# lib\tstruct\tsize\toffset\tfield\ttype\tcomment\tsource\n"

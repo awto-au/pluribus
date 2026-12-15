@@ -2,7 +2,7 @@
 """C++ class tree of a Quartus lib from its RTTI typeinfo objects (names only).  (#165, #168)
 
   python3 scripts/ghidra_class_tree.py <lib> [...]     # -> vendor-analysis/altera/analysis/readable/class_tree.tsv
-Columns: lib, class, kind (si|vmi|base), bases (comma list), vtable_slots (from reference/ghidra/vtables.tsv).
+Columns: lib, class, kind (si|vmi|base), bases (comma list), vtable_slots (from reference/altera/ghidra/vtables.tsv).
 Itanium ABI: __class_type_info {vptr,name}; __si_class_type_info + base ptr; __vmi_class_type_info + flags,count,{ptr,offset_flags}[].
 """
 import os
@@ -19,7 +19,7 @@ import toolchain  # noqa: E402
 REPO = os.environ.get("PLURIBUS_REPO") or os.path.dirname(HERE)
 QROOT = os.environ.get("PLURIBUS_QUARTUS_DIR") or os.path.dirname(toolchain.quartus_bin())
 OUT = os.path.join(REPO, "vendor-analysis", "altera", "analysis", "readable", "class_tree.tsv")
-VT = os.path.join(REPO, "reference", "ghidra", "vtables.tsv")
+VT = os.path.join(REPO, "reference", "altera", "ghidra", "vtables.tsv")
 
 
 def tree(lib):

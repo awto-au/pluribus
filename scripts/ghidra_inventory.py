@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Inventory of Quartus linux64 libs/binaries; classify relevance to Cyclone IV GX (#169).
 
-  python3 scripts/ghidra_inventory.py            # -> reference/ghidra/libs.tsv, log tmp/logs/ghidra_inventory.log
+  python3 scripts/ghidra_inventory.py            # -> reference/altera/ghidra/libs.tsv, log tmp/logs/ghidra_inventory.log
 Relevance = name pattern OR symbol hits (dynsym defined+undefined) on stingray/cycloneiv/ygr/dygr/asmdb/cut/atm/pgm/pdb/dstr/dev.
 """
 import concurrent.futures as cf
@@ -16,7 +16,7 @@ import toolchain  # noqa: E402
 
 REPO = os.environ.get("PLURIBUS_REPO") or os.path.dirname(HERE)
 QROOT = os.environ.get("PLURIBUS_QUARTUS_DIR") or os.path.dirname(toolchain.quartus_bin())
-OUT = os.path.join(REPO, "reference", "ghidra", "libs.tsv")
+OUT = os.path.join(REPO, "reference", "altera", "ghidra", "libs.tsv")
 BINS = ["quartus_asm", "quartus_cpf", "quartus_fit", "quartus_cdb", "quartus_map", "quartus_pow", "quartus_sta", "quartus_pgm", "quartus_sh"]
 NAME_RE = re.compile(r"(asm|cdb_atom|ddb|db_|dstr|dygr|ygr|stingray|cycloneiv|pgm_|pdb|cut|_cv|cyclone|u2b|rcf|fbgen|pof|npcf|dev)", re.I)
 SYM_RE = re.compile(r"(stingray|cycloneiv|CYCLONEIV|ygr|YGR|dygr|asmdb|ASMDB|\bcut_|CUT_|ATM_|_atm|PGM_|pdb|PDB_|dstr|DSTR|DEV_)")

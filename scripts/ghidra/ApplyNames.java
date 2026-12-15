@@ -1,4 +1,4 @@
-// Applies reference/ghidra/*.tsv to currentProgram (idempotent). arg0 = tsv dir, arg1 = report file.
+// Applies reference/altera/ghidra/*.tsv to currentProgram (idempotent). arg0 = tsv dir, arg1 = report file.
 // Addresses in TSVs are ELF vaddrs (nm / readelf form); image base is added here. A non-hex key is a symbol name (exact or mangled).
 import ghidra.app.script.GhidraScript;
 import ghidra.app.cmd.function.ApplyFunctionSignatureCmd;

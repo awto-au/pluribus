@@ -2,9 +2,9 @@
 """Ghidra workflow for the Quartus libs (#165, #168).  Docs: docs/ghidra-workflow.md.
 
   python3 scripts/ghidra_apply_names.py import [lib ...]        # create/extend the project (slow, once)
-  python3 scripts/ghidra_apply_names.py import-core | libs      # import every tier=core lib of reference/ghidra/libs.tsv / list status
+  python3 scripts/ghidra_apply_names.py import-core | libs      # import every tier=core lib of reference/altera/ghidra/libs.tsv / list status
   python3 scripts/ghidra_apply_names.py index-feed               # functions/call edges/string xrefs of the newest snapshot -> analysis/index/<lib>.tsv
-  python3 scripts/ghidra_apply_names.py apply                   # apply reference/ghidra/*.tsv (idempotent)
+  python3 scripts/ghidra_apply_names.py apply                   # apply reference/altera/ghidra/*.tsv (idempotent)
   python3 scripts/ghidra_apply_names.py decomp <lib> <pat|0xVADDR> ...   # -> vendor-analysis/altera/analysis/ghidra_out/
   python3 scripts/ghidra_apply_names.py strings <lib> <regex>   # string -> referencing functions
   python3 scripts/ghidra_apply_names.py batch <lib> <re:regex|0xVADDR|substr> ...   # one .c per function -> ghidra_out/cache/<lib>/ (skips existing)
@@ -40,7 +40,7 @@ import toolchain  # noqa: E402
 QROOT = os.environ.get("PLURIBUS_QUARTUS_DIR") or os.path.dirname(toolchain.quartus_bin())
 PROJ = os.environ.get("PLURIBUS_GHIDRA_PROJ") or os.path.join(REPO, "vendor-analysis", "altera", "ghidra-project")
 PNAME = "quartus"
-TSV = os.path.join(REPO, "reference", "ghidra")
+TSV = os.path.join(REPO, "reference", "altera", "ghidra")
 SCRIPTS = os.path.join(REPO, "scripts", "ghidra")
 OUT = os.path.join(REPO, "vendor-analysis", "altera", "analysis", "ghidra_out")
 LOG = os.path.join(REPO, "tmp", "logs", "ghidra_apply_names.log")
@@ -90,7 +90,7 @@ def gen_extsigs():
 
 
 def core_libs():
-    """tier=core rows of reference/ghidra/libs.tsv (scripts/ghidra_inventory.py), names without .so"""
+    """tier=core rows of reference/altera/ghidra/libs.tsv (scripts/ghidra_inventory.py), names without .so"""
     out = []
     for line in open(os.path.join(TSV, "libs.tsv")):
         c = line.rstrip("\n").split("\t")
@@ -193,7 +193,7 @@ def main():
         os.makedirs(PROJ, exist_ok=True)
         files = [os.path.join(QROOT, "linux64", l if os.path.exists(os.path.join(QROOT, "linux64", l)) else l + ".so") for l in libs]
         return run(["-import"] + files + ["-analysisTimeoutPerFile", "1200"], "import", 300, 5400)
-    if cmd == "import-core":   # every tier=core lib of reference/ghidra/libs.tsv not yet imported, 8 per headless run; marker per lib
+    if cmd == "import-core":   # every tier=core lib of reference/altera/ghidra/libs.tsv not yet imported, 8 per headless run; marker per lib
         todo = [l for l in core_libs() if not imported(l)]
         print(len(todo), "libs to import")
         for i in range(0, len(todo), 8):
