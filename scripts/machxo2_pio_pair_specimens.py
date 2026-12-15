@@ -41,7 +41,7 @@ def write(out, name, v, lp, note):
     os.makedirs(os.path.join(d, "src"), exist_ok=True)
     open(os.path.join(d, "src", "top.v"), "w").write(v)
     open(os.path.join(d, "placement.lpf"), "w").write(lp)
-    open(os.path.join(d, "design.toml"), "w").write(f'top = "top"\npurpose = "coverage5 PIO specimen: {note} (#204)"\nprofile = "pio"\n')
+    open(os.path.join(d, "design.toml"), "w").write(f'top = "top"\npurpose = "coverage PIO specimen: {note} (#204)"\nprofile = "pio"\n')
     return name
 
 

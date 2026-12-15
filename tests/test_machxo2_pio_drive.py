@@ -74,3 +74,20 @@ def test_bank_vccio_by_edge():
     assert ML.bank_vccio(en, tt, 12, 11) == "1.8"
     assert ML.bank_vccio(en, tt, 0, 5) == "2.5"
     assert ML.bank_vccio(en, tt, 6, 0) is None
+
+
+def test_bottom_edge_33_from_absent_bank_bits():
+    # 3.3 V sets no bank bits, so only the bottom edge (F5B14 = 2.5 V) lets "absent" mean 3.3 (#204)
+    from lifters import machxo2_lift as ML
+    tt = {(12, 11): "PIC_B0", (6, 0): "PIC_L0"}
+    assert ML.bank_vccio_exact({}, tt, 12, 11) == "3.3"
+    assert ML.bank_vccio_exact({}, tt, 6, 0) is None
+    assert ML.bank_vccio_exact({(12, 9): {"BANK.VCCIO": "2.5"}}, {**tt, (12, 9): "PIC_B_DUMMY_VREF"}, 12, 11) == "2.5"
+
+
+def test_mlvds25e_d16_at_33v_is_lvcmos33d():
+    from lifters import machxo2_lift as ML
+    en = {"PIOC.BASE_TYPE": "OUTPUT_MLVDS25E", "PIOC.DRIVE": "16", "PIOC.PULLMODE": "NONE"}
+    assert ML._correct_pio_iostandard(en, "3.3")["PIOC.BASE_TYPE"] == "OUTPUT_LVCMOS33D"
+    assert ML._correct_pio_iostandard(en, "2.5")["PIOC.BASE_TYPE"] == "OUTPUT_MLVDS25E"
+    assert ML._correct_pio_iostandard(en)["PIOC.BASE_TYPE"] == "OUTPUT_MLVDS25E"

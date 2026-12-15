@@ -73,7 +73,9 @@ OVERRIDES = {
 # Low-voltage (1.2/1.5/1.8 V) output drive codes the base DRIVE enum lacks (#204): the pad's 7 DRIVE
 # bits, as indices into the sorted DRIVE bit list.  Meaning depends on bank VCCIO (lifters.machxo2_lift).
 _LV_DRIVE_CODES = {"LV_B": {3, 6}, "LV_C": {0, 4, 6}, "LV_D": {0, 2, 4, 6}, "LV_E": {0, 3, 4, 5, 6},
-                   "LV_F": {0, 1, 2, 5, 6}, "LV_G": {0, 1, 2, 4, 6}}
+                   "LV_F": {0, 1, 2, 5, 6}, "LV_G": {0, 1, 2, 4, 6},
+                   # OPENDRAIN=ON DRIVE=16 (2.5 V code) / LVCMOS25 DRIVE=24 (3.3 V code): Diamond folds them into OD (#204, coverage5 od16_*, lvdrive_LVCMOS25_d24)
+                   "LV_H": {0, 1, 2, 4}, "LV_I": {2, 4}}
 _DRIVE_ENUM = re.compile(r"^PIO[A-D]\.DRIVE$")
 
 
