@@ -383,6 +383,7 @@ class MachXO2Lift:
         "EBRG": re.compile(r"G_EBRG\dCLK\d"),
         "ECLKCIB": re.compile(r"G_J?ECLKCIB[TB]\d"),
         "ECLKBRIDGE": re.compile(r"G_CLK\d_\d_ECLKBRIDGECS"),
+        "TECLK": re.compile(r"G_TECLK\d"),
         # secondary (control / high-fanout) network spines + their CIB feeds: one node each
         "VSRX": re.compile(r"G_VSRX0[0-7]00"),
         "SNETCIB": re.compile(r"G_JSNETCIB(?:MID[0-7]|[BLRT][01])"),
@@ -416,8 +417,9 @@ class MachXO2Lift:
                 return (ccol, crow, name)
         if self.device != "LCMXO2-1200":
             return None
-        if name in self._VSTX_EDGE:
-            return (ccol, crow, f"G_VSRX0{self._VSTX_EDGE[name]}00")
+        base = name[:-4] if name.endswith("_B2T") else name
+        if base in self._VSTX_EDGE:
+            return (ccol, crow, f"G_VSRX0{self._VSTX_EDGE[base]}00")
         mv = self._VSTX.fullmatch(name)
         if mv:   # the column's VSTX wire is spine (col+3)%4 (+4 on VSTX0300)
             return (ccol, crow, f"G_VSRX0{(col + 3) % 4 + (4 if mv.group(1) == '3' else 0)}00")
