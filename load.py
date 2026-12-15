@@ -807,6 +807,7 @@ def load(label, config_path, pins_tsv, device, package, nets_tsv=None, fuzz=Fals
             schema.luts,
             schema.alu_cells,
             schema.const_nets,
+            schema.sim_const_nets,
             schema.net_fanout,
             schema.arcs,
             schema.net_stats,
@@ -828,6 +829,12 @@ def load(label, config_path, pins_tsv, device, package, nets_tsv=None, fuzz=Fals
         net_rows = [{"bitstream": bs_id, "name": n} for n in net_list]
         if net_rows:  # execute(insert, []) would emit a valueless DEFAULT VALUES row
             conn.execute(insert(schema.nets), net_rows)
+        # Absent-INIT constants (#208): net name -> literal, for the simulation-only tie in verilog.py.
+        sim_const_rows = [{"bitstream": bs_id, "net": design.net_name[root], "const_value": lit[-1]}
+                          for root, lit in getattr(design, "absent_const_by_root", {}).items()
+                          if design.net_name.get(root) in design.all_nets]
+        if sim_const_rows:
+            conn.execute(insert(schema.sim_const_nets), sim_const_rows)
         net_count = conn.execute(
             select(func.count()).select_from(schema.nets)
             .where(schema.nets.c.bitstream == bs_id)

@@ -212,6 +212,10 @@ def _run_diamond(d, log, need_bit=True):
     """diamondc run.tcl in d.  Returns (ok, elapsed_s, detail)."""
     import time
     exe, env = diamond_env()
+    # Vendor synthesis must see simulation-only constant ties as undriven (verilog.py emit_wires, #208)
+    fv = d / "fuzz.v"
+    if fv.exists() and "PLURIBUS_VENDOR_SYNTH" not in fv.read_text()[:200]:
+        fv.write_text("`define PLURIBUS_VENDOR_SYNTH\n" + fv.read_text())
     dlog = d / "diamond.log"
     t0 = time.monotonic()
     with open(dlog, "w") as fh:

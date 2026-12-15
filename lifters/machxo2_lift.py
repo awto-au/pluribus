@@ -1105,6 +1105,7 @@ class MachXO2Lift:
                 absent_const[dsu.find(fkey)] = "1'b1"
 
         d.const_by_root = {**const_by_root, **absent_const}
+        d.absent_const_by_root = absent_const
 
         def resolve(key, default):
             """Net name for key, a constant literal if the key resolves to a
