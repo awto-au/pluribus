@@ -2416,7 +2416,8 @@ _PLL_PARAMS = {"FIN": "100.0000", "CLKI_DIV": 1, "CLKFB_DIV": 1, "CLKOP_DIV": 1,
                "PREDIVIDER_MUXB1": 0, "PREDIVIDER_MUXC1": 0, "PREDIVIDER_MUXD1": 0,
                "OUTDIVIDER_MUXA2": "DIVA", "OUTDIVIDER_MUXB2": "DIVB", "OUTDIVIDER_MUXC2": "DIVC",
                "OUTDIVIDER_MUXD2": "DIVD", "PLL_LOCK_MODE": 0, "INT_LOCK_STICKY": "ENABLED",
-               "DPHASE_SOURCE": "DISABLED"}
+               "DPHASE_SOURCE": "DISABLED", "STDBY_ENABLE": "DISABLED", "PLLRST_ENA": "DISABLED",
+               "MRST_ENA": "DISABLED", "INTFB_WAKE": "DISABLED"}
 _PLL_TIE1 = {"ENCLKOP", "ENCLKOS", "ENCLKOS2", "ENCLKOS3"}
 
 
@@ -2496,7 +2497,7 @@ def emit_plls(data: dict) -> list[str]:
                 ex = f"pll_wb_plladro{m5.group(1)}"
             elif wb and m8:
                 ex = f"pll_wb_plldato{m8.group(1)}"
-            elif port == "CLKFB":
+            elif port == "CLKFB" and params.get("FEEDBK_PATH") != "USERCLOCK":
                 ex = "1'b0"          # CLKOP feedback is patched in below
             elif pin and pin.get("net"):
                 ex = rn(pin["net"])
