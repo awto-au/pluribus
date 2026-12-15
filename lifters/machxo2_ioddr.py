@@ -10,7 +10,7 @@ Oracle: scripts/iddr_oracle.py (Diamond builds of IDDRXE/ODDRXE, #127).  CLKIMUX
 encoding of a plain SCLK as well as of ~SCLK (bit-identical builds), so clock polarity is not
 decodable and is reported, not applied.
 
-Gearing (ODDR2/ODDR4 on PIC_T, IDDR2/IDDR4 on PIC_B, slot A only) and IREG_OREG registers (#204):
+Gearing (ODDR2/ODDR4 on PIC_T, IDDR2/IDDR4 on PIC_B; slot A all modes, slot C ODDR2/IDDR2 only) and IREG_OREG registers (#204):
 lane -> CIB wire tables below are read from the Diamond routing report of the diamond-fuzz
 targets oddrx2e/oddrx4b/oddrx71a_bank0, iddrx2e/iddrx4b/iddrx71a_bank2, ifs1*/ofs1* (oracle.json
 pin->wire arcs; 1 build each, no contradiction).  MODE IREG_OREG, IDDR4 and NONE share zero bits
@@ -20,11 +20,14 @@ import re
 from pathlib import Path
 
 _FC = re.compile(r"^\.fixed_conn (?:[NSEW]1_)?J(OPOS|ONEG|CLK|LSR|CE|TS)([A-D])_\w*IOLOGIC (?:([NSEW])1_)?(J\w+)$")
-_FCI = re.compile(r"^\.fixed_conn (?:([NSEW])1_)?(J\w+) J(IP|IN)([A-D])_\w*IOLOGIC$")
+_FCI = re.compile(r"^\.fixed_conn (?:([NSEW])1_)?(J\w+) (?:[NSEW]1_)?J(IP|IN)([A-D])_\w*IOLOGIC$")   # L/R: JF3 E1_JIND_RIOLOGIC
 # ODDR TXDn -> CIB wire; IDDR RXD(A)n -> CIB wire (offset of the slot's CLK wire)
 _TX = ["JA0", "JB0", "JA1", "JB1", "JD0", "JD1", "JD2", "JD3"]
 _RX2 = ["JF4", "JF0", "JF5", "JF1"]
 _RX4 = ["JQ4", "JQ5", "JQ6", "JQ7", "JF4", "JF0", "JF5", "JF1"]
+# slot C has ODDR2/IDDR2 only (coverage4 gear_*_C specimens)
+_TX_C = ["JD0", "JD1", "JD2", "JD3"]
+_RX2_C = ["JQ4", "JQ5", "JQ6", "JQ7"]
 GEAR = {  # prim -> (kind, lane count)
     "ODDRX2E": ("out", 4), "ODDRX4B": ("out", 8), "ODDRX71A": ("out", 7),
     "IDDRX2E": ("in", 4), "IDDRX4B": ("in", 8), "IDDRX71A": ("in", 7)}
@@ -61,8 +64,8 @@ def cells(pc, resolve, pad_pin, pad_net, dbroot, family="MachXO2"):
         en = pc.enums.get((r, c), {})
         for L in "ABCD":
             hit = _extra(pc, r, c, ttype, L, en, resolve, pad_pin, pad_net, dbroot, family, sinks, srcs)
-            if hit is not None:
-                res.append(hit)
+            if hit:
+                res.extend(hit)
                 continue
             if en.get(f"IOLOGIC{L}.MODE") is None:
                 continue
@@ -127,6 +130,8 @@ def cells(pc, resolve, pad_pin, pad_net, dbroot, family="MachXO2"):
 def _gear_prim(en, L, ttype):
     """Gearing primitive of slot L from its MODE / LVDS71 enums, else None."""
     mode = en.get(f"IOLOGIC{L}.MODE")
+    if L == "C":
+        return {"ODDR2": "ODDRX2E", "IDDR2": "IDDRX2E"}.get(mode)
     if L != "A":
         return None
     if mode == "ODDR2":
@@ -141,40 +146,58 @@ def _gear_prim(en, L, ttype):
     return None
 
 
-def _reg_prim(en, L, srcs, r, c, w):
-    """(prim, 'in'|'out') of an IREG_OREG register in slot L, else None.  Needs positive evidence:
-    DATAMUX_OREG=IOLDO (output), or an input pad plus FF enums / CEIMUX / a consumed JIN wire."""
+def _reg_prims(en, L, sinks, srcs, r, c, w):
+    """[(prim, 'in'|'out')] of the IREG_OREG registers in slot L (both when the pad is bidirectional
+    with an input and an output register).  Needs positive evidence: DATAMUX_OREG=IOLDO (output), or an
+    input pad plus FF enums / CEIMUX / LSRIMUX / a routed fabric CE / a consumed JIN wire."""
     if en.get(f"IOLOGIC{L}.MODE") not in (None, "IREG_OREG"):
-        return None
+        return []
     pre = f"IOLOGIC{L}."
     sync = en.get(pre + "SRMODE") == "LSR_OVER_CE"
+    res = []
     if en.get(f"PIO{L}.DATAMUX_OREG") == "IOLDO":
         st = en.get(pre + "OUTREG.REGSET", "RESET")
-        return ("OFS1P3" + {(0, 0): "DX", (0, 1): "IX", (1, 0): "BX", (1, 1): "JX"}[(st == "SET", sync)], "out")
-    if not str(en.get(f"PIO{L}.BASE_TYPE", "")).startswith(("INPUT", "BIDIR")):
-        return None
+        res.append(("OFS1P3" + {(0, 0): "DX", (0, 1): "IX", (1, 0): "BX", (1, 1): "JX"}[(st == "SET", sync)], "out"))
+    bt = str(en.get(f"PIO{L}.BASE_TYPE", ""))
+    if not bt.startswith(("INPUT", "BIDIR")):
+        return res
     jin = False
     if (L, "IN") in w:
         dr, dc, wire = w[(L, "IN")]
         jin = (r + dr, c + dc, wire) in srcs
-    if not (jin or pre + "FF.REGSET" in en or pre + "FF.INREGMODE" in en or pre + "CEIMUX" in en):
-        return None
+    ce_routed = False
+    if bt.startswith("INPUT") and (L, "CE") in w:   # JCE is shared with an output register: only unambiguous on an input pad
+        dr, dc, wire = w[(L, "CE")]
+        ce_routed = (r + dr, c + dc, wire) in sinks
+    if not (jin or ce_routed or pre + "FF.REGSET" in en or pre + "FF.INREGMODE" in en or pre + "CEIMUX" in en
+            or pre + "LSRIMUX" in en):
+        return res
     st = en.get(pre + "FF.REGSET", "RESET") == "SET"
     if en.get(pre + "FF.INREGMODE") == "LATCH":
-        return ("IFS1S1" + {(0, 0): "D", (0, 1): "I", (1, 0): "B", (1, 1): "J"}[(st, sync)], "in")
-    return ("IFS1P3" + {(0, 0): "DX", (0, 1): "IX", (1, 0): "BX", (1, 1): "JX"}[(st, sync)], "in")
+        res.append(("IFS1S1" + {(0, 0): "D", (0, 1): "I", (1, 0): "B", (1, 1): "J"}[(st, sync)], "in"))
+    else:
+        res.append(("IFS1P3" + {(0, 0): "DX", (0, 1): "IX", (1, 0): "BX", (1, 1): "JX"}[(st, sync)], "in"))
+    return res
 
 
 def _extra(pc, r, c, ttype, L, en, resolve, pad_pin, pad_net, dbroot, family, sinks, srcs):
-    """Cell dict for a gearing or IREG_OREG slot, or None when slot L is neither."""
+    """[cell dict] for a gearing or IREG_OREG slot (two cells: output + input register), [] when slot L is neither."""
     if not ttype.startswith("PIC_"):
-        return None
-    pre = f"IOLOGIC{L}."
+        return []
     w = wires(dbroot, family, ttype)
     gp = _gear_prim(en, L, ttype)
-    rp = None if gp else _reg_prim(en, L, srcs, r, c, w)
-    if gp is None and rp is None:
-        return None
+    rps = [] if gp else _reg_prims(en, L, sinks, srcs, r, c, w)
+    if gp is None and not rps:
+        return []
+    if not gp:
+        # output register keeps the slot name; the input register of a bidirectional slot gets "_IN"
+        return [_cell(r, c, L, en, w, resolve, pad_pin, pad_net, sinks, srcs, None, rp,
+                      "" if (rp[1] == "out" or len(rps) == 1) else "_IN") for rp in sorted(rps, key=lambda x: x[1] != "out")]
+    return [_cell(r, c, L, en, w, resolve, pad_pin, pad_net, sinks, srcs, gp, None, "")]
+
+
+def _cell(r, c, L, en, w, resolve, pad_pin, pad_net, sinks, srcs, gp, rp, suffix):
+    pre = f"IOLOGIC{L}."
     nl = []
 
     def net_at(role, as_sink, wire=None, off=None):
@@ -202,8 +225,8 @@ def _extra(pc, r, c, ttype, L, en, resolve, pad_pin, pad_net, dbroot, family, si
                 nl.append(f"{k} unrouted in the bitstream (tie-off / dedicated clock source not decodable)")
         if kind == "out":
             for i in range(n):
-                wn = _TX[i]
-                net = pad_net(r, c, L, "out") if wn == "JA0" else net_at(None, True, wn, clk_off)
+                wn = (_TX_C if L == "C" else _TX)[i]
+                net = pad_net(r, c, L, "out") if wn == "JA0" and L == "A" else net_at(None, True, wn, clk_off)
                 pins[f"D{i}"] = const_tie(net)
                 if net is None:
                     nl.append(f"D{i} unrouted in the bitstream")
@@ -212,7 +235,7 @@ def _extra(pc, r, c, ttype, L, en, resolve, pad_pin, pad_net, dbroot, family, si
             pins["D"] = const_tie(pad_net(r, c, L, "in"))
             pins["ALIGNWD"] = const_tie(None)
             nl.append("ALIGNWD tied low (CLKDIV alignment source not decoded)")
-            lanes = _RX2 if gp == "IDDRX2E" else _RX4
+            lanes = (_RX2_C if L == "C" else _RX2) if gp == "IDDRX2E" else _RX4
             for i in range(n):
                 pins[f"Q{i}"] = {"dir": "out", "net": net_at(None, False, lanes[i], clk_off)}
             pins["Q0"]["pad_pin"] = pad_pin(r, c, L)
@@ -246,4 +269,4 @@ def _extra(pc, r, c, ttype, L, en, resolve, pad_pin, pad_net, dbroot, family, si
         params = {"GSR": en.get(pre + "GSR", "ENABLED")}
     nl.append(f"IOLOGIC{L} SCLK polarity not decodable (CLK*MUX INV is also the plain-clock "
               "encoding, scripts/iddr_oracle.py); plain SCLK assumed")
-    return {"name": f"R{r}C{c}_IOLOGIC{L}", "prim": prim, "params": params, "pins": pins, "not_lifted": nl}
+    return {"name": f"R{r}C{c}_IOLOGIC{L}{suffix}", "prim": prim, "params": params, "pins": pins, "not_lifted": nl}

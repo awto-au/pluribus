@@ -332,6 +332,14 @@ A horizontal span folds at the die edge: wire D (E or W), segment k, at off-die 
 - `NORTHKEEP`/`SOUTHKEEP` etc. with a hop prefix are skipped like the unprefixed ones; without it the closure fused unrelated nets.
 - Before/after tables: `scripts/machxo2_compare_diff.py`; specimens `corpus/machxo2/coverage3` (`machxo2_coverage_specimens.py --profile turn`).
 
+## IOLOGIC pin wiring (#205, 2026-12-15)
+
+- `IOLP.pin` (own headline, separate from `IOL.*`): each Diamond IOLOGIC pin net vs the lifted primitive's pin net (`iol_pins` in `scripts/machxo2_oracle_fields.py`); IOLDO/IOLTO pad sides not scored; a missing cell = a miss per pin.
+- Specimens: `corpus/machxo2/coverage4` (`machxo2_iolpin_specimens.py`, 16): distinct net per lane for ODDRX2E/4B/71A (lane tables confirmed), slot-C ODDRX2E/IDDRX2E, IFS/OFS with fabric CE on all edges, input + output register in one slot (L/R/T/B).
+- Fixed: L/R-edge IP/IN wires (`JF3 E1_JIND_RIOLOGIC` fixed_conn form was not parsed), slot-C gearing (lanes JD0..JD3 / JQ4..JQ7; slot B/D have no gearing mode in any PIC_*), input + output register in one slot (second cell `..._IOLOGIC<L>_IN`), fabric-CE / LSRIMUX evidence for an input register.
+- Open faults scored: ECLK pin (`ECLK*` fixed conn from the edge-clock bridge: 0 arcs in the bitstream) ORACLE_ONLY on every gearing cell; ifsce_L `CLK` split = left-edge PCLK pad clock net (JINCK1 / JPCLKT31, #109) not IOLOGIC-specific.
+- Scripts: `scripts/iolp_report.py` lists non-MATCH IOLP records from compare outputs.
+
 ## Secondary network (LCMXO2-1200, 2026-10-26)
 
 Designs: `scripts/machxo2_globals_gen.py` -> `corpus/machxo2/globals/` (`hsctl`, `sec8`, `pll3dom`, `pll3dom_x`, `clk4pad`, `fanout`); build with `machxo2_construct_build.py --dir corpus/machxo2/globals`. The fuzz corpus never promotes a net to the secondary network (one clock, low-fanout control), so every CE / LSR sink of a high-fanout net was ORACLE_ONLY (1,270 of 1,424 FFs in the first 4 designs).

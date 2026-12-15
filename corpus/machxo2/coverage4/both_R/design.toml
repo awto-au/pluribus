@@ -1,0 +1,3 @@
+top = "top"
+purpose = "coverage4 IOLOGIC pin specimen: input and output register in one IOLOGIC slot (#205)"
+profile = "iolpin"

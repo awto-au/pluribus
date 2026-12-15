@@ -13,7 +13,7 @@ import threading
 import diamond_oracle_parse as P
 
 # class prefix -> gate headline label (machxo2_gate.py)
-CLASSES = ("LUT.", "CCU2.", "WMUX.", "EBR.", "PLL.", "IOL.", "PIO.", "HIP.", "EFB.")
+CLASSES = ("LUT.", "CCU2.", "WMUX.", "EBR.", "PLL.", "IOL.", "IOLP.", "PIO.", "HIP.", "EFB.")
 _OFF = "#OFF"
 _FIXED_DRIVE = ("OUTPUT_HSTL18_I", "OUTPUT_SSTL18_I")   # re_iostd_* : bits do not vary with DRIVE
 
@@ -306,7 +306,7 @@ _IOL_REG = {"FF": ("FF.INREGMODE", "FF.REGSET"), "OUTREG": ("OUTREG.OUTREGMODE",
             "TSREG": ("TSREG.OUTREGMODE", "TSREG.REGSET")}
 
 
-def iol_fields(comp, dbroot, pc, rc, io_cells):
+def iol_fields(comp, dbroot, pc, rc, io_cells, dnet_to_lift=None):
     r, c, letter = rc
     f = P.config_fields(comp["config"])
     tt = pc.tile_type.get((r, c))
@@ -337,13 +337,71 @@ def iol_fields(comp, dbroot, pc, rc, io_cells):
         out.append(enum_rec(dbroot, tt, tenum, f"IOL.{reg}.REGMODE", pre + emode, rp.get("INREGMODE", "FF")))
         if "SRMODE" in rp:
             out.append(enum_rec(dbroot, tt, tenum, f"IOL.{reg}.SRMODE", pre + "SRMODE", rp["SRMODE"]))
-    cell = io_cells.get((r, c, letter))
+    cells = io_cells.get((r, c, letter)) or []
+    cell = cells[0] if cells else None
     mode = f.get("MODE")
     if cell is None:
         out.append(rec("IOL.cell", "LIFT_MISSING", mode, None, "lift"))
     else:
         ok = cell["prim"] != "UNSUPPORTED"
         out.append(rec("IOL.cell", "MATCH" if ok else "LIFT_MISSING", mode, cell["prim"], "lift"))
+    if dnet_to_lift is not None:
+        out.extend(iol_pins(comp, cells, dnet_to_lift))
+    return out
+
+
+_IOL_PIN_FIXED = {"ODDRXE": {"OPOS": "D0", "ONEG": "D1", "CLK": "SCLK", "LSR": "RST"},
+                  "IDDRXE": {"DI": "D", "IP": "Q0", "IN": "Q1", "CLK": "SCLK", "LSR": "RST"}}
+
+
+def _iol_pin_map(prim):
+    """Diamond IOLOGIC pin -> lifted cell pin for the lifted primitive (None = no pin scored)."""
+    if prim in _IOL_PIN_FIXED:
+        return _IOL_PIN_FIXED[prim]
+    if prim and prim[:5] in ("ODDRX", "IDDRX"):
+        out = prim.startswith("ODDR")
+        m = {"CLK": "SCLK", "ECLK": "ECLK", "LSR": "RST"}
+        n = {"ODDRX2E": 4, "IDDRX2E": 4, "ODDRX71A": 7, "IDDRX71A": 7}.get(prim, 8)
+        for i in range(n):   # Diamond names IDDR2 lanes RXD<i>, IDDR4/71 lanes RXDA<i>
+            m[f"TXD{i}" if out else (f"RXD{i}" if prim == "IDDRX2E" else f"RXDA{i}")] = f"{'D' if out else 'Q'}{i}"
+        if not out:
+            m["DI"] = "D"
+        return m
+    if prim and (prim.startswith("IFS1") or prim.startswith("OFS1")):
+        ctl = "PD" if (prim[-1] if prim.startswith("IFS1S1") else prim[-2]) in "BJ" else "CD"
+        m = {"CLK": "SCLK", "CE": "SP", "LSR": ctl}
+        m.update({"DI": "D", "IN": "Q"} if prim.startswith("IFS") else {"OPOS": "D"})
+        return m
+    return {}
+
+
+def iol_pins(comp, cells, dnet_to_lift):
+    """Per-pin IOLP.pin records: Diamond's IOLOGIC pin nets vs the lifted primitive(s) of the slot (#205).
+    A slot with an input and an output register lifts two cells; each Diamond pin is scored against the
+    first cell that maps it.  Pad-side nets (IOLDO/IOLTO) are not scored; no cell = a miss per pin."""
+    out = []
+    cells = [x for x in cells if x["prim"] != "UNSUPPORTED"]
+    maps = [(x, _iol_pin_map(x["prim"])) for x in cells]
+    for dpin, dnet in sorted(comp["pins"].items()):
+        if dpin in ("IOLDO", "IOLTO"):
+            continue
+        hit = [(x, m[dpin]) for x, m in maps if dpin in m]
+        if not cells:
+            out.append(rec("IOLP.pin", "LIFT_MISSING", f"{dpin}={dnet}", None, "lift"))
+        elif not hit:
+            out.append(rec("IOLP.pin", "LIFT_MISSING", f"{dpin}={dnet}", f"(no {cells[0]['prim']} pin)", "lift"))
+        else:
+            x, lp = hit[0]
+            r_ = net_rec("IOLP.pin", dpin, dnet, (x["pins"].get(lp) or {}).get("net"), dnet_to_lift)
+            if r_:
+                out.append(r_)
+    seen = set()
+    for x, m in maps:
+        for dpin, lp in sorted(m.items()):
+            net = (x["pins"].get(lp) or {}).get("net")
+            if dpin not in comp["pins"] and dpin not in seen and net and not net.startswith("1'b"):
+                seen.add(dpin)
+                out.append(rec("IOLP.pin", "LIFT_ONLY", f"{dpin}=-", f"{dpin}={net}", "lift"))
     return out
 
 
