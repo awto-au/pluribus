@@ -172,6 +172,19 @@ def _resolve_33_diff(corrected, vccio):
             corrected[key] = corrected[key][:-len("MLVDS25E")] + "LVCMOS33D"
 
 
+# OPENDRAIN=ON pads: Diamond encodes DRIVE 16 as bank 2.5 V + code LV_H, LVCMOS25 DRIVE 24 as bank 3.3 V + code LV_I
+# (14/14 and 1/1 specimens; OD at DRIVE 4/8/12 sits in the 1.2/1.8 V bank codes, bits differ per drive).
+_OD_DRIVE = {"2.5": {"LV_H": "16"}, "3.3": {"LV_I": "24"}}
+
+
+def _resolve_od_drive(corrected, vccio):
+    table = _OD_DRIVE.get(vccio)
+    for key in [k for k in corrected if table and (k == "DRIVE" or k.endswith(".DRIVE"))]:
+        od = corrected.get(key[:-len("DRIVE")] + "OPENDRAIN")
+        if od == "ON" and corrected[key] in table:
+            corrected[key] = table[corrected[key]]
+
+
 def _resolve_lv_drive(corrected, vccio):
     """Rewrite low-voltage drive codes to (BASE_TYPE=OUTPUT_LVCMOS1x, DRIVE=n) for each PIO in the dict."""
     table = _LV_DRIVE.get(vccio)
@@ -220,6 +233,7 @@ def _correct_pio_iostandard(pio_enums: "dict[str, str]", vccio=None) -> "dict[st
     if vccio:
         _resolve_lv_drive(corrected, vccio)
         _resolve_33_diff(corrected, vccio)
+        _resolve_od_drive(corrected, vccio)
     # Handle both "PIOA.PULLMODE" (full-key form from pc.enums) and
     # plain "PULLMODE" (per-PIO-slice form from fpga_iomap parse_config).
     found_full_key_form = False

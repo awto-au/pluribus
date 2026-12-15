@@ -65,7 +65,7 @@ def collect(corpus, only=None, bits_dir=None):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--corpus", nargs="+", default=[os.path.join(os.path.dirname(HERE), "corpus", "machxo2", n)
-                                                    for n in ("diamond-fuzz", "coverage5")])
+                                                    for n in ("diamond-fuzz", "coverage5", "coverage7")])
     ap.add_argument("--bits-dir", help="targets dir with impl1/fuzz_impl1.bit: re-decode each target first (rewrites decoded.config)")
     ap.add_argument("--json")
     ap.add_argument("--table", help="write the identity table (tests/baselines/machxo2_pio_identity.json)")
