@@ -79,7 +79,7 @@ _RUNNER = ["python3.15t", "scripts/run_family_tests.py"]
 
 STEPS: dict[str, tuple[str, list[str], bool]] = {
     "build":     ("compile the project",          [], True),
-    "test":      ("active work: MachXO2 + engine (other families: test-<family> / test-all)", _RUNNER + ["mach,engine"], True),
+    "test":      ("all test families, one pytest run (= test-all coverage)", _RUNNER + ["all"], True),
     **{f"test-{fam}": (f"{spec['title']} tests", _RUNNER + [fam], True) for fam, spec in TF.FAMILIES.items()},
     "lint":      ("static analysis",              [], True),
     "fmt-check": ("formatting check (no writes)", [], False),
