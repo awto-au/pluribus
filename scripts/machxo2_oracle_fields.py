@@ -444,8 +444,35 @@ def hip_fields(comp, pc):
             dv = p.get(dk, dflt.get(dk))
             out.append(cmp_val(f"HIP.{t}.{dk}", dv, have.get(ek), "decode"))
         return out
+    if t in _CLKPRIM:
+        return clkprim_fields(comp, pc, f)
     # no lifter record, no decoded enum surfaced by the lift for this primitive
     return [rec(f"HIP.{t}.present", "LIFT_MISSING", f.get("MODE", t), None, "lift")]
+
+
+# Diamond comp type -> vendor prim recorded by lifters/machxo2_clkprim.py
+_CLKPRIM = {"TSALL": "TSALL", "START": "START", "DCC": "DCCA", "DCM": "DCMA", "ECLKSYNC": "ECLKSYNCA",
+            "ECLKBRIDGECS": "ECLKBRIDGECS", "PLLREFCS": "PLLREFCS", "CLKFBBUF": "CLKFBBUFA"}
+_SITE_MATCHED = {"DCC", "DCM", "ECLKSYNC", "ECLKBRIDGECS", "CLKFBBUF"}
+
+
+def clkprim_fields(comp, pc, f):
+    from lifters import machxo2_clkprim as K
+    t = comp["type"]
+    recs = K.cells(pc, None, os.environ["TRELLIS_DBROOT"])
+    hit = [r for r in recs if r["prim"] == _CLKPRIM[t]
+           and (t not in _SITE_MATCHED or r["name"] == comp["site"])]
+    if hit:
+        out = [rec(f"HIP.{t}.present", "MATCH", comp["site"], hit[0]["name"], "decode")]
+        if t == "ECLKSYNC":
+            m = re.search(r"STOP=(\d)", comp["config"])
+            stop = m.group(1) if m else ("1" if str(comp.get("pins", {}).get("STOP", "")).startswith("VCC") else "0")
+            out.append(cmp_val("HIP.ECLKSYNC.STOP", stop, hit[0]["params"]["STOP"], "decode"))
+        return out
+    why = K.undecidable(t, comp["config"], pc, recs)
+    if why:
+        return [rec(f"HIP.{t}.present", "UNDECIDABLE", comp["site"], why, "decode")]
+    return [rec(f"HIP.{t}.present", "LIFT_MISSING", comp["site"], None, "decode")]
 
 
 def efb_fields(comp, pc):

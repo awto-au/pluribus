@@ -1475,6 +1475,14 @@ def load(label, config_path, pins_tsv, device, package, nets_tsv=None, fuzz=Fals
                     conn.execute(insert(schema.hard_ip).values(
                         bitstream=bs_id, name=h["name"], prim=h["prim"], params=h["params"],
                         pins=h["pins"], not_lifted=h["not_lifted"]))
+                from lifters import machxo2_clkprim
+                cp = machxo2_clkprim.cells(
+                    pc, lambda rr, cc, w: resolve_net(design, lift, rr, cc, w), dbroot, plls=hip)
+                for h in cp:
+                    conn.execute(insert(schema.hard_ip).values(
+                        bitstream=bs_id, name=h["name"], prim=h["prim"], params=h["params"],
+                        pins=h["pins"], not_lifted=h["not_lifted"]))
+                print(f"  {len(cp)} clock primitive(s): " + ", ".join(h["name"] for h in cp))
                 from lifters import machxo2_ioddr
 
                 def _pad_pin(rr, cc, letter):
