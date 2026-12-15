@@ -4,11 +4,13 @@
     python3.15t scripts/machxo2_gate.py --tag base [--workers 4] [--sets old constructs coverage globals]
     python3.15t scripts/machxo2_gate.py --diff base after
 
-Sets: old = diamond-fuzz (2779), constructs, coverage, globals (multi-clock / secondary-control designs).
+Sets: old = diamond-fuzz (2779), constructs, coverage, globals (multi-clock / secondary-control designs),
+coverage2 (scripts/machxo2_coverage_specimens.py: corners, H06/V06 spans, edge stubs, IOLOGIC).
 Per-set summaries land in tmp/ocmp/<tag>/<set>.json. Headline counts every non-MATCH as a fault.
 Each set is one machxo2_oracle_compare.py run (it holds the heavy lock and the RAM gate itself).
 """
 import argparse
+import glob
 import json
 import os
 import shutil
@@ -21,7 +23,9 @@ DIRS = {
     "constructs": ("corpus/machxo2/constructs",) * 2,
     "coverage": ("corpus/machxo2/coverage",) * 2,
     "globals": ("corpus/machxo2/globals",) * 2,
+    "coverage2": ("corpus/machxo2/coverage2",) * 2,
 }
+DEVICE = "LCMXO2-1200"
 
 
 def _field(s, name):
@@ -83,6 +87,28 @@ def record(tag):
                                  params={"tag": tag}, summary={"note": "per-set aggregate; per-design results in corpus/machxo2/*/_compare_summary.json"})
 
 
+def coverage_lines(sets=None):
+    """Routing-connection coverage of the oracle corpus: 'no fault' outside this set means untested."""
+    sys.path.insert(0, os.path.join(REPO, "scripts"))
+    import machxo2_oracle_coverage as C
+    db = C.restrict(C.load_db(os.path.join(REPO, "device-db", "MachXO2")), DEVICE)
+    cfgs = []
+    for n in sets or DIRS:
+        cfgs += glob.glob(os.path.join(REPO, DIRS[n][1], "*", "decoded.config"))
+    if not cfgs:
+        return ["  COVERAGE    no decoded.config found: untested"]
+    used, _ = C.exercised(cfgs, db)
+    typed = sorted(t for t in db if db[t])
+    tot, hit = sum(len(db[t]) for t in typed), sum(len(used[t]) for t in typed)
+    dp, dh = C.distinct_pairs(db, used)
+    never = [t for t in typed if not used[t]]
+    low = sorted(((100 * len(used[t]) / len(db[t]), t) for t in typed if used[t]))[:6]
+    return [f"  COVERAGE    {DEVICE}, {len(cfgs)} designs: connections {hit}/{tot} = {100 * hit / tot:.1f}%; "
+            f"distinct (dest,src) {dh}/{dp} = {100 * dh / dp:.1f}%; tile types exercised {len(typed) - len(never)}/{len(typed)}",
+            "  UNTESTED    types never exercised: " + (" ".join(never) or "none"),
+            "  LOWEST      " + "  ".join(f"{t} {p:.1f}%" for p, t in low)]
+
+
 def show(tag):
     S = load(tag)
     tot = {}
@@ -96,6 +122,7 @@ def show(tag):
             t[1] += b
     print("  ALL         " + "  ".join(f"{k} {a}/{b} = {100.0 * a / b if b else 0:.2f}%"
                                       for k, (a, b) in tot.items()))
+    print("\n".join(coverage_lines()))
     return S
 
 

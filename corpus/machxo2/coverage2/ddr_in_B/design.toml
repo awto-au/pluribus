@@ -1,0 +1,5 @@
+top = "top"
+purpose = "coverage2 specimen, profile ddr_in"
+profile = "ddr_in"
+seed = 5000
+lanes = 8

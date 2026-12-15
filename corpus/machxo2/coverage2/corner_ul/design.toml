@@ -1,0 +1,5 @@
+top = "top"
+purpose = "coverage2 specimen, profile corner"
+profile = "corner"
+seed = 1000
+lanes = 12
