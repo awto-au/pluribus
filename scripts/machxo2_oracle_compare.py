@@ -643,9 +643,15 @@ def compare_target(target, targets_dir, out_root):
                 cl = pll["pins"]["CLKI"]["net"]
             return cl is not None and cl in names
         fb = pll["params"].get("FEEDBK_PATH")
+        # INT_DIVA/B/C: lifted CLKINTFB net (decoded CLKFB mux arc) must equal the CIB-side wire's net
+        ifb = (pll["pins"].get("CLKINTFB") or {}).get("net") if fb in ("INT_DIVA", "INT_DIVB", "INT_DIVC") else None
         if pair == "CLKINTFB_PLL>CLKINTFB":
+            if ifb is not None:
+                return ib["dsu"] in dsu.p and ifb == lnet(ib)
             return fb == "INT_DIVD"
         if pair == "CLKFB>CLKFB_PLL":
+            if ifb is not None:
+                return ifb == lnet(ia)
             if fb == "INT_DIVD":
                 return True
             want = pll["pins"].get({"CLKOP": "CLKOP", "USERCLOCK": "CLKFB"}.get(fb, ""), {}).get("net")

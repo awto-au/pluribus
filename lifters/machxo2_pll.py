@@ -136,7 +136,13 @@ def cells(pc, lift, design, resolve, dbroot, family="MachXO2", device=None, pack
             if params["FEEDBK_PATH"] == "USERCLOCK":
                 pins["CLKFB"] = {"dir": "in", "net": fnet}
         fb = params["FEEDBK_PATH"]
-        if fb not in ("INT_DIVD", "CLKOP", "USERCLOCK"):
+        if fb in ("INT_DIVA", "INT_DIVB", "INT_DIVC"):
+            # internal divider -> CLKFB: decoded CLKFB mux selects CLKINTFB; that net is the feedback (#204)
+            isrc = next((s for (ar, ac, sk, s) in pc.arcs
+                         if (ar, ac) == (r, c) and sk.endswith("CLKFB") and s.endswith("CLKINTFB")), None)
+            if isrc:
+                pins["CLKINTFB"] = {"dir": "out", "net": resolve(r, c, isrc)}
+        if fb not in ("INT_DIVD", "CLKOP", "USERCLOCK") and not (pins.get("CLKINTFB") or {}).get("net"):
             nl.append(f"FEEDBK_PATH {fb}: feedback wiring not lifted")
         for pin, (dr, dc, wire) in ins.items():
             nm = {"ENCLKOP": "ENCLKOP", "ENCLKOS": "ENCLKOS", "ENCLKOS2": "ENCLKOS2",
