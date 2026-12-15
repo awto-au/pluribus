@@ -611,7 +611,10 @@ def compare_target(target, targets_dir, out_root):
             enum_cmp("SRMODE", f"LSR{si}.SRMODE", f["SRMODE"])
             enum_cmp("LSRONMUX", f"LSR{si}.LSRONMUX", f["LSRONMUX"])
             if f.get("LSRMUX", "#OFF") != "#OFF":
-                enum_cmp("LSRMUX", f"LSR{si}.LSRMUX", f["LSRMUX"])
+                # Diamond spells an inverted LSR as "LSR:::LSR=#INV" (field split on
+                # first ':'); decoded bit LSRn.LSRMUX INV is the same setting.
+                enum_cmp("LSRMUX", f"LSR{si}.LSRMUX",
+                         "INV" if "=#INV" in f["LSRMUX"] else f["LSRMUX"])
         if f.get("MODE") == "CCU2":
             cc = f.get("CCU2", "")
             inj = dict(kv.split("=") for kv in cc.split(":")[2].split(",") if kv) \
@@ -669,7 +672,9 @@ def compare_target(target, targets_dir, out_root):
             if ff.get("d_fault"):
                 v = "LIFT_MISSING"
             elif sd == "0" and dnet is None:
-                v = "LIFT_ONLY"
+                # M{j}MUX:0 = vendor-tied constant 0 (no M routing, no bit).
+                tied0 = f.get(f"M{j}MUX") == "0"
+                v = "MATCH" if tied0 and ff["d"] == "1'b0" else "LIFT_ONLY"
             elif sd == "0" and dnet not in dnet_to_lift:
                 v = "ORACLE_ONLY"
             elif sd == "0":
