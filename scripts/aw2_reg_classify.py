@@ -41,7 +41,7 @@ def terminal_class(m0, dead, n0):
         for p, bits in c["connections"].items():
             for b in bits:
                 if isinstance(b, int):
-                    (drivers.__setitem__(b, cn) if c["port_directions"].get(p) == "output" else readers[b].append(cn))
+                    (drivers.__setitem__(b, cn) if c.get("port_directions", {}).get(p) == "output" else readers[b].append(cn))
     for pi in m0["ports"].values():
         for b in pi["bits"]:
             if pi["direction"] == "output":
@@ -54,7 +54,7 @@ def terminal_class(m0, dead, n0):
         memo[cn] = set()
         c, res = m0["cells"][cn], set()
         for p, bits in c["connections"].items():
-            if c["port_directions"].get(p) != "output":
+            if c.get("port_directions", {}).get(p) != "output":
                 continue
             for b in bits:
                 if not isinstance(b, int):

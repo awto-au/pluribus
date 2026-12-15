@@ -421,6 +421,44 @@ def extra_site_fields(C, O, pc, design, dnet_to_lift, res):
 
 
 # ------------------------------------------------------------- comparison ---
+def cell_pin_index(C, O, pc, design):
+    """Hard-IP cell pins the lift records wire through `.fixed_conn` (EBR, PLL): {(row, col, wire): lift net},
+    plus the PLL records {(row, col): rec} and PLLREFCS records {(row, col): rec}."""
+    L, dbroot = C.L, os.environ["TRELLIS_DBROOT"]
+
+    def resolve(rr, cc, w):
+        k = L.gkey(rr, cc, w)
+        return design.net_name.get(design.dsu.find(k)) if k is not None and k in design.dsu.p else None
+
+    from lifters import machxo2_ebr, machxo2_pll, machxo2_clkprim
+    idx, plls, refcs = {}, {}, {}
+    types = {c_["type"] for c_ in O["comps"]}
+    if "EBR" in types:
+        for b in machxo2_ebr.blocks(pc, L, resolve, dbroot):
+            if not b.get("prim"):
+                continue
+            r, c1 = (int(x) for x in re.match(r"^R(\d+)C(\d+)$", b["block"]).groups())
+            for pin, v in b["pins"].items():
+                idx[(r, c1 - 1, f"J{pin}_EBR")] = v["net"]
+    if "PLL" in types:
+        for cl in machxo2_pll.cells(pc, L, design, resolve, dbroot):
+            r, c = (int(x) for x in re.match(r"^R(\d+)C(\d+)$", cl["name"]).groups())
+            ins, outs = machxo2_pll.pin_table(dbroot, "MachXO2", pc.tile_type[(r, c)])
+            for tab in (ins, outs):     # Diamond places the pin wires in the CIB tile the conn names
+                for pin, (dr, dc, _w) in tab.items():
+                    plls[(r + dr, c + dc)] = cl
+                    v = cl["pins"].get(pin)
+                    if v is not None and pin not in ("CLKI", "CLKFB", "CLKOP", "CLKOS", "CLKOS2", "CLKOS3"):
+                        idx[(r + dr, c + dc, f"J{pin}_PLL")] = v["net"]
+        for rec in machxo2_clkprim.cells(pc, resolve, dbroot, plls=list(plls.values())):
+            m = re.match(r"^R(\d+)C(\d+)_PLLREFCS$", rec["name"])
+            if m:
+                for (pr, pc_), cl in plls.items():
+                    if cl["name"] == f"R{m.group(1)}C{m.group(2)}":
+                        refcs[(pr, pc_)] = rec
+    return idx, plls, refcs
+
+
 def compare_target(target, targets_dir, out_root):
     C = ctx()
     L = C.L
@@ -614,6 +652,43 @@ def compare_target(target, targets_dir, out_root):
 
     # ---- pips ---------------------------------------------------------------
     fcomp = getattr(L, "fixed_comp", {})
+    cpin, plls, refcs = cell_pin_index(C, O, pc, design)
+    _CHAIN = ("REFCLK0>CLK0_PLLREFCS", "CLK0_PLLREFCS>PLLCSOUT_PLLREFCS", "PLLCSOUT_PLLREFCS>CLKI_PLL",
+              "REFCLK1>CLK1_PLLREFCS")
+
+    def lnet(i):
+        return design.net_name.get(dsu.find(i["dsu"])) if i["dsu"] in dsu.p else None
+
+    def cell_pin_pip(a, b, ia, ib, n):
+        """Diamond fixed conn between a hard-IP cell pin and a CIB wire, where the lift holds the cell
+        (EBR / EHXPLLJ / PLLREFCS record) and its pin sits on the net of the other end."""
+        ra, ca, na = dwire(a)
+        rb, cb, nb = dwire(b)
+        for pin_k, fi in (((rb, cb, nb), ia), ((ra, ca, na), ib)):
+            if pin_k in cpin:
+                pn = cpin[pin_k]
+                return pn is not None and fi["dsu"] in dsu.p and pn == lnet(fi)
+        pll = plls.get((ra, ca))
+        if pll is None:
+            return False
+        pair = f"{na}>{nb}"
+        names = {design.net_name.get(dsu.find(wmap(w)["dsu"])) for w in n["wires"] if wmap(w)["dsu"] in dsu.p}
+        if pair in _CHAIN:
+            if na.startswith("REFCLK1") or nb.startswith("CLK1"):
+                rc = refcs.get((ra, ca))
+                cl = rc["pins"]["CLK1"]["net"] if rc else None
+            else:
+                cl = pll["pins"]["CLKI"]["net"]
+            return cl is not None and cl in names
+        fb = pll["params"].get("FEEDBK_PATH")
+        if pair == "CLKINTFB_PLL>CLKINTFB":
+            return fb == "INT_DIVD"
+        if pair == "CLKFB>CLKFB_PLL":
+            if fb == "INT_DIVD":
+                return True
+            want = pll["pins"].get({"CLKOP": "CLKOP", "USERCLOCK": "CLKFB"}.get(fb, ""), {}).get("net")
+            return want is not None and want == lnet(ia)
+        return False
     d_arcs = set()
     cfg_by_sink = {(r, c, sink): (src, ks_kd) for (ks_kd, (r, c, sink, src)) in cfg_raw.items()}
     g_used = set()
@@ -665,6 +740,8 @@ def compare_target(target, targets_dir, out_root):
                     elif ia["dsu"] is not None and ib["dsu"] is not None and \
                             fcomp.get(ia["dsu"], 0) == fcomp.get(ib["dsu"], 1):
                         v, why = "MATCH", "fixed_same_closure"   # chain through wires no arc names
+                    elif cell_pin_pip(a, b, ia, ib, n):
+                        v, why = "MATCH", "fixed_cell_pin"
                     else:
                         v, why = "ORACLE_ONLY", "fixed_outside_lift_dsu"
                 else:
