@@ -1,0 +1,4 @@
+top = "top"
+purpose = "global network: dcca_ce"
+construct = "globals2"
+variant = "dcca_ce"

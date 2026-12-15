@@ -178,7 +178,7 @@ Family table (Diamond-routed clock trees, `global_families` / `global_nets`):
 | spine (VPRX/HPSX/VPTX0000/HPBX0000), DCC | | | 0 -> 1095-1096 / 1098-1099 |
 
 - Keying one family at a time changes nothing: the arcs are links in one chain (`JCLKOP_PLL -> JLPLLCLK -> VPRXCLKI -> DCC -> VPRX -> HPSX -> DCC(T) -> VPTX -> HPBX -> CLK`), and the chain also needs the fixed conns and the DCC buffer. Subset run (1098 clock targets, 2026-10-24): fixed conns alone take register clocks 0 -> 1117/1119 because unmapped wires drop out of the net verdict; the `global_nets` "intact" column is the strict measure.
-- `G_VPTX01xx-07xx` (3330 arcs): no Diamond net touches them (`nets_touched` 0). Diamond routes only index 0000 (`BRANCH_HPBX0000..0300 -> G_VPTX0000..0300` exist in the config, unused default links). Keying them (UP_DOWN without the column test) changed no verdict. Left dropped.
+- `G_VPTX01xx-07xx`: keyed in round 2 (below); the "Diamond routes only index 0000" reading was a corpus artefact (one clock per design).
 - `G_TECLK#` (1077 arcs): 1074 are `G_TECLK1 -> S1E1_CLKFB` in the PLL tile `GPLL_L0` (0,0): mux `S1E1_CLKFB` has `G_TECLK1 = F2B26 F2B27` beside `JCLKFB1 = F2B26` / `JCLKFB2 = F2B27` and two no-bit options, while Diamond routes `CLKINTFB -> CLKFB` (`u0_CLKINTFB_TO_CLKFB`) in all 1074 PLL targets. Treated as a decode ambiguity of that mux, not a clock. Keying TECLK fused 5 nets (subset run: nets MISMATCH 9 without, 14 with). The 3 real uses (`ECLKA` in `PIC_T0`, `oddrx*`) need the ECLKSYNC -> TECLK fixed conn chain; not applied.
 
 Rules implemented (`lifters/machxo2_lift.py`):
@@ -190,8 +190,36 @@ Rules implemented (`lifters/machxo2_lift.py`):
 Remaining faults:
 
 - `dcca` (+2 fused nets): an explicit `DCCA` primitive is a net boundary in Diamond (`clk_c` | `clko_w`); an implicit DCC (every PLL / divider clock) is inside one net. The bitstream cannot tell them apart; the lift treats the DCC as a wire. Trade: -1,096 split clock nets for +2 fused in the one explicit-DCC target.
-- Split: `pll_outdivider_mux{b,c,d}2_refclk` `clk_c`, `eclkbridgecs` `ecsout_w` (ECLKSYNC -> JQ4 -> ... internals), `pllrefcs` `clk_c`; registers: `eclkbridgecs`, `pllrefcs` (1 each).
+- Split: see round 2 (below) for what is left.
 - Fused (known): `pll_outdivider_muxa2_refclk` 2.
+
+### Round 2 (2026-12-15, specimens `corpus/machxo2/globals2`, `scripts/machxo2_globals2_gen.py`)
+
+Specimens (Diamond, LCMXO2-1200): `clk1 clk2 clk3 clk5 clk8` (N pad clock domains = N spines), `noclk` (negative control), `ecs_sync`, `dcca_ce`, `pllrefcs_same`.
+
+Decisions (evidence = the specimens, minimal pairs):
+- Tap enable: `BRANCH_HPBX0n00 <- G_VPTX0n00` (n = 0-3) all share bit `PLC F9B45`. `noclk`: 0 tap tiles; `clk1`: 9 tap tiles, each with all four arcs on while only spine 0 has `CLK <- HPBX` consumers (51). The unused-spine arcs (576 `INCONCLUSIVE`) are implied by the shared bit, not routed; kept in the lift (electrically present). Same for spines 4-7 (`clk5`/`clk8`).
+- Spines 1-7 are used by Diamond (`clk2`..`clk8`: spine k = k-th clock). A tap tile in a column that does not carry spine n (`ud_conns`) still drives its HPBX from the carrying column's VPTX (tile group col-2..col+1): `gkey` keys it there instead of dropping it (27 DISAGREE in `globals`, 96 in `globals2`).
+- `BRANCH_HPBX0n00` for tile cols 1-2: the port takes the first carrier in col-2..col+1, which is edge column 0 (carries six spines). Diamond serves them from the interior carrier (carrier k serves tiles k-1..k+2): `clk5` spine 1 lost 100 FFs and `clk8` 100 FFs without it; `pll3dom` R1C2_JCLK1 hangs off carrier col 2. `_tap_carrier()` prefers an interior carrier.
+- Pad A col 11 -> PLL `JREFCLK5` is a dedicated feed the DB lacks (1,083 designs; `db_overrides.DEVICE_LINKS`; `JQ0` stands in for the non-node `JDIA`). Fixes `clk_c` splits in every PLL design that reaches `REFCLK0` (`pll3dom`, `pll3dom_x`, `pllrefcs`).
+- PLLREFCS `REFCLK0 -> CLKI_PLL` (fixed-conn chain, middle wires not nodes) is bridged only while `REFCLK1` is unused. `pllrefcs_same` (CLK1 on the same pad) still has the `REFCLK1 <- JREFCLK5` arc, so an instantiated cell is distinguishable; fixes `pll_outdivider_mux{b,c,d}2_refclk`.
+- ECLKSYNC `ECLKI -> JQ(4+n)`: NOT bridged. `ecs_sync` (ECLKBRIDGECS -> ECLKSYNCA -> FF) decodes bit-identically to `eclkbridgecs` (no cell, router passes through ECLKSYNC), yet Diamond splits the nets in the first and not in the second; `TECLKSYNCn.MODE=ECLKSYNCA` (`F4B43/F4B46`) is not set by an instantiated cell (`F4B46` = STOP=1 in `eclksynca_stop1`). Either choice fuses or splits one of them; bridging only for an `ECLKBRG` source added +2 fused (`ecs_sync`) for -1 split (`eclkbridgecs`). Same ambiguity as `dcca`/`dcca_ce` (explicit DCCA vs implicit DCC) and `clkdivc_*` (pad -> ECLKSYNC wires -> CLKDIVC).
+- Comparator: `VPTX>HPBX` Diamond pips now match the tap arc in either neighbouring PLC (they were `wire_not_in_graph`); config arcs of another device's prefix (`2000_N7_...`) are not scored as gkey rows.
+
+Before/after (HEAD 935fc0ebd vs this branch, same corpus copies, `scripts/machxo2_globals2_report.py`, 2 workers; two HEAD runs identical):
+
+| set (targets) | nets MATCH | nets MISMATCH split / fused | LIFT_MISSING / ORACLE_ONLY | reg clk MATCH / ORACLE_ONLY | gkey DISAGREE | pips MATCH / LIFT_ONLY / ORACLE_ONLY |
+|---|---|---|---|---|---|---|
+| globals (9) | 3217 -> 3219 | 2/0 -> 0/0 | 0 / 0 | 3103 -> 3105 / 2 -> 0 | 27 -> 0 | 25481 -> 25682 / 473 -> 272 / 5184 -> 4983 |
+| globals2 (9, new) | 1965 -> 1968 | 3/2 -> 0/2 | 1 -> 1 | 1707 -> 1908 / 201 -> 0 | 98 -> 0 | 12552 -> 12713 / 376 -> 215 / 2982 -> 2821 |
+| constructs (208) | 5359 | 1/0 | unchanged | 1172 | 0 | 27379 -> 27424 / 158 -> 113 / 8652 -> 8607 |
+| coverage (54) | 3058 | 2/0 | unchanged | 2004 | 0 | 21866 -> 22582 / 1654 -> 938 / 6489 -> 5773 |
+| coverage2 (34) | 1725 | 0/0 | 47 / 16 | 1084 | 0 | 11637 -> 12130 / 1265 -> 772 / 4164 -> 3671 |
+| old sample (26) | 128 -> 132 | 8/4 -> 3/4 | 5 -> 5 | 20 -> 21 / 2 -> 1 | 2 -> 0 | 589 -> 610 / 79 -> 58 / 398 -> 377 |
+
+- Pip deltas are mostly the comparator change (VPTX>HPBX alias); lift-side deltas are the net / register-clock / DISAGREE rows.
+- Remaining in this scope: `eclkbridgecs` + `clkdivc_div2/div4p0` split (ECLKSYNC, undecidable), `dcca` / `dcca_ce` / `pll_outdivider_muxa2_refclk` fused (explicit cell vs implicit, undecidable; muxa2 additionally the PLL bypass arc `JCLKOP_PLL <- CLKI_PLL`), `pllrefcs` / `pllrefcs_same` output net LIFT_MISSING (cell output wires are not nodes), 1 register clock (`eclkbridgecs`).
+
 - Hard-IP fixed conns outside the DSU (step 4): union of ALL non-PLC fixed conns: pips MATCH 106,266 (79.1%) but nets MISMATCH 4,163 (fusions). Propagating from one DSU end (any hard-IP name): MISMATCH 121. Propagating only ECLK names: 26 (`eclksynca*`, `iddrx*`, `oddrx*` fuse: ECLKSYNC is a primitive boundary like the DCC). Rejected; 41,882 pips remain ORACLE_ONLY.
 - Hantek V02 (`run_pipeline.py`, sibling worktree, same board): 2,611 LUTs, 1,112 FFs unchanged; load-time nets 4,233 -> 4,085; clock domains 38 -> 11 (HPBX taps fragments of the same 3 primary clocks; 558 / 359 / 195 FFs per clock both runs). Report ranks renamed (`spec_clk_1` -> `spec_clk_4`).
 - `lifter_equiv_corpus.py`: 459 equivalent, 0 not equivalent, 204 error (ECP5 `sedga_*`), same as before.

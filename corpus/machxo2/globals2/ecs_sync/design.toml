@@ -1,0 +1,4 @@
+top = "top"
+purpose = "global network: ecs_sync"
+construct = "globals2"
+variant = "ecs_sync"

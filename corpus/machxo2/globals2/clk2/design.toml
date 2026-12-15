@@ -1,0 +1,4 @@
+top = "top"
+purpose = "global network: clk2"
+construct = "globals2"
+variant = "clk2"

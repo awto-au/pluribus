@@ -1,0 +1,4 @@
+top = "top"
+purpose = "global network: pllrefcs_same"
+construct = "globals2"
+variant = "pllrefcs_same"
