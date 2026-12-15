@@ -1,32 +1,16 @@
-"""Construct set for the MachXO2 template library (#203): logic combos, arithmetic, muxes, priority encoders, FSMs.
-Same constructs as the Cyclone IV library, copied (families stay separate)."""
-
-# Verilog reduction-operator form per sub-gate: unambiguous, no string surgery.  The two 1-bit sub-gate
-# results are combined by a 2-input boolean function applied bit-wise -- expressed as a ternary over the
-# 4-row truth table (also unambiguous: no risk of misreading a reduction operator as a binary infix one).
+"""Family-neutral RTL specimens for the template library: logic combos, arithmetic, muxes, priority
+encoders, FSMs.  Plain Verilog over a clk-registered output; vendor build flows live with each family."""
+# Verilog reduction operator per sub-gate; the two 1-bit results are combined via _COMBINE_FMT.
 REDUCE_OPS = {"AND": "&", "OR": "|", "XOR": "^", "NAND": "~&", "NOR": "~|", "XNOR": "~^"}
-COMBINE_FN = {"AND": lambda x, y: x & y, "OR": lambda x, y: x | y, "XOR": lambda x, y: x ^ y,
-              "NAND": lambda x, y: 1 - (x & y), "NOR": lambda x, y: 1 - (x | y), "XNOR": lambda x, y: 1 - (x ^ y)}
+
+
+_COMBINE_FMT = {"AND": "({a} & {b})", "OR": "({a} | {b})", "XOR": "({a} ^ {b})",
+                "NAND": "(~({a} & {b}))", "NOR": "(~({a} | {b}))", "XNOR": "(~({a} ^ {b}))"}
 
 
 def _combine_expr(combine_op, bit_a, bit_b):
-    """2-bit-input boolean function as a Verilog expression over 1-bit wires bit_a/bit_b, built from its
-    own truth table so the operator choice can't be misparsed as the wrong arity."""
-    fn = COMBINE_FN[combine_op]
-    rows = [fn(a, b) for a in (0, 1) for b in (0, 1)]  # index = (bit_a<<1)|bit_b
-    if rows == [0, 0, 0, 1]:
-        return f"({bit_a} & {bit_b})"
-    if rows == [0, 1, 1, 1]:
-        return f"({bit_a} | {bit_b})"
-    if rows == [0, 1, 1, 0]:
-        return f"({bit_a} ^ {bit_b})"
-    if rows == [1, 1, 1, 0]:
-        return f"(~({bit_a} & {bit_b}))"
-    if rows == [1, 0, 0, 0]:
-        return f"(~({bit_a} | {bit_b}))"
-    if rows == [1, 0, 0, 1]:
-        return f"(~({bit_a} ^ {bit_b}))"
-    raise AssertionError(f"unreachable combine_op {combine_op}")
+    """2-input boolean function as a Verilog expression over 1-bit wires bit_a/bit_b."""
+    return _COMBINE_FMT[combine_op].format(a=bit_a, b=bit_b)
 
 
 def gen_logic_combo_specimens():
@@ -57,7 +41,6 @@ def gen_logic_combo_specimens():
 def gen_arith_specimens():
     specs = []
     for w in (4, 8):
-        a = ", ".join(f"input [{w - 1}:0] a" for _ in range(1))
         rtl_add = (f"module top(input clk, input [{w - 1}:0] a, input [{w - 1}:0] b, output [{w}:0] q);\n"
                    f"  reg [{w}:0] r;\n  always @(posedge clk) r <= a + b;\n  assign q = r;\nendmodule\n")
         rtl_sub = (f"module top(input clk, input [{w - 1}:0] a, input [{w - 1}:0] b, output [{w}:0] q);\n"

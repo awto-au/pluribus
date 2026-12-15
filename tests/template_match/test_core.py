@@ -4,7 +4,7 @@ import random
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-from lifters import machxo2_template as T
+from lifters import template_match as T
 
 
 def rand_perm_tt(tt, k, rng):

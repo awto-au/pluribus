@@ -65,7 +65,7 @@ FAMILIES: dict[str, dict] = {
             "tests/test_pattern_matchers.py", "tests/test_pins_register.py", "tests/test_progress_headline.py",
             "tests/test_provenance.py", "tests/test_reach3_shift.py", "tests/test_schema_migrated.py",
             "tests/test_sqlite.py", "tests/test_threads_only.py", "tests/test_tiering.py",
-            "tests/test_families_table.py",
+            "tests/test_families_table.py", "tests/template_match/",
         ],
         "script_prefixes": (),   # catch-all for scripts/
     },

@@ -5,7 +5,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, REPO)
 sys.path.insert(0, os.path.join(REPO, "scripts"))
-from lifters import machxo2_template as T
+from lifters import template_match as T
 import machxo2_template_match as M
 
 MUX = int("1100101011001010", 2)      # Z = C ? B : A (lifter MUX2_INIT)

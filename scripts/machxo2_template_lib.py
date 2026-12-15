@@ -26,7 +26,7 @@ log = logging.getLogger("machxo2_template_lib")
 
 
 def specimens():
-    import machxo2_tlib_specimens as CB
+    from lifters.template_match import specimens as CB
     return CB.all_specimens()
 
 
@@ -55,7 +55,7 @@ def build(match=None):
 
 
 def graph_from_design(design, classify=None):
-    from lifters import machxo2_template as T
+    from lifters import template_match as T
     return T.LutGraph(design.luts, design.ffs, classify=classify)
 
 
@@ -93,7 +93,7 @@ def specimen_graphs(match=None):
 
 
 def strip(match=None):
-    from lifters import machxo2_template as T
+    from lifters import template_match as T
     raw, skips, failed = [], {}, []
     for name, (kind, g) in specimen_graphs(match).items():
         r, sk = T.strip_specimen(g, name, kind)
