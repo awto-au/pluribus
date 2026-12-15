@@ -155,24 +155,24 @@ module LUT4 (input A, B, C, D, output Z);
   parameter init = 16'h0000;
   assign Z = init[{D, C, B, A}];
 endmodule
-module FD1S3AX (input CK, D, output reg Q); always @(posedge CK) Q <= D; endmodule
-module FD1S3BX (input CK, D, PD, output reg Q);
+module FD1S3AX #(parameter GSR = "DISABLED") (input CK, D, output reg Q); always @(posedge CK) Q <= D; endmodule
+module FD1S3BX #(parameter GSR = "DISABLED") (input CK, D, PD, output reg Q);
   always @(posedge CK or posedge PD) if (PD) Q <= 1'b1; else Q <= D; endmodule
-module FD1S3DX (input CK, D, CD, output reg Q);
+module FD1S3DX #(parameter GSR = "DISABLED") (input CK, D, CD, output reg Q);
   always @(posedge CK or posedge CD) if (CD) Q <= 1'b0; else Q <= D; endmodule
-module FD1S3IX (input CK, D, CD, output reg Q);
+module FD1S3IX #(parameter GSR = "DISABLED") (input CK, D, CD, output reg Q);
   always @(posedge CK) if (CD) Q <= 1'b0; else Q <= D; endmodule
-module FD1S3JX (input CK, D, PD, output reg Q);
+module FD1S3JX #(parameter GSR = "DISABLED") (input CK, D, PD, output reg Q);
   always @(posedge CK) if (PD) Q <= 1'b1; else Q <= D; endmodule
-module FD1P3AX (input CK, D, SP, output reg Q);
+module FD1P3AX #(parameter GSR = "DISABLED") (input CK, D, SP, output reg Q);
   always @(posedge CK) if (SP) Q <= D; endmodule
-module FD1P3BX (input CK, D, SP, PD, output reg Q);
+module FD1P3BX #(parameter GSR = "DISABLED") (input CK, D, SP, PD, output reg Q);
   always @(posedge CK or posedge PD) if (PD) Q <= 1'b1; else if (SP) Q <= D; endmodule
-module FD1P3DX (input CK, D, SP, CD, output reg Q);
+module FD1P3DX #(parameter GSR = "DISABLED") (input CK, D, SP, CD, output reg Q);
   always @(posedge CK or posedge CD) if (CD) Q <= 1'b0; else if (SP) Q <= D; endmodule
-module FD1P3IX (input CK, D, SP, CD, output reg Q);
+module FD1P3IX #(parameter GSR = "DISABLED") (input CK, D, SP, CD, output reg Q);
   always @(posedge CK) if (CD) Q <= 1'b0; else if (SP) Q <= D; endmodule
-module FD1P3JX (input CK, D, SP, PD, output reg Q);
+module FD1P3JX #(parameter GSR = "DISABLED") (input CK, D, SP, PD, output reg Q);
   always @(posedge CK) if (PD) Q <= 1'b1; else if (SP) Q <= D; endmodule
 """
 
@@ -265,6 +265,11 @@ def _decode_and_lift(bit_path, cfg_path):
     return pc, design, pb, bram
 
 
+def _vid(n):
+    """Verilog identifier for a pad port name; bus bits (`a[0]`) need escaping."""
+    return f"\\{n} " if "[" in n else n
+
+
 def _build_recovered_verilog(design, ports, extra_inputs=()):
     """Emit `module fuzz` for the recovered netlist with named ports wired to the
     recovered fabric nets.  Resolves the single global clock (which the direct
@@ -318,8 +323,8 @@ def _build_recovered_verilog(design, ports, extra_inputs=()):
     elif undriven_clk:
         meta["clock_unbridged"] = len(undriven_clk)
 
-    portdecls = [f"  {i['dir']} {n}" for n, i in ports.items()]
-    portdecls += [f"  input {n}" for n in extra_inputs if n not in ports]
+    portdecls = [f"  {i['dir']} {_vid(n)}" for n, i in ports.items()]
+    portdecls += [f"  input {_vid(n)}" for n in extra_inputs if n not in ports]
     L = [GATE_PRIM_LIB, "module fuzz("]
     L.append(",\n".join(portdecls) + ");")
     for nn in design.all_nets:
@@ -335,12 +340,12 @@ def _build_recovered_verilog(design, ports, extra_inputs=()):
     meta_undriven = undriven_outputs
     for n, i in ports.items():
         if i["dir"] in ("input", "inout") and i.get("net"):
-            L.append(f"  assign {i['net']} = {n};")
+            L.append(f"  assign {i['net']} = {_vid(n)};")
     for cn, pn in bridge.items():
         L.append(f"  assign {cn} = {ports[pn]['net']};")
     for n, i in ports.items():
         if i["dir"] == "output" and i.get("net"):
-            L.append(f"  assign {n} = {i['net']};")
+            L.append(f"  assign {_vid(n)} = {i['net']};")
     for lt in design.luts:
         a = lt["a"] or "1'b0"
         b = lt["b"] or "1'b0"
@@ -418,7 +423,7 @@ def _run_yosys_equiv(gold_v, gate_v, workdir):
     with open(os.path.join(workdir, "yosys.log"), "w") as fh:
         fh.write(out)
 
-    errors = [l for l in out.splitlines() if l.strip().startswith("ERROR")]
+    errors = [l for l in out.splitlines() if "ERROR:" in l]
     if "Equivalence successfully proven!" in out:
         return "equivalent", {"yosys_tail": out.splitlines()[-3:]}
     if errors:

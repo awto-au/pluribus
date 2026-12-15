@@ -795,6 +795,7 @@ class MachXO2Lift:
             dsu, self.load_plc_ofx_conns(), plc_tiles)
 
         d.clock_fc_applied = self.apply_clock_fixed_conns(dsu)
+        d.pclk_pad_applied = self.apply_pclk_pad_conns(dsu, pc)
 
         d.used_roots = {dsu.find(k) for k in src_keys}
 
@@ -1549,6 +1550,37 @@ class MachXO2Lift:
             if ks in dsu.p and kd in dsu.p:
                 dsu.union(ks, kd)
                 applied += 1
+        return applied
+
+    _PCLK_FN = re.compile(r"^PCLKT(\d)_(\d)$")
+
+    def apply_pclk_pad_conns(self, dsu, pc):
+        """Union each PCLKT pad's fabric input node with its G_JPCLKT<side><k> node.
+        Pad -> JPADDI<k> -> JINCK<k> is the default (bit-less) mux state on off-grid
+        IO-ring wires, so no .config arc reaches the pad; the center fixed conns
+        already tie JPCLKT<side><k> to JINCK<k>.  Skipped where a JINCK mux takes a
+        non-pad source.  Returns unions applied."""
+        try:
+            iodb = load_iodb(self.device)
+        except OSError:
+            return 0
+        blocked = set()
+        for (r, c, sink, source) in pc.arcs:
+            if sink.startswith("JINCK") and not source.startswith("JPADDI"):
+                k = self.gkey(r, c, sink)
+                if k is not None:
+                    blocked.add(dsu.find(k))
+        applied = 0
+        for m in iodb.get("pio_metadata", []):
+            f = self._PCLK_FN.match(m.get("function") or "")
+            if not f:
+                continue
+            kc = self._global_family_key(0, 0, f"G_JPCLKT{f.group(1)}{f.group(2)}")
+            kp = self.pad_fabric_node(m["row"], m["col"], m["pio"], "in")
+            if kc is None or kp is None or dsu.find(kc) in blocked:
+                continue
+            dsu.union(kc, kp)
+            applied += 1
         return applied
 
     def apply_plc_fixed_conns(self, dsu, plc_conns, plc_tiles):
