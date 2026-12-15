@@ -1,0 +1,3 @@
+top = "top"
+purpose = "coverage5 PIO specimen: LVCMOS33 NONE d8 on pads 9-10, same slots as re_edgehs_SSTL25_I_9-10 (#204)"
+profile = "pio"

@@ -1,0 +1,3 @@
+top = "top"
+purpose = "coverage5 PIO specimen: pad 36 + partner 37 both LVCMOS33 NONE outputs (#204)"
+profile = "pio"

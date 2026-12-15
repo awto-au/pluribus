@@ -446,8 +446,8 @@ def pio_fields(comp, dbroot, pc, rc, ghostfix, ident_ctx=None):
                 if bt.startswith("INPUT_"):
                     # output enable (F2B36) clear: Diamond BIDIR with tri-state held high, no drive bits (3/3 bb_ts_high)
                     x = rec("PIO.DRIVE", "NOT_IN_BITSTREAM", ib[k], bt, "decode")
-                elif ib[k] == "16" and tenum.get(pre + "OPENDRAIN") == "ON":
-                    # low-voltage DRIVE=16: Diamond emits OPENDRAIN ON and no drive bits (12/12 re_iostd LVCMOS12/15/18 d16)
+                elif ib[k] in ("16", "24") and tenum.get(pre + "OPENDRAIN") == "ON":
+                    # DRIVE 16 (LVCMOS12/15/18/33) / 24 (LVCMOS25): Diamond emits OPENDRAIN ON and no drive bits (#204, coverage5 od16_*, lvdrive_*)
                     x = rec("PIO.DRIVE", "NOT_IN_BITSTREAM", ib[k], "(encoded as OPENDRAIN ON)", "decode")
             out.append(x)
         elif k == "OPENDRAIN":

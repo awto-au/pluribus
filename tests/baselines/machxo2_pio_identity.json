@@ -12,6 +12,19 @@
    "LVCMOS15": "re_iostd_LVCMOS15_DOWN_d12"
   }
  },
+ "PIC_B0|None|PIOA.BASE_TYPE=OUTPUT_MIPI;PIOA.DRIVE=8;PIOA.PULLMODE=NONE": {
+  "dirs": [
+   "OUTPUT"
+  ],
+  "io_types": [
+   "LVCMOS33",
+   "SSTL25_I"
+  ],
+  "specimens": {
+   "LVCMOS33": "pair_42-43",
+   "SSTL25_I": "re_edgehs_SSTL25_I_42-43"
+  }
+ },
  "PIC_B0|None|PIOA.BASE_TYPE=OUTPUT_SSTL18_I;PIOA.PULLMODE=NONE": {
   "dirs": [
    "OUTPUT"
@@ -100,6 +113,19 @@
   "specimens": {
    "LVCMOS33": "iddrx4b_bank2",
    "LVTTL33": "re_iostd_BLVDS25_DOWN_d8"
+  }
+ },
+ "PIC_B0|None|PIOC.BASE_TYPE=OUTPUT_MIPI;PIOC.DRIVE=8;PIOC.PULLMODE=NONE": {
+  "dirs": [
+   "OUTPUT"
+  ],
+  "io_types": [
+   "LVCMOS33",
+   "MIPI"
+  ],
+  "specimens": {
+   "LVCMOS33": "mipi_p36_p37_in",
+   "MIPI": "re_iostd_MIPI_DOWN_d12"
   }
  },
  "PIC_B0|None|PIOC.BASE_TYPE=OUTPUT_MLVDS25E;PIOC.DRIVE=16;PIOC.PULLMODE=NONE": {
@@ -229,6 +255,19 @@
    "LVTTL33": "re_iostd_BLVDS25_UP_d12"
   }
  },
+ "PIC_B0|None|PIOC.BASE_TYPE=OUTPUT_SSTL25_I;PIOC.DRIVE=2;PIOC.PULLMODE=NONE": {
+  "dirs": [
+   "OUTPUT"
+  ],
+  "io_types": [
+   "LVCMOS12",
+   "LVCMOS18"
+  ],
+  "specimens": {
+   "LVCMOS12": "lvdrive_LVCMOS12_d2",
+   "LVCMOS18": "re_iostd_LVCMOS18_NONE_d4"
+  }
+ },
  "PIC_B0|None|PIOC.BASE_TYPE=OUTPUT_SSTL25_I;PIOC.DRIVE=4;PIOC.PULLMODE=NONE": {
   "dirs": [
    "OUTPUT"
@@ -290,12 +329,29 @@
   "io_types": [
    "LVCMOS12",
    "LVCMOS15",
-   "LVCMOS18"
+   "LVCMOS18",
+   "LVCMOS33",
+   "LVTTL33"
   ],
   "specimens": {
    "LVCMOS12": "re_iostd_LVCMOS12_DOWN_d16",
    "LVCMOS15": "re_iostd_LVCMOS15_DOWN_d16",
-   "LVCMOS18": "re_iostd_LVCMOS18_DOWN_d16"
+   "LVCMOS18": "re_iostd_LVCMOS18_DOWN_d16",
+   "LVCMOS33": "od16_LVCMOS33_d16",
+   "LVTTL33": "od16_LVTTL33_d16"
+  }
+ },
+ "PIC_L0_VREF3|None|PIOA.BASE_TYPE=OUTPUT_MIPI;PIOA.DRIVE=8;PIOA.PULLMODE=NONE": {
+  "dirs": [
+   "OUTPUT"
+  ],
+  "io_types": [
+   "LVCMOS33",
+   "SSTL25_I"
+  ],
+  "specimens": {
+   "LVCMOS33": "pair_8-10",
+   "SSTL25_I": "re_edgehs_SSTL25_I_8-10"
   }
  },
  "PIC_L0_VREF3|None|PIOA.BASE_TYPE=OUTPUT_SSTL18_I;PIOA.PULLMODE=NONE": {
@@ -348,6 +404,19 @@
   "specimens": {
    "LVCMOS33": "re_edge_pin10",
    "SSTL25_I": "re_edgehs_SSTL25_I_8-10"
+  }
+ },
+ "PIC_L0|None|PIOA.BASE_TYPE=OUTPUT_MIPI;PIOA.DRIVE=8;PIOA.PULLMODE=NONE": {
+  "dirs": [
+   "OUTPUT"
+  ],
+  "io_types": [
+   "LVCMOS33",
+   "SSTL25_I"
+  ],
+  "specimens": {
+   "LVCMOS33": "pair_2-4",
+   "SSTL25_I": "re_edgehs_SSTL25_I_2-4"
   }
  },
  "PIC_L0|None|PIOA.BASE_TYPE=OUTPUT_SSTL18_I;PIOA.PULLMODE=NONE": {
@@ -440,6 +509,19 @@
    "LVCMOS33": "bb_ts_high_bank1"
   }
  },
+ "PIC_R0|None|PIOA.BASE_TYPE=OUTPUT_MIPI;PIOA.DRIVE=8;PIOA.PULLMODE=NONE": {
+  "dirs": [
+   "OUTPUT"
+  ],
+  "io_types": [
+   "LVCMOS33",
+   "SSTL25_I"
+  ],
+  "specimens": {
+   "LVCMOS33": "pair_62-65",
+   "SSTL25_I": "re_edgehs_SSTL25_I_62-65"
+  }
+ },
  "PIC_R0|None|PIOA.BASE_TYPE=OUTPUT_SSTL18_I;PIOA.PULLMODE=NONE": {
   "dirs": [
    "OUTPUT"
@@ -490,6 +572,19 @@
   "specimens": {
    "LVCMOS33": "re_edge_pin64",
    "SSTL25_I": "re_edgehs_SSTL25_I_61-64"
+  }
+ },
+ "PIC_R0|None|PIOC.BASE_TYPE=OUTPUT_MIPI;PIOC.DRIVE=8;PIOC.PULLMODE=NONE": {
+  "dirs": [
+   "OUTPUT"
+  ],
+  "io_types": [
+   "LVCMOS33",
+   "SSTL25_I"
+  ],
+  "specimens": {
+   "LVCMOS33": "pair_60-63",
+   "SSTL25_I": "re_edgehs_SSTL25_I_60-63"
   }
  },
  "PIC_R0|None|PIOC.BASE_TYPE=OUTPUT_SSTL18_I;PIOC.PULLMODE=NONE": {
