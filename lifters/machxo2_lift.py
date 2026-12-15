@@ -1879,6 +1879,8 @@ class MachXO2Lift:
                     for (r, c), tt in pc.tile_type.items() if tt.startswith("PIC_")
                     for L in "AC" if machxo2_ioddr._gear_prim(pc.enums.get((r, c), {}), L, tt)]
         sinks = {(r, c, sk) for (r, c, sk, _s) in pc.arcs} if pc is not None else set()
+        dcca = {int(m.group(1)) for en in (pc.enums.values() if pc is not None else ())
+                for k, v in en.items() if v == "DCCA" and (m := re.fullmatch(r"DCC(\d)\.MODE", k))}
         for r, c, L, _tt, dflt in gear:   # ECLK mux left at its bit-less default: a fixed link, no arc
             if dflt and (r, c, f"ECLK{L}") not in sinks:
                 ks, kd = self.gkey(r, c, f"ECLK{L}"), self.gkey(r, c, dflt)
@@ -1928,7 +1930,7 @@ class MachXO2Lift:
                 applied += 1
                 for nm, k in ((src, kd), (sink, ks)):
                     m = self._DCC_IN.match(nm)
-                    if m:
+                    if m and int(m.group(1)) not in dcca:   # MODE=DCCA: the cell is the pass-through, CLKI/CLKO distinct nets
                         dcc.append((k, self.gkey(row, col, f"G_CLKO{m.group(1)}_DCC")))
         for ki, ko in dcc:
             if ko is not None:
@@ -2028,7 +2030,7 @@ class MachXO2Lift:
                             n += 1
         return n
 
-    _PCLK_FN = re.compile(r"^PCLKT(\d)_(\d)$")
+    _PCLK_FN = re.compile(r"^(?:\w+/)?PCLKT(\d)_(\d)$")   # pad C of col 11 is SCL/PCLKT0_0
 
     _PCLK_TIE_SRC = re.compile(r"^G_JPCLKT(\d)(\d)$")
     _PCLK_TIE_SINK = re.compile(r"G_VPRXCLKI\d")
