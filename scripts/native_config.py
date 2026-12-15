@@ -316,7 +316,7 @@ def serialize(pb, decoded, tilegrid, device, family=FAMILY):
     return "".join(parts), bram
 
 
-def config_from_file(bitpath, device="LCMXO2-1200", db_root=DEFAULT_DB_ROOT,
+def config_from_file(bitpath, device=None, db_root=DEFAULT_DB_ROOT,
                      family=None, self_check=True):
     """Parse a .bit/.bin natively and return (text, pb, bram) for the full config.
 
@@ -325,6 +325,8 @@ def config_from_file(bitpath, device="LCMXO2-1200", db_root=DEFAULT_DB_ROOT,
     decode as readily as MachXO2 ones.  `family` defaults to whichever family
     owns `device` in devices.json.
     """
+    if device is None:
+        device = native_bitstream.device_for_bitfile(bitpath, db_root)
     geom = native_bitstream.geometry_for(device, db_root)
     if family is None:
         family = geom.get("family", FAMILY)
@@ -341,7 +343,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("bitfile")
     ap.add_argument("out", nargs="?")
-    ap.add_argument("--device", default="LCMXO2-1200")
+    ap.add_argument("--device", default=None, help="default: auto-detect from IDCODE")
     args = ap.parse_args()
     text, pb, bram = config_from_file(args.bitfile, device=args.device)
     if args.out:

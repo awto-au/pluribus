@@ -154,6 +154,46 @@ class ParseError(RuntimeError):
     pass
 
 
+def bitstream_idcode(raw):
+    """IDCODE from a .bit/.bin's VERIFY_ID command, without decoding frames.
+
+    Returns None if no VERIFY_ID is found.  The 3 operand bytes precede the id.
+    """
+    data = strip_bit_header(raw)
+    i = data.find(PREAMBLE)
+    if i < 0:
+        return None
+    j = data.find(bytes([VERIFY_ID]), i + len(PREAMBLE))
+    if j < 0 or j + 8 > len(data):
+        return None
+    return int.from_bytes(data[j + 4:j + 8], "big")
+
+
+def device_for_idcode(idcode, db_root=None):
+    """Device name whose devices.json idcode matches, else MachXO2 default.
+
+    MachXO2 entries carry no idcode in devices.json, so only an exact ECP5-style
+    match overrides the legacy LCMXO2-1200 default; any other IDCODE dies later
+    in _check_idcode (loud), never silently decodes with the wrong geometry.
+    """
+    import json
+    root = db_root or _default_db_root()
+    dj = json.load(open(os.path.join(root, "devices.json")))
+    for fi in dj["families"].values():
+        for name, dev in fi["devices"].items():
+            ic = dev.get("idcode")
+            if isinstance(ic, str):
+                ic = int(ic, 16)
+            if ic is not None and ic == idcode:
+                return name
+    return MACHXO2_1200["name"]
+
+
+def device_for_bitfile(path, db_root=None):
+    """Auto-detect the device a bitstream file declares (see device_for_idcode)."""
+    return device_for_idcode(bitstream_idcode(open(path, "rb").read()), db_root)
+
+
 class BitstreamReader:
     """Byte reader with a running CRC16, mirroring BitstreamReadWriter."""
 
@@ -1053,9 +1093,11 @@ def re_encode_file(path, geom=MACHXO2_1200, allow_unverified=False):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("bitfile")
+    ap.add_argument("--device", help="default: auto-detect from IDCODE")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args()
-    pb = parse_file(args.bitfile, verbose=args.verbose)
+    dev = args.device or device_for_bitfile(args.bitfile)
+    pb = parse_file(args.bitfile, geom=geometry_for(dev), verbose=args.verbose)
     setbits = sum(sum(row) for row in pb.cram)
     print(f"# {args.bitfile}")
     print(f"# frames_read={pb.frames_read}/{pb.num_frames} "
