@@ -13,7 +13,8 @@ DB = Path(__file__).resolve().parent.parent / "device-db"
 def lift(words=None, enums=None, arcs=()):
     pc = SimpleNamespace(tile_type={(1, 1): "GPLL_L0"}, arcs=list(arcs),
                          enums={(1, 1): {"MODE": "EHXPLLJ", **(enums or {})}}, words={(1, 1): words or {}})
-    res = lambda r, c, w: f"n_{w}"  # noqa: E731
+    seen = {w for a in arcs for w in a[2:]}  # real resolve_net: None for a wire no arc touched
+    res = lambda r, c, w: f"n_{w}" if w in seen else None  # noqa: E731
     return mp.cells(pc, SimpleNamespace(tile_rc={}), None, res, DB)[0]
 
 

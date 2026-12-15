@@ -354,6 +354,10 @@ spi_registers = Table("spi_registers", metadata,
     Column("name",      Text, nullable=False),
     Column("description", Text),
     Column("bit_fields",  JSON, nullable=False, server_default="[]"),
+    Column("direction", Text), Column("width", Text), Column("byte_order", Text),
+    Column("frame", Text), Column("fw_writers", Text), Column("formula", Text),
+    Column("v07_evidence", Text), Column("status", Text), Column("gaps", Text),
+    Column("expect", JSON, nullable=False, server_default="[]"),
     UniqueConstraint("bitstream", "bank", "address"),
 )
 
