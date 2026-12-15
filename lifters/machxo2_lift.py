@@ -268,6 +268,7 @@ class Design:
         self.net_name = {}      # dsu-root -> "n<k>"
         self.all_nets = []
         self.dsu = None
+        self.gsr = None         # {"key","mode"}: GSR hard-IP input, None if unused
         self.used_roots = set()
         self.n_arcs = 0
         self.skipped_arcs = 0
@@ -758,6 +759,9 @@ class MachXO2Lift:
             dsu, efb_conns, cfg_row=cfg0_loc[0], cfg_col=cfg0_loc[1]
         )
 
+        # GSR hard-IP input: always-on CFG fixed conn from a CIB pin (bits.db).
+        d.gsr = self.apply_gsr_input(dsu, pc)
+
         # Union PLC slice-output fast connections (F0..F7 -> adjacent-tile
         # HFxW/HFxE wires).  These always-on direct routes are absent from the
         # .config; without them a slice output that leaves the tile on a
@@ -1090,6 +1094,7 @@ class MachXO2Lift:
         # ---- flip-flops ----
         enum_def = plc_enum_defaults(self.dbroot)   # missing enum key = bits.db default
         for (r, c) in sorted(plc_tiles):
+            tenum = pc.enums.get((r, c), {})
             bels = self.bels_of(r, c)
             for sl in "ABCD":
                 senum = pc.slice_enum.get((r, c, sl), {})
@@ -1167,6 +1172,8 @@ class MachXO2Lift:
                     if (d_net == "1'b0" and d_fault is None and senum.get(
                             f"REG{j}.REGSET", enum_def[f"SLICE{sl}.REG{j}.REGSET"]) == "RESET"):
                         d_fault = "const-0"
+                    gsr_en = senum.get("GSR", enum_def[f"SLICE{sl}.GSR"]) == "ENABLED"
+                    gsr_net = resolve(d.gsr["key"], None) if (d.gsr and gsr_en) else None
                     d.ffs.append({
                         "name": f"ff_r{r}c{c}_{sl}{j}",
                         "q": q_net,
@@ -1178,6 +1185,12 @@ class MachXO2Lift:
                         "regset": senum.get(f"REG{j}.REGSET", enum_def[f"SLICE{sl}.REG{j}.REGSET"]),
                         "sd": sd,
                         "gsr": senum.get("GSR", enum_def[f"SLICE{sl}.GSR"]),   # absent = bits.db default (ENABLED)
+                        "gsr_net": gsr_net,
+                        "gsr_mode": d.gsr["mode"] if d.gsr else "NONE",
+                        # input inverters: tile enums CLKn.CLKMUX / LSRn.LSRMUX, slice CEMUX
+                        "clk_inv": tenum.get(f"CLK{'ABCD'.index(sl)}.CLKMUX") == "INV",
+                        "ce_inv": senum.get("CEMUX") == "INV",
+                        "lsr_inv": tenum.get(f"LSR{'ABCD'.index(sl)}.LSRMUX") == "INV",
                         # tile enum LSR{slice}.SRMODE: ASYNC | LSR_OVER_CE
                         "srmode": pc.enums.get((r, c), {}).get(
                             f"LSR{'ABCD'.index(sl)}.SRMODE",
@@ -1383,6 +1396,31 @@ class MachXO2Lift:
                 dsu.union(k, efb_port)
                 resolved[efb_port] = direction
         return resolved
+
+    def apply_gsr_input(self, dsu, pc, dbroot=None):
+        """Union the GSR primitive input with the CIB pin that feeds it.
+
+        CFG0/bits.db carries `.fixed_conn <hop>_JGSR_GSR <hop>_<pin>`; the pin is
+        reached by a normal arc in the CIB_CFG tile.  Returns {"key", "mode"}
+        or None when GSR.GSRMODE is absent/NONE (hard IP unused).
+        """
+        db_root = dbroot or DEF_DBROOT
+        for (r, c), t in pc.tile_type.items():
+            mode = pc.enums.get((r, c), {}).get("GSR.GSRMODE")
+            if t != "CFG0" or mode not in ("ACTIVE_HIGH", "ACTIVE_LOW"):
+                continue
+            path = os.path.join(db_root, "MachXO2", "tiledata", t, "bits.db")
+            with open(path) as fh:
+                for line in fh:
+                    parts = line.split()
+                    if (len(parts) == 3 and parts[0] == ".fixed_conn"
+                            and parts[1].endswith("JGSR_GSR")):
+                        k = self.gkey(r, c, parts[2])
+                        if k is None:
+                            return None
+                        dsu.union(k, "GSR_IN")
+                        return {"key": k, "mode": mode}
+        return None
 
     def load_plc_fixed_conns(self, dbroot=None):
         """Parse PLC/bits.db and return the list of (fabric_wire, slice_out)
@@ -1620,15 +1658,22 @@ _RECOVERED_PRIM_LIB = (
     "endmodule\n\n"
     "module RFF #(parameter REGSET = \"RESET\", parameter SD = \"0\",\n"
     "             parameter GSR = \"DISABLED\",\n"
-    "             parameter SRMODE = \"LSR_OVER_CE\")\n"
-    "            (input CLK, CE, LSR, D, output reg Q);\n"
+    "             parameter SRMODE = \"LSR_OVER_CE\",\n"
+    "             parameter GSRMODE = \"NONE\",\n"
+    "             parameter CLKINV = 0, parameter CEINV = 0, parameter LSRINV = 0)\n"
+    "            (input CLK, CE, LSR, D, GSRP, output reg Q);\n"
     "  localparam RINIT = (REGSET == \"SET\") ? 1'b1 : 1'b0;\n"
+    "  wire clk_i = CLK ^ (CLKINV != 0), ce_i = CE ^ (CEINV != 0), lsr_i = LSR ^ (LSRINV != 0);\n"
+    "  wire gsr_i = (GSR == \"ENABLED\") &&\n"
+    "               (GSRMODE == \"ACTIVE_HIGH\" ? GSRP : GSRMODE == \"ACTIVE_LOW\" ? !GSRP : 1'b0);\n"
     "  initial Q = RINIT;\n"
     "  generate if (SRMODE == \"ASYNC\") begin : g_async\n"
-    "    always @(posedge CLK or posedge LSR)\n"
-    "      if (LSR) Q <= RINIT; else if (CE) Q <= D;\n"
+    "    wire arst = lsr_i | gsr_i;\n"
+    "    always @(posedge clk_i or posedge arst)\n"
+    "      if (arst) Q <= RINIT; else if (ce_i) Q <= D;\n"
     "  end else begin : g_sync\n"
-    "    always @(posedge CLK) if (LSR) Q <= RINIT; else if (CE) Q <= D;\n"
+    "    always @(posedge clk_i or posedge gsr_i)\n"
+    "      if (gsr_i) Q <= RINIT; else if (lsr_i) Q <= RINIT; else if (ce_i) Q <= D;\n"
     "  end endgenerate\n"
     "endmodule\n\n"
 )
@@ -1703,10 +1748,13 @@ def write_netlist_verilog(design, out_path, target, source,
         for ff in design.ffs:
             fh.write(
                 "  RFF #(.REGSET(\"%s\"), .SD(\"%s\"), .GSR(\"%s\"), "
-                ".SRMODE(\"%s\")) %s "
-                "(.CLK(%s), .CE(%s), .LSR(%s), .D(%s), .Q(%s));\n"
-                % (ff["regset"], ff["sd"], ff["gsr"], ff.get("srmode", "LSR_OVER_CE"), ff["name"],
-                   ff["clk"], ff["ce"], ff["lsr"], ff["d"], ff["q"]))
+                ".SRMODE(\"%s\"), .GSRMODE(\"%s\"), .CLKINV(%d), .CEINV(%d), "
+                ".LSRINV(%d)) %s "
+                "(.CLK(%s), .CE(%s), .LSR(%s), .D(%s), .GSRP(%s), .Q(%s));\n"
+                % (ff["regset"], ff["sd"], ff["gsr"], ff.get("srmode", "LSR_OVER_CE"),
+                   ff.get("gsr_mode", "NONE"), ff.get("clk_inv", 0), ff.get("ce_inv", 0),
+                   ff.get("lsr_inv", 0), ff["name"],
+                   ff["clk"], ff["ce"], ff["lsr"], ff["d"], ff.get("gsr_net") or "1'b0", ff["q"]))
 
         fh.write("\nendmodule\n")
 
@@ -1771,12 +1819,17 @@ def write_netlist_json(design, out_path, module_name="recovered_netlist",
             "hide_name": 0,
             "type": "MACHXO2_FF",
             "parameters": {"REGSET": ff["regset"], "SD": ff["sd"],
-                           "GSR": ff["gsr"], "SRMODE": ff.get("srmode", "LSR_OVER_CE")},
+                           "GSR": ff["gsr"], "SRMODE": ff.get("srmode", "LSR_OVER_CE"),
+                           "GSRMODE": ff.get("gsr_mode", "NONE"),
+                           "CLKINV": int(bool(ff.get("clk_inv"))),
+                           "CEINV": int(bool(ff.get("ce_inv"))),
+                           "LSRINV": int(bool(ff.get("lsr_inv")))},
             "port_directions": {"CLK": "input", "CE": "input", "LSR": "input",
-                                "D": "input", "Q": "output"},
+                                "D": "input", "GSRP": "input", "Q": "output"},
             "connections": {
                 "CLK": [bit(ff["clk"])], "CE": [bit(ff["ce"])],
                 "LSR": [bit(ff["lsr"])], "D": [bit(ff["d"])],
+                "GSRP": [bit(ff.get("gsr_net") or "1'b0")],
                 "Q": [bit(ff["q"])],
             },
         }

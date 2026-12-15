@@ -77,7 +77,7 @@ WORK_DIR = os.path.join(REPO, "tmp", "lifter_equiv_work")
 # the others = corpus/machxo2/<set>/<t>/ (src/top.v, impl1/*.{bit,pad,top_prim.v}).
 CORPUS_ROOT = os.environ.get("PLURIBUS_MACHXO2_CORPUS") or os.path.join(
     REPO, "corpus", "machxo2")
-VEC_SETS = ("constructs", "coverage", "globals")
+VEC_SETS = ("constructs", "coverage", "coverage2", "globals")
 SET = "fuzz"          # set by main() from --set
 TAG = ""
 
