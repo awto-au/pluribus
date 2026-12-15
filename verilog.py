@@ -2696,6 +2696,35 @@ def emit_ccu2_modules(data: dict) -> list[str]:
             '    parameter INJECT1_0 = "YES", parameter INJECT1_1 = "YES") (', decls, ");", "endmodule"]
 
 
+_CFG_PRIMS = ("OSCH", "PCNTR", "SEDFA", "SEDFB", "JTAGF")
+
+
+def emit_cfg_prims(data: dict) -> list[str]:
+    """OSCH / PCNTR / SEDFA / SEDFB / JTAGF config instances (lifters/machxo2_cfgprims.py, #204).
+
+    Parameters only; pin nets are not lifted, so the ports are left unconnected.
+    """
+    cells = [h for h in data.get("hard_ip", []) if h[1] in _CFG_PRIMS]
+    if not cells:
+        return []
+    lines = ["", "    // Config-block primitives: parameters decoded, pin nets NOT lifted (#204)"]
+    for name, prim, params, _pins, _nl in cells:
+        par = ", ".join(f'.{k}("{val}")' for k, val in params.items())
+        lines.append(f"    {prim} #({par}) {name.lower()} ();" if par else f"    {prim} {name.lower()} ();")
+    return lines
+
+
+def emit_cfg_prim_modules(data: dict) -> list[str]:
+    out = []
+    for prim in _CFG_PRIMS:
+        ps = sorted({k for h in data.get("hard_ip", []) if h[1] == prim for k in h[2]})
+        if any(h[1] == prim for h in data.get("hard_ip", [])):
+            decl = (" #(" + ", ".join(f'parameter {k} = ""' for k in ps) + ")") if ps else ""
+            out += ["", f"// {prim} blackbox: vendor model is the Diamond MachXO2 simulation library",
+                    "(* blackbox *)", f"module {prim}{decl} ();", "endmodule"]
+    return out
+
+
 def emit_fplls(data: dict) -> list[str]:
     """Emit a named, parameterized `altpll` instance per recognized Cyclone V
     FPLL tile, instead of leaving the tile invisible (issue #104).
@@ -3189,6 +3218,7 @@ def main():
         emit_oddrs(data),
         emit_dprams(data),
         emit_ccu2s(data),
+        emit_cfg_prims(data),
         emit_hard_cells(data),
         emit_output_drives(data),
         emit_unresolved_pads_comment(data),
@@ -3202,6 +3232,7 @@ def main():
         emit_oddr_modules(data),
         emit_dpram_modules(data),
         emit_ccu2_modules(data),
+        emit_cfg_prim_modules(data),
         emit_efb_model(data),
     ]
 

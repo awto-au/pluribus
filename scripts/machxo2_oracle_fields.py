@@ -414,7 +414,12 @@ def all_enums(pc, prefix):
     return out
 
 
-def hip_fields(comp, pc):
+def lifted_cells(pc, dbroot):
+    from lifters import machxo2_cfgprims
+    return machxo2_cfgprims.cells(pc, dbroot)
+
+
+def hip_fields(comp, pc, dbroot):
     t = comp["type"]
     f = P.config_fields(comp["config"])
     out = []
@@ -431,18 +436,21 @@ def hip_fields(comp, pc):
         return out
     if t in _HIP:
         pref, pm, mod = _HIP[t]
-        have = all_enums(pc, pref)
         mode = f.get("MODE", mod)
         _a, p, _t = segs(f.get(mode, ""))
-        dflt = vendor_defaults(mod)
-        if not have:
-            return [rec(f"HIP.{t}.present", "LIFT_MISSING", t, None, "decode")]
-        out.append(rec(f"HIP.{t}.present", "MATCH", t, pref, "decode"))
+        dflt = vendor_defaults(mode)
+        if t == "JTAG":
+            # ncd config string lists a JTAGF flag only when ENABLED (er1 vs er1er2 specimens); omitted = DISABLED
+            dflt = {"ER1": "DISABLED", "ER2": "DISABLED"}
+        recs = [h for h in lifted_cells(pc, dbroot) if h["prim"] in (mode, mod)]
+        if not recs:
+            return [rec(f"HIP.{t}.present", "LIFT_MISSING", t, None, "lift")]
+        out.append(rec(f"HIP.{t}.present", "MATCH", t, recs[0]["prim"], "lift"))
         for dk, ek in pm.items():
             if dk not in p and dk not in dflt:
                 continue
             dv = p.get(dk, dflt.get(dk))
-            out.append(cmp_val(f"HIP.{t}.{dk}", dv, have.get(ek), "decode"))
+            out.append(cmp_val(f"HIP.{t}.{dk}", dv, recs[0]["params"].get(dk), "lift"))
         return out
     # no lifter record, no decoded enum surfaced by the lift for this primitive
     return [rec(f"HIP.{t}.present", "LIFT_MISSING", f.get("MODE", t), None, "lift")]
