@@ -218,7 +218,7 @@ def load_data(conn, bs_id: int) -> dict:
     if "ebr" in off:
         ebr_cells, ebr_pins = [], {}
     hard_ip = [h for h in hard_ip if not (("pll" in off and h[1] == "EHXPLLJ")
-                                          or ("ddr" in off and h[1] in ("ODDRXE", "IDDRXE", "UNSUPPORTED"))
+                                          or ("ddr" in off and h[1] in _IOL_PRIMS)
                                           or ("dpram" in off and h[1] == "DPR16X4C")
                                           or ("ccu2" in off and h[1] == "CCU2D"))]
 
@@ -2541,9 +2541,25 @@ def emit_pll_modules(data: dict) -> list[str]:
             "(* blackbox *)", "module EHXPLLJ #(", ps, ") (", decls, ");", "endmodule"]
 
 
+_IOL_GEAR = {  # prim -> (inputs, outputs, output goes to the pad)
+    "ODDRX2E": (["D0", "D1", "D2", "D3", "ECLK", "SCLK", "RST"], ["Q"], True),
+    "ODDRX4B": ([f"D{i}" for i in range(8)] + ["ECLK", "SCLK", "RST"], ["Q"], True),
+    "ODDRX71A": ([f"D{i}" for i in range(7)] + ["ECLK", "SCLK", "RST"], ["Q"], True),
+    "IDDRX2E": (["D", "ECLK", "SCLK", "RST", "ALIGNWD"], [f"Q{i}" for i in range(4)], False),
+    "IDDRX4B": (["D", "ECLK", "SCLK", "RST", "ALIGNWD"], [f"Q{i}" for i in range(8)], False),
+    "IDDRX71A": (["D", "ECLK", "SCLK", "RST", "ALIGNWD"], [f"Q{i}" for i in range(7)], False)}
+for _p in ("IFS1P3BX", "IFS1P3DX", "IFS1P3IX", "IFS1P3JX"):
+    _IOL_GEAR[_p] = (["D", "SP", "SCLK", "PD" if _p[-2] in "BJ" else "CD"], ["Q"], False)
+for _p in ("OFS1P3BX", "OFS1P3DX", "OFS1P3IX", "OFS1P3JX"):
+    _IOL_GEAR[_p] = (["D", "SP", "SCLK", "PD" if _p[-2] in "BJ" else "CD"], ["Q"], True)
+for _p in ("IFS1S1B", "IFS1S1D", "IFS1S1I", "IFS1S1J"):
+    _IOL_GEAR[_p] = (["D", "SCLK", "PD" if _p[-1] in "BJ" else "CD"], ["Q"], False)
+_IOL_PRIMS = ("ODDRXE", "IDDRXE", "UNSUPPORTED") + tuple(_IOL_GEAR)
+
+
 def emit_oddrs(data: dict) -> list[str]:
     """ODDRXE per IOLOGIC output DDR (issue #127); Q drives the pad via data["oddr_pad_q"]."""
-    cells = [h for h in data.get("hard_ip", []) if h[1] in ("ODDRXE", "IDDRXE", "UNSUPPORTED")]
+    cells = [h for h in data.get("hard_ip", []) if h[1] in _IOL_PRIMS]
     if not cells:
         return []
     rn = lambda net: resolve_net(net, data["net_name_map"], data["const_net_map"])
@@ -2570,6 +2586,32 @@ def emit_oddrs(data: dict) -> list[str]:
                 else:
                     lines.append(f"    // NOT LIFTED: {name}: {qp} unrouted (no decoded load)")
             lines.append(f'    IDDRXE #(.GSR("{params["GSR"]}")) iddr_{nid} (' + ", ".join(conns) + ");")
+            continue
+        if prim in _IOL_GEAR:
+            ins, outs, to_pad = _IOL_GEAR[prim]
+            conns = []
+            for port in ins:
+                pin = pins[port]
+                ex = rn(pin["net"]) if pin.get("net") else ("1'b1" if pin.get("const") else "1'b0")
+                if pin.get("inv") and ex not in ("1'b0", "1'b1"):
+                    ex = f"~{ex}"
+                conns.append(f".{port}({ex})")
+            nid = name.lower()
+            for qp in outs:
+                if to_pad:
+                    q = f"oddr_{nid}_q"
+                    lines.append(f"    wire {q};")
+                    pp = pins[qp].get("pad_pin")
+                    if pp is not None:
+                        data["oddr_pad_q"][pp] = q
+                    else:
+                        lines.append(f"    // NOT LIFTED: {name}: IOLOGIC has no pad (Q unconnected)")
+                    conns.append(f".{qp}({q})")
+                elif pins[qp].get("net"):
+                    conns.append(f".{qp}({rn(pins[qp]['net'])})")
+                else:
+                    lines.append(f"    // NOT LIFTED: {name}: {qp} unrouted (no decoded load)")
+            lines.append(f'    {prim} #(.GSR("{params["GSR"]}")) {prim.lower()}_{nid} (' + ", ".join(conns) + ");")
             continue
         if prim != "ODDRXE":
             continue
@@ -2604,6 +2646,12 @@ def emit_oddr_modules(data: dict) -> list[str]:
                 "(* blackbox *)", 'module IDDRXE #(parameter GSR = "ENABLED") (',
                 "    input wire D, input wire RST, input wire SCLK, output wire Q0, output wire Q1);",
                 "endmodule"]
+    for prim, (ins, outs, _p) in _IOL_GEAR.items():
+        if any(h[1] == prim for h in data.get("hard_ip", [])):
+            ports = [f"input wire {i}" for i in ins] + [f"output wire {o}" for o in outs]
+            out += ["", f"// {prim} blackbox: vendor model is the Diamond MachXO2 simulation library {prim}.v",
+                    "(* blackbox *)", f'module {prim} #(parameter GSR = "ENABLED") (', "    " + ", ".join(ports) + ");",
+                    "endmodule"]
     return out
 
 

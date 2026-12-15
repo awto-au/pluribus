@@ -8,13 +8,28 @@ Input DDR (IDDRXE): MODE IDDR_ODDR on a pad whose PIO<L>.BASE_TYPE is INPUT_* an
 DATAMUX_ODDR=IOLDO.  Q0 = JIP<L> (CIB JF4..7), Q1 = JIN<L> (JF0..3), D = the pad input node.
 Oracle: scripts/iddr_oracle.py (Diamond builds of IDDRXE/ODDRXE, #127).  CLKIMUX/CLKOMUX "INV" is the
 encoding of a plain SCLK as well as of ~SCLK (bit-identical builds), so clock polarity is not
-decodable and is reported, not applied.  The x2/x4/x7 gearing modes are not lifted.
+decodable and is reported, not applied.
+
+Gearing (ODDR2/ODDR4 on PIC_T, IDDR2/IDDR4 on PIC_B, slot A only) and IREG_OREG registers (#204):
+lane -> CIB wire tables below are read from the Diamond routing report of the diamond-fuzz
+targets oddrx2e/oddrx4b/oddrx71a_bank0, iddrx2e/iddrx4b/iddrx71a_bank2, ifs1*/ofs1* (oracle.json
+pin->wire arcs; 1 build each, no contradiction).  MODE IREG_OREG, IDDR4 and NONE share zero bits
+on PIC_B, so IDDR4 is recognised by its IDDR4.LVDS71 enum (NO = x4b, YES = x71a).
 """
 import re
 from pathlib import Path
 
 _FC = re.compile(r"^\.fixed_conn (?:[NSEW]1_)?J(OPOS|ONEG|CLK|LSR|CE|TS)([A-D])_\w*IOLOGIC (?:([NSEW])1_)?(J\w+)$")
 _FCI = re.compile(r"^\.fixed_conn (?:([NSEW])1_)?(J\w+) J(IP|IN)([A-D])_\w*IOLOGIC$")
+# ODDR TXDn -> CIB wire; IDDR RXD(A)n -> CIB wire (offset of the slot's CLK wire)
+_TX = ["JA0", "JB0", "JA1", "JB1", "JD0", "JD1", "JD2", "JD3"]
+_RX2 = ["JF4", "JF0", "JF5", "JF1"]
+_RX4 = ["JQ4", "JQ5", "JQ6", "JQ7", "JF4", "JF0", "JF5", "JF1"]
+GEAR = {  # prim -> (kind, lane count)
+    "ODDRX2E": ("out", 4), "ODDRX4B": ("out", 8), "ODDRX71A": ("out", 7),
+    "IDDRX2E": ("in", 4), "IDDRX4B": ("in", 8), "IDDRX71A": ("in", 7)}
+REG_PRIMS = {f"{k}{v}": () for k in ("IFS1P3", "OFS1P3") for v in ("BX", "DX", "IX", "JX")}
+REG_PRIMS.update({f"IFS1S1{v}": () for v in "BDIJ"})
 _OFF = {None: (0, 0), "N": (-1, 0), "S": (1, 0), "E": (0, 1), "W": (0, -1)}
 
 
@@ -45,6 +60,10 @@ def cells(pc, resolve, pad_pin, pad_net, dbroot, family="MachXO2"):
             continue
         en = pc.enums.get((r, c), {})
         for L in "ABCD":
+            hit = _extra(pc, r, c, ttype, L, en, resolve, pad_pin, pad_net, dbroot, family, sinks, srcs)
+            if hit is not None:
+                res.append(hit)
+                continue
             if en.get(f"IOLOGIC{L}.MODE") is None:
                 continue
             nl = []
@@ -103,3 +122,128 @@ def cells(pc, resolve, pad_pin, pad_net, dbroot, family="MachXO2"):
                         "params": {"GSR": en.get(f"IOLOGIC{L}.GSR", "ENABLED")},
                         "pins": pins, "not_lifted": nl})
     return res
+
+
+def _gear_prim(en, L, ttype):
+    """Gearing primitive of slot L from its MODE / LVDS71 enums, else None."""
+    mode = en.get(f"IOLOGIC{L}.MODE")
+    if L != "A":
+        return None
+    if mode == "ODDR2":
+        return "ODDRX2E"
+    if mode == "ODDR4":
+        return "ODDRX71A" if en.get(f"IOLOGIC{L}.ODDR4.LVDS71") == "YES" else "ODDRX4B"
+    if mode == "IDDR2":
+        return "IDDRX2E"
+    lv = en.get(f"IOLOGIC{L}.IDDR4.LVDS71")
+    if ttype.startswith("PIC_B") and lv in ("NO", "YES"):
+        return "IDDRX71A" if lv == "YES" else "IDDRX4B"
+    return None
+
+
+def _reg_prim(en, L, srcs, r, c, w):
+    """(prim, 'in'|'out') of an IREG_OREG register in slot L, else None.  Needs positive evidence:
+    DATAMUX_OREG=IOLDO (output), or an input pad plus FF enums / CEIMUX / a consumed JIN wire."""
+    if en.get(f"IOLOGIC{L}.MODE") not in (None, "IREG_OREG"):
+        return None
+    pre = f"IOLOGIC{L}."
+    sync = en.get(pre + "SRMODE") == "LSR_OVER_CE"
+    if en.get(f"PIO{L}.DATAMUX_OREG") == "IOLDO":
+        st = en.get(pre + "OUTREG.REGSET", "RESET")
+        return ("OFS1P3" + {(0, 0): "DX", (0, 1): "IX", (1, 0): "BX", (1, 1): "JX"}[(st == "SET", sync)], "out")
+    if not str(en.get(f"PIO{L}.BASE_TYPE", "")).startswith(("INPUT", "BIDIR")):
+        return None
+    jin = False
+    if (L, "IN") in w:
+        dr, dc, wire = w[(L, "IN")]
+        jin = (r + dr, c + dc, wire) in srcs
+    if not (jin or pre + "FF.REGSET" in en or pre + "FF.INREGMODE" in en or pre + "CEIMUX" in en):
+        return None
+    st = en.get(pre + "FF.REGSET", "RESET") == "SET"
+    if en.get(pre + "FF.INREGMODE") == "LATCH":
+        return ("IFS1S1" + {(0, 0): "D", (0, 1): "I", (1, 0): "B", (1, 1): "J"}[(st, sync)], "in")
+    return ("IFS1P3" + {(0, 0): "DX", (0, 1): "IX", (1, 0): "BX", (1, 1): "JX"}[(st, sync)], "in")
+
+
+def _extra(pc, r, c, ttype, L, en, resolve, pad_pin, pad_net, dbroot, family, sinks, srcs):
+    """Cell dict for a gearing or IREG_OREG slot, or None when slot L is neither."""
+    if not ttype.startswith("PIC_"):
+        return None
+    pre = f"IOLOGIC{L}."
+    w = wires(dbroot, family, ttype)
+    gp = _gear_prim(en, L, ttype)
+    rp = None if gp else _reg_prim(en, L, srcs, r, c, w)
+    if gp is None and rp is None:
+        return None
+    nl = []
+
+    def net_at(role, as_sink, wire=None, off=None):
+        if off is None:
+            if (L, role) not in w:
+                return None
+            dr, dc, wn = w[(L, role)]
+        else:
+            (dr, dc), wn = off, wire
+        return resolve(r + dr, c + dc, wn) if (r + dr, c + dc, wn) in (sinks if as_sink else srcs) else None
+
+    def const_tie(pin_net):
+        return {"dir": "in", "net": pin_net, "inv": False}
+
+    clk_off = w.get((L, "CLK"), (0, 0, None))[:2]
+    pins = {}
+    lsr_inv = en.get(pre + "LSRMUX") == "INV"
+    if gp:
+        kind, n = GEAR[gp]
+        pins["SCLK"] = const_tie(net_at("CLK", True))
+        pins["ECLK"] = const_tie(net_at(None, True, f"ECLK{L}", (0, 0)))
+        pins["RST"] = {"dir": "in", "net": net_at("LSR", True), "inv": lsr_inv}
+        for k in ("SCLK", "ECLK"):
+            if pins[k]["net"] is None:
+                nl.append(f"{k} unrouted in the bitstream (tie-off / dedicated clock source not decodable)")
+        if kind == "out":
+            for i in range(n):
+                wn = _TX[i]
+                net = pad_net(r, c, L, "out") if wn == "JA0" else net_at(None, True, wn, clk_off)
+                pins[f"D{i}"] = const_tie(net)
+                if net is None:
+                    nl.append(f"D{i} unrouted in the bitstream")
+            pins["Q"] = {"dir": "out", "net": None, "pad_pin": pad_pin(r, c, L)}
+        else:
+            pins["D"] = const_tie(pad_net(r, c, L, "in"))
+            pins["ALIGNWD"] = const_tie(None)
+            nl.append("ALIGNWD tied low (CLKDIV alignment source not decoded)")
+            lanes = _RX2 if gp == "IDDRX2E" else _RX4
+            for i in range(n):
+                pins[f"Q{i}"] = {"dir": "out", "net": net_at(None, False, lanes[i], clk_off)}
+            pins["Q0"]["pad_pin"] = pad_pin(r, c, L)
+        prim = gp
+        params = {"GSR": en.get(pre + "GSR", "ENABLED")}
+    else:
+        prim, d = rp
+        is_in = d == "in"
+        pins["SCLK"] = const_tie(net_at("CLK", True))
+        if pins["SCLK"]["net"] is None:
+            nl.append("SCLK unrouted in the bitstream (tie-off / dedicated clock source not decodable)")
+        if not prim.startswith("IFS1S1"):
+            ce = en.get(pre + ("CEIMUX" if is_in else "CEOMUX"))
+            pins["SP"] = {"dir": "in", "net": None if ce == "1" else net_at("CE", True), "const": 1 if ce == "1" else None}
+            if ce != "1" and pins["SP"]["net"] is None:
+                nl.append("SP (CE) unrouted in the bitstream; tied high")
+                pins["SP"]["const"] = 1
+        lsr_on = en.get(pre + ("LSRIMUX" if is_in else "LSROMUX")) == "LSRMUX"
+        ctl = "PD" if (prim[-1] if prim.startswith("IFS1S1") else prim[-2]) in "BJ" else "CD"
+        pins[ctl] = {"dir": "in", "net": net_at("LSR", True) if lsr_on else None, "inv": lsr_inv and lsr_on}
+        if is_in:
+            pins["D"] = const_tie(pad_net(r, c, L, "in"))
+            pins["Q"] = {"dir": "out", "net": net_at("IN", False), "pad_pin": pad_pin(r, c, L)}
+        else:
+            pins["D"] = const_tie(pad_net(r, c, L, "out"))
+            if pins["D"]["net"] is None:
+                nl.append("D unrouted in the bitstream")
+            pins["Q"] = {"dir": "out", "net": None, "pad_pin": pad_pin(r, c, L)}
+        if en.get(pre + "OUTREG.OUTREGMODE") == "LATCH":
+            nl.append("OUTREG.OUTREGMODE LATCH has no OFS primitive")
+        params = {"GSR": en.get(pre + "GSR", "ENABLED")}
+    nl.append(f"IOLOGIC{L} SCLK polarity not decodable (CLK*MUX INV is also the plain-clock "
+              "encoding, scripts/iddr_oracle.py); plain SCLK assumed")
+    return {"name": f"R{r}C{c}_IOLOGIC{L}", "prim": prim, "params": params, "pins": pins, "not_lifted": nl}
