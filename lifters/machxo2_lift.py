@@ -2142,6 +2142,22 @@ def pad_net(design, lift, row, col, pio, direction):
     return design.net_name.get(design.dsu.find(key))
 
 
+def pad_nets_without_arcs(design, lift, pads):
+    """{(row, col, pio, dir): net} for configured pads that no .config arc names but whose JQ/JA
+    joint node is a named DSU net: global-clock pads reach the fabric through the bit-less
+    JPADDI > JINCK default mux, so the arc scan in load.py never sees them (#109).
+    `pads` = [(row, col, pio, iomap_dir)]; iomap_dir in/out/bidir."""
+    out = {}
+    for row, col, pio, d in pads:
+        for direction in (("in", "out") if d == "bidir" else (d,)):
+            if direction not in ("in", "out"):
+                continue
+            net = pad_net(design, lift, row, col, pio, direction)
+            if net:
+                out[(row, col, pio, direction)] = net
+    return out
+
+
 def used_pad_ports(design, lift, device, dbroot=DEF_DBROOT):
     """Top-level module ports for every PIO pad that carries a named fabric net.
 
