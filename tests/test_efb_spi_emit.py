@@ -39,3 +39,12 @@ def test_ports_and_module_declared():
 
 def test_no_spi_block_no_pads():
     assert verilog._efb_spi_pads(data(cfg=[])) == []
+
+
+def test_wbrsti_spiirqo_explicit():
+    d = data()
+    txt = "\n".join(verilog.emit_efb_comment(d))
+    assert ".WBRSTI(1'b0)" in txt and ".SPIIRQO(efb_spiirqo)" in txt and "wire efb_spiirqo;" in txt
+    mod = "\n".join(verilog.emit_efb_module(d))
+    assert "input  wire WBRSTI" in mod and "output wire SPIIRQO" in mod
+    assert verilog._efb_extra_conns(data(cfg=[])) == []

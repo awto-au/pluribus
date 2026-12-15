@@ -946,6 +946,19 @@ def _efb_spi_conns(data: dict) -> list[tuple[str, str]]:
             for n, _pin, _port, _f in _efb_spi_pads(data) for sfx, _bb in _EFB_SPI_SUFFIX]
 
 
+def _efb_extra_conns(data: dict) -> list[tuple[str, str, str]]:
+    """SPI-EFB ports the bitstream leaves undriven/unused, made explicit (#100).
+
+    WBRSTI: CIB_CFG2 JCE0 has no routing arc, so nothing drives it -> 1'b0.
+    SPIIRQO: output with no fabric consumer (no JSPIIRQO arc) -> dangling wire.
+    """
+    if not any(c[1] == "SPI" for c in (data.get("efb_config") or [])) or not data.get("efb_ports"):
+        return []
+    have = {_efb_port(r[0]) for r in data["efb_ports"]}
+    ex = [("WBRSTI", "1'b0", "in"), ("SPIIRQO", "efb_spiirqo", "out")]
+    return [e for e in ex if e[0] not in have]
+
+
 def emit_efb_spi_pads(data: dict) -> list[str]:
     """BB buffer per hard-wired SPI pad; T is driven straight from EN (an inverter makes TSMUX INV)."""
     pads = _efb_spi_pads(data)
@@ -1032,6 +1045,10 @@ def emit_efb_comment(data: dict) -> list[str]:
                 continue
             conns.append((pn, resolve_net(net, net_name_map, const_net_map), d))
         conns += [(p, w, "in" if p.endswith("I") else "out") for p, w in spi]
+        extra = _efb_extra_conns(data)
+        if any(w == "efb_spiirqo" for _p, w, _d in extra):
+            lines.insert(lines.index("    EFB #("), "    wire efb_spiirqo;  // SPIIRQO: no fabric consumer in the bitstream")
+        conns += extra
         wb = _pll_wb_efb_conns(data)
         for i, (pn, wire, d) in enumerate(conns):
             comma = "," if (i < len(conns) - 1 or wb) else ""
@@ -1071,6 +1088,8 @@ def emit_efb_module(data: dict) -> list[str]:
     unknown = [r[0] for r in efb_ports
                if (r[2] if len(r) > 2 else None) not in ("in", "out")]
     ins += [p for p, d in spi_ports.items() if d == "in"]
+    ins += [p for p, _w, d in _efb_extra_conns(data) if d == "in"]
+    outs += [p for p, _w, d in _efb_extra_conns(data) if d == "out"]
     outs += [p for p, d in spi_ports.items() if d == "out"]
     lines = [
         "",
