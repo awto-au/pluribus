@@ -73,14 +73,14 @@ LOG = LOGS / "dev.log"
 #   Python  test  [sys.executable,"-m","pytest","-q"]  lint ["ruff","check","."]
 #   Zephyr  build ["west","build"]     test ["west","build","-t","run_tests"]
 sys.path.insert(0, str(REPO / "scripts"))
-import altera_tests  # noqa: E402  canonical Altera test list
+import test_families as TF  # noqa: E402  the one family -> tests table
+
+_RUNNER = ["python3.15t", "scripts/run_family_tests.py"]
 
 STEPS: dict[str, tuple[str, list[str], bool]] = {
     "build":     ("compile the project",          [], True),
-    "test":      ("Lattice+engine test suite (Altera excluded)",
-                  ["python3.15t", "-m", "pytest", "-q", *altera_tests.ignore_args()], True),
-    "test-altera": ("Altera (Cyclone IV/V) test suite",
-                  ["python3.15t", "-m", "pytest", "-q", *altera_tests.altera_paths()], True),
+    "test":      ("all test families, one pytest run (= test-all coverage)", _RUNNER + ["all"], True),
+    **{f"test-{fam}": (f"{spec['title']} tests", _RUNNER + [fam], True) for fam, spec in TF.FAMILIES.items()},
     "lint":      ("static analysis",              [], True),
     "fmt-check": ("formatting check (no writes)", [], False),
     "fmt":       ("reformat in place",            [], False),
@@ -303,10 +303,13 @@ def cmd_functrace(extra: list[str]) -> int:
     return rc
 
 
-@command("run Lattice+engine suite, then Altera suite", kind="action")
-def cmd_test_all(_extra: list[str]) -> int:
-    rcs = [run_step("test"), run_step("test-altera")]
-    bad = [rc for rc in rcs if rc not in (0, SKIPPED)]
+@command("run every test family separately (" + ", ".join(TF.FAMILIES) + "), one summary", kind="aggregate")
+def cmd_test_all(extra: list[str]) -> int:
+    rcs = {fam: run_step(f"test-{fam}", extra) for fam in TF.FAMILIES}
+    for fam, rc in rcs.items():
+        log(f"test-{fam}: {'ok' if rc == 0 else 'SKIPPED' if rc == SKIPPED else f'FAILED rc={rc}'}",
+            "INFO" if rc in (0, SKIPPED) else "ERROR")
+    bad = [rc for rc in rcs.values() if rc not in (0, SKIPPED)]
     return bad[0] if bad else 0
 
 

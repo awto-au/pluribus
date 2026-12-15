@@ -6,11 +6,14 @@
 """
 import ast
 import re
+import sys
 from pathlib import Path
 
 import pytest
 
 SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+import test_families as TF  # noqa: E402
 CALLS = {"run", "Popen", "check_output", "check_call", "call"}
 TOOL_RE = re.compile(
     r"quartus_\w+|diamondc|pnmainc|ldbanno|bstool|nextpnr|yosys|iverilog|\bvvp\b|vsim|vlog|vcom|gw_sh|"
@@ -55,8 +58,7 @@ def _is_sp_call(n):
 
 
 def family(path):
-    """altera = cycloneiv_/cyclonev_ prefixed scripts; everything else is lattice+engine."""
-    return "altera" if path.name.startswith(("cycloneiv_", "cyclonev_")) else "lattice"
+    return TF.family_of_script(path.name)
 
 
 def violations(fam=None):
@@ -85,10 +87,12 @@ def violations(fam=None):
     return out
 
 
+XFAIL = {"altera": "header_probe:46 and sig_ipgen:69 use bare subprocess with timeout=; guard conversion open (#122)"}
+
+
 @pytest.mark.parametrize("fam", [
-    "lattice",
-    pytest.param("altera", marks=[pytest.mark.altera, pytest.mark.xfail(
-        strict=True, reason="header_probe:46 and sig_ipgen:69 use bare subprocess with timeout=; guard conversion open (#122)")]),
+    pytest.param(f, marks=pytest.mark.xfail(strict=True, reason=XFAIL[f])) if f in XFAIL else f
+    for f in TF.FAMILIES
 ])
 def test_no_unguarded_tool_subprocess(fam):
     v = violations(fam)
