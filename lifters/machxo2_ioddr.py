@@ -193,10 +193,17 @@ def _extra(pc, r, c, ttype, L, en, resolve, pad_pin, pad_net, dbroot, family, si
         # output register keeps the slot name; the input register of a bidirectional slot gets "_IN"
         return [_cell(r, c, L, en, w, resolve, pad_pin, pad_net, sinks, srcs, None, rp,
                       "" if (rp[1] == "out" or len(rps) == 1) else "_IN") for rp in sorted(rps, key=lambda x: x[1] != "out")]
-    return [_cell(r, c, L, en, w, resolve, pad_pin, pad_net, sinks, srcs, gp, None, "")]
+    return [_cell(r, c, L, en, w, resolve, pad_pin, pad_net, sinks, srcs, gp, None, "", ttype, dbroot, family)]
 
 
-def _cell(r, c, L, en, w, resolve, pad_pin, pad_net, sinks, srcs, gp, rp, suffix):
+def _eclk_default(resolve, r, c, ttype, L, dbroot, family):
+    """Net of the edge-clock bus an ECLK pin takes when its mux holds the bit-less default (no arc)."""
+    from lifters import machxo2_clkprim
+    src = machxo2_clkprim.mux_default(dbroot, family, ttype, f"ECLK{L}")
+    return resolve(r, c, src) if src else None
+
+
+def _cell(r, c, L, en, w, resolve, pad_pin, pad_net, sinks, srcs, gp, rp, suffix, ttype=None, dbroot=None, family="MachXO2"):
     pre = f"IOLOGIC{L}."
     nl = []
 
@@ -218,7 +225,7 @@ def _cell(r, c, L, en, w, resolve, pad_pin, pad_net, sinks, srcs, gp, rp, suffix
     if gp:
         kind, n = GEAR[gp]
         pins["SCLK"] = const_tie(net_at("CLK", True))
-        pins["ECLK"] = const_tie(net_at(None, True, f"ECLK{L}", (0, 0)))
+        pins["ECLK"] = const_tie(net_at(None, True, f"ECLK{L}", (0, 0)) or _eclk_default(resolve, r, c, ttype, L, dbroot, family))
         pins["RST"] = {"dir": "in", "net": net_at("LSR", True), "inv": lsr_inv}
         for k in ("SCLK", "ECLK"):
             if pins[k]["net"] is None:

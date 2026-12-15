@@ -239,6 +239,13 @@ Decisions (config that marks the cell used):
 - CLKFBBUFA: source `CLKFBBUF<n>` of a `PLLCLKFB` mux (`clkfbbufa`); `Z` drives the PLL `CLKFB`, `A` = PLL CLKOP.
 - DCC MODE bits: the 1200 decodes them in CENTER4 (`DCC0.MODE=DCCA` in `dcca_ce`). CENTER5 / CENTER_B carry no `.config_enum` in the DB (the `CENTERB` bits.db is another device's tile type), so the second set of DCC sites has no decodable MODE bit; no specimen drives them.
 - Netlist limit: the lift has no node between a cell's input and output, so DCC / ECLKSYNC outputs are fused with their input net; the instance is emitted with the output on a local wire. A rebuild keeps the cell only where Diamond does not prune it.
+- Net boundaries added in the lift (#205, #109), each traced to a cell whose DB pass-through fused two Diamond nets:
+  - ECLKSYNCA cell cut (MODE bit set, or its `G_<T|B>ECLK<n>` bus read by a gearing IOLOGIC): the `JECLKO<n>_ECLKSYNC <- ECLKI<n>_ECLKSYNC` fixed conn is skipped; `G_BECLK<n>` joins the center families (as `G_TECLK<n>`). A pad-fed ECLKI reaching only fabric (`eclksynca`, STOP=0) is bit-identical to the router pass-through (`dp8kc_vnd_9`, `bt_0`, `clkdivc_*`): stays fused, undecidable. Bridge-fed STOP=0 likewise.
+  - Gearing IOLOGIC `ECLK<L>` mux at its bit-less default (`G_xECLK0`): unioned as a fixed link, so the ECLK pin and `ECLKA_<T|B>IOLOGIC` land on the ECLKSYNC output net.
+  - PLLREFCS in use (REFCLK1 routed): `PLLCSOUT_PLLREFCS`~`CLKI_PLL` is its own net; PLL CLKI pin takes it. `REFCLK<n> <- JREFCLK0` fixed conns (default mux input) are skipped where a decoded arc sets the mux.
+  - `OUTDIVIDER_MUXA2=REFCLK` arc `CLKI_PLL -> JCLKOP_PLL` is inside the PLL bel: not unioned (still a LIFT_ONLY pip).
+  - Pad <-> `*_EFB` port fixed conns (SPI/I2C pads) are not unioned without EFB config; one EFB port hubbed pad O and T of an unrelated bidir pad (`both_B`).
+  - Scoring: gearing `TXD/RXD/ECLK` pin wires, `ECLKI<n>_ECLKSYNC` and `JGSR_GSR` are registered in `cell_pin_index` (fixed pips vs the lifted pin net).
 - `UNDECIDABLE` is its own verdict column, not MATCH and not a fault count rise; a LIFT_MISSING for the same cell would hide a real gap.
 
 ### Round 4 (2026-12-15): unloaded clock-tree arcs, HSSX hop (#109)

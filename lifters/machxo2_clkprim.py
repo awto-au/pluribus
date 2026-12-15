@@ -49,6 +49,77 @@ def _arcs_by_tile(pc):
     return out
 
 
+def _eclksync_in_tile(en, tenums, tarcs):
+    """[(side, n, mode_bit_set, eclki_src)] of the ECLKSYNCA cells evidenced in one tile."""
+    out = []
+    for ename in sorted(tenums):
+        m = re.match(r"^([TB])ECLKSYNC(\d)\.MODE$", ename)
+        if not m:
+            continue
+        side, n = m.groups()
+        mode = en.get(ename) == "ECLKSYNCA"
+        eisrc = next((s for sk, s in tarcs if sk.endswith(f"ECLKI{n}")), None)
+        # a bridge-fed ECLKI mux (JECLKBRG) is routed with or without the cell (ecs_sync == eclkbridgecs)
+        if mode or (eisrc and "JINECK" in eisrc):
+            out.append((side, n, mode, eisrc))
+    return out
+
+
+def eclk_bus_users(pc, dbroot, family="MachXO2"):
+    """{(side, n)} of the edge-clock buses a gearing IOLOGIC ECLK pin reads (decoded ECLK mux arc, else its default)."""
+    from lifters import machxo2_ioddr
+    out = set()
+    for (r, c), ttype in pc.tile_type.items():
+        if not ttype.startswith("PIC_"):
+            continue
+        en = pc.enums.get((r, c), {})
+        for L in "AC":
+            if not machxo2_ioddr._gear_prim(en, L, ttype):
+                continue
+            src = next((s for (rr, cc, sk, s) in pc.arcs if (rr, cc, sk) == (r, c, f"ECLK{L}")),
+                       None) or mux_default(dbroot, family, ttype, f"ECLK{L}")
+            m = re.match(r"^G_([TB])ECLK(\d)$", src or "")
+            if m:
+                out.add((m.group(1), int(m.group(2))))
+    return out
+
+
+def eclksync_sites(pc, dbroot, family="MachXO2"):
+    """{(row, col, n)} of tiles where an ECLKSYNCA is evidenced strongly enough to cut its ECLKI -> ECLKO
+    fixed pass-through: MODE bit set, or its ECLK bus feeds a gearing IOLOGIC.  A pad-fed ECLKI reaching only
+    fabric (JQ) is bit-identical to a router pass-through without the cell (dp8kc_vnd_9 vs eclksynca)."""
+    arcs = _arcs_by_tile(pc)
+    users = eclk_bus_users(pc, dbroot, family)
+    res = set()
+    for (r, c), ttype in pc.tile_type.items():
+        tenums, _fixed = _tile_db(dbroot, family, ttype)
+        for side, n, mode, _s in _eclksync_in_tile(pc.enums.get((r, c), {}), tenums, arcs.get((r, c), [])):
+            if mode or (side, int(n)) in users:
+                res.add((r, c, int(n)))
+    return res
+
+
+_mux_default_cache = {}
+
+
+def mux_default(dbroot, family, ttype, sink):
+    """Bit-less (default) source of `.mux <sink>` in a tile type, or None."""
+    key = (str(dbroot), family, ttype)
+    if key not in _mux_default_cache:
+        d, cur = {}, None
+        p = Path(dbroot) / family / "tiledata" / ttype / "bits.db"
+        for line in p.read_text().splitlines() if p.exists() else []:
+            t = line.split()
+            if line.startswith(".mux "):
+                cur = t[1]
+            elif not t:
+                cur = None
+            elif cur and len(t) == 2 and t[1] == "-" and cur not in d:
+                d[cur] = t[0]
+        _mux_default_cache[key] = d
+    return _mux_default_cache[key].get(sink)
+
+
 def cells(pc, resolve=None, dbroot=None, family="MachXO2", plls=()):
     """All clock-primitive records of the decoded design; `resolve(r, c, wire)` -> net or None."""
     res = []
@@ -95,18 +166,9 @@ def cells(pc, resolve=None, dbroot=None, family="MachXO2", plls=()):
                 res.append({"name": f"DC{m.group(1)}{n}", "prim": v, "params": {}, "pins": pins,
                             "not_lifted": nl})
         # ECLKSYNC: MODE bit (STOP driven) or an ECLK consumer wired to the cell's output
-        for ename in sorted(tenums):
-            m = re.match(r"^([TB])ECLKSYNC(\d)\.MODE$", ename)
-            if not m:
-                continue
-            side, n = m.groups()
+        for side, n, mode, eisrc in _eclksync_in_tile(en, tenums, tarcs):
             gw = f"G_{side}ECLK{n}"
-            mode = en.get(ename) == "ECLKSYNCA"
             tile = (r, c)
-            eisrc = next((s for sk, s in tarcs if sk.endswith(f"ECLKI{n}")), None)
-            # a bridge-fed ECLKI mux (JECLKBRG) is routed with or without the cell (ecs_sync == eclkbridgecs)
-            if not (mode or (eisrc and "JINECK" in eisrc)):
-                continue
             res.append({"name": f"{side}ECLKSYNC{n}", "prim": "ECLKSYNCA",
                         "params": {"STOP": "1" if mode else "0"},
                         "pins": {"ECLKI": {"dir": "in", "net": _res(resolve, *tile, eisrc) if eisrc else None},
@@ -152,9 +214,11 @@ def _pll_side(pc, resolve, arcs, dbroot, family, plls):
             if r1 is not None:
                 res.append({"name": f"R{r}C{c}_PLLREFCS", "prim": "PLLREFCS", "params": {},
                             "pins": {"CLK0": {"dir": "in", "net": _res(resolve, r, c, r0) if r0 else None},
-                                     "CLK1": {"dir": "in", "net": _res(resolve, r, c, r1) if r1 == r0 else None},
+                                     "CLK1": {"dir": "in", "net": _res(resolve, r, c, r1)},
                                      "SEL": {"dir": "in", "net": None},
-                                     "PLLCSOUT": {"dir": "out", "net": None}},
+                                     "PLLCSOUT": {"dir": "out", "net": next(
+                                         ((x["pins"].get("CLKI") or {}).get("net") for x in plls
+                                          if x["name"] == f"R{r}C{c}"), None)}},
                             "not_lifted": ["SEL assumed constant 0 (select not encoded in a bit)"]})
         for sk, s in tarcs:
             m = re.search(r"CLKFBBUF(\d)$", s)

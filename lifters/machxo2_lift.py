@@ -440,6 +440,7 @@ class MachXO2Lift:
         "ECLKCIB": re.compile(r"G_J?ECLKCIB[TB]\d"),
         "ECLKBRIDGE": re.compile(r"G_CLK\d_\d_ECLKBRIDGECS"),
         "TECLK": re.compile(r"G_TECLK\d"),
+        "BECLK": re.compile(r"G_BECLK\d"),
         # secondary (control / high-fanout) network spines + their CIB feeds: one node each
         "VSRX": re.compile(r"G_VSRX0[0-7]00"),
         "SNETCIB": re.compile(r"G_JSNETCIB(?:MID[0-7]|[BLRT][01])"),
@@ -462,6 +463,9 @@ class MachXO2Lift:
     _HSB = re.compile(r"G_HSBX(\d{4})")
     _KEEP = re.compile(r"^(?:[NSEW]\d_)?(?:NORTH|SOUTH|EAST|WEST)KEEP$")
     _PAD_WIRE = re.compile(r"JPADD[IO][A-D]_PIO$")
+    _PLL_BYPASS = re.compile(r"J?CLKO[PS]\d?_PLL$")
+    _PLLCS_PASS = re.compile(r"^(.*)PLLCSOUT_PLLREFCS$")
+    _EFB_PAD_WIRE = re.compile(r"(?:^|_)JPADD[IOT][A-D](?:_PIO)?$")
 
     # HSSX: horizontal secondary stub between a VSRX spine and the VSTX taps of one chip quarter
     # (LCMXO2-1200; Diamond-only wire, absent from the DB). One stub per (spine, side, row half):
@@ -881,6 +885,8 @@ class MachXO2Lift:
 
         self.prune_unloaded_clock_arcs(pc)
         for (r, c, sink, source) in pc.arcs:
+            if self._PLL_BYPASS.search(sink) and source.endswith("_PLL"):
+                continue    # OUTDIVIDER_MUXA2=REFCLK: CLKI_PLL -> JCLKOP_PLL is inside the PLL bel (input and output are two nets)
             ks = self.gkey(r, c, sink)
             kd = self.gkey(r, c, source)
             # If either side failed to globalise, try pad_fabric_node fallback
@@ -916,6 +922,8 @@ class MachXO2Lift:
             (1, 4),
         )
         efb_conns = self.load_efb_fixed_conns()
+        if not pc.efb_blocks:   # no EFB config: its pad-hardwired ports (SPI/I2C pads) do not exist
+            efb_conns = [x for x in efb_conns if not self._EFB_PAD_WIRE.search(x[0])]
         d.efb_resolved = self.apply_efb_fixed_conns(
             dsu, efb_conns, cfg_row=cfg0_loc[0], cfg_col=cfg0_loc[1]
         )
@@ -964,7 +972,7 @@ class MachXO2Lift:
                              if e.get("MODE") == "RAMW"})
         self.apply_plc_fixed_conns(dsu, self.load_plc_ramw_conns(), ramw_tiles)
 
-        d.clock_fc_applied = self.apply_clock_fixed_conns(dsu)
+        d.clock_fc_applied = self.apply_clock_fixed_conns(dsu, pc)
         d.pclk_pad_applied = self.apply_pclk_pad_conns(dsu, pc)
         d.pad_fc_applied = self.apply_pad_fixed_conns(dsu, pc)
         self.apply_device_links(dsu)
@@ -1410,6 +1418,8 @@ class MachXO2Lift:
                 k = self.gkey(r, c, name)
                 if k is not None and k in dsu.p:
                     net_of(k)
+        for k in (*getattr(self, "eclk_default_keys", ()), *getattr(self, "pllcs_keys", ())):
+            net_of(k)    # gearing ECLK pins on the default mux state; PLLREFCS output nets
 
         # ---- distributed RAM (DPRAM read + RAMW write) ----
         # MachXO2 distributed RAM uses three adjacent slices at one tile:
@@ -1748,7 +1758,9 @@ class MachXO2Lift:
             return n
         return m.group(2) if self.device.endswith("-" + m.group(1)) else None
 
-    def apply_clock_fixed_conns(self, dsu):
+    _ECLKSYNC_PASS = re.compile(r"^(?:[NSEW]\d_)?J?ECLK[IO](\d)_ECLKSYNC$")
+
+    def apply_clock_fixed_conns(self, dsu, pc=None):
         """Union the device-DB `.fixed_conn`s of the clock tree (#109):
         - every conn naming a G_/L_/R_/U_/D_/BRANCH_ global, except the oscillator
           (its fixed fan-out to the PLL ref pins fused unrelated nets, pllrefcs);
@@ -1763,12 +1775,34 @@ class MachXO2Lift:
         applied = 0
         local, dcc = [], []
         self.clock_pairs = set()    # directed (source key, sink key) of modelled clock links, for the oracle scorer
+        ecs, gear = set(), []
+        self.eclk_default_keys = []
+        if pc is not None:
+            from lifters import machxo2_clkprim, machxo2_ioddr
+            ecs = machxo2_clkprim.eclksync_sites(pc, nat.db_root, nat.family)
+            gear = [(r, c, L, tt, machxo2_clkprim.mux_default(nat.db_root, nat.family, tt, f"ECLK{L}"))
+                    for (r, c), tt in pc.tile_type.items() if tt.startswith("PIC_")
+                    for L in "AC" if machxo2_ioddr._gear_prim(pc.enums.get((r, c), {}), L, tt)]
+        sinks = {(r, c, sk) for (r, c, sk, _s) in pc.arcs} if pc is not None else set()
+        for r, c, L, _tt, dflt in gear:   # ECLK mux left at its bit-less default: a fixed link, no arc
+            if dflt and (r, c, f"ECLK{L}") not in sinks:
+                ks, kd = self.gkey(r, c, f"ECLK{L}"), self.gkey(r, c, dflt)
+                if ks is not None and kd is not None:
+                    dsu.union(ks, kd)
+                    self.clock_pairs.add((kd, ks))
+                    self.eclk_default_keys.append(ks)
+                    applied += 1
         for tname, (row, col) in nat.geom.tile_rc.items():
             ttype = nat.geom.tile_type[tname]
             _muxes, fixed = tiledb.load_tiletype(nat.db_root, nat.family, ttype)
             for sink, src in fixed:
                 if self._OSC.match(sink) or self._OSC.match(src):
                     continue
+                if sink in _muxes and (row, col, sink) in sinks:
+                    continue    # fixed conn = the mux's default input; a decoded arc overrides it
+                mp = self._PLLCS_PASS.match(sink)
+                if mp and src.endswith("CLK0_PLLREFCS") and (row, col, mp.group(1) + "REFCLK1") in sinks:
+                    continue    # PLLREFCS cell in use (CLK1 routed): its output is a net of its own
                 if self._HSB.match(sink) or self._HSB.match(src):
                     continue    # group wires are keyed in _global_family_key
                 if self._KEEP.match(sink) or self._KEEP.match(src):
@@ -1777,6 +1811,12 @@ class MachXO2Lift:
                 sink, src = self._density_name(sink), self._density_name(src)
                 if sink is None or src is None:
                     continue
+                if (sink.endswith("_EFB") and self._EFB_PAD_WIRE.search(src)) or \
+                        (src.endswith("_EFB") and self._EFB_PAD_WIRE.search(sink)):
+                    continue    # pad <-> EFB port hub: would fuse every pad on one EFB port (apply_efb_fixed_conns owns it)
+                mo, mi = self._ECLKSYNC_PASS.match(sink), self._ECLKSYNC_PASS.match(src)
+                if mo and mi and (row, col, int(mo.group(1))) in ecs:
+                    continue    # the cell is the pass-through: ECLKI and ECLKO are distinct nets
                 isg = self._GLOBAL_NAME.match(sink) or self._GLOBAL_NAME.match(src)
                 if (sink, src) != raw and (self._PAD_WIRE.search(sink) or self._PAD_WIRE.search(src)):
                     continue    # EFB <- pad wiring: would make every pad-used design carry a stray pad node
@@ -1855,6 +1895,7 @@ class MachXO2Lift:
         Not bridged: ECLKSYNC ECLKI -> JQ; a ECLKSYNCA cell and the router's pass-through decode
         bit-identically (globals2/ecs_sync vs eclkbridgecs), so either choice fuses or splits one of them."""
         from native_trellis import tiledb
+        self.pllcs_keys = []
         if not isinstance(self.clock_pairs, set):
             self.clock_pairs = set()
         if self.device == "LCMXO2-1200":
@@ -1883,6 +1924,13 @@ class MachXO2Lift:
                         dsu.union(k0, kc)
                         self.clock_pairs.add((k0, kc))
                         n += 1
+                    elif k1 in dsu.p and kc is not None:   # cell in use: PLLCSOUT is the PLL's CLKI net
+                        ko = self.gkey(row, col, f"{pfx}PLLCSOUT_PLLREFCS")
+                        if ko is not None:
+                            dsu.union(ko, kc)
+                            self.clock_pairs.add((ko, kc))
+                            self.pllcs_keys.append(ko)
+                            n += 1
         return n
 
     _PCLK_FN = re.compile(r"^PCLKT(\d)_(\d)$")
@@ -1949,6 +1997,8 @@ class MachXO2Lift:
         muxes, fixed = tiledb.load_tiletype(nat.db_root, nat.family, ttype)
         out = []
         for sink, src in fixed:
+            if sink.endswith("_EFB") or src.endswith("_EFB"):
+                continue    # pad <-> EFB port: apply_efb_fixed_conns owns it (a shared port would hub unrelated pads)
             if self._PADFAM.search(sink) or self._PADFAM.search(src):
                 m = self._PADIN_LETTER.search(sink) or self._PADIN_LETTER.search(src)
                 out.append((sink, src, m.group(1) if m else None, False))
