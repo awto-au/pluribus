@@ -482,6 +482,7 @@ def load_data(conn, bs_id: int) -> dict:
     # A PLL in the netlist drives its output clock nets; they stop being external ports and
     # the PLL reference clock becomes the port instead (issue #104).
     _pll_roots = pll_output_nets({"hard_ip": hard_ip, "clk_unify": clk_unify})
+    _pll_roots.update(clkprim_output_nets({"hard_ip": hard_ip, "clk_unify": clk_unify}))
     clock_input_nets -= set(_pll_roots)
     pll_input_nets_ = pll_input_nets({"hard_ip": hard_ip}) - pad_nets
 
@@ -2497,6 +2498,10 @@ def emit_plls(data: dict) -> list[str]:
                 ex = f"pll_wb_plladro{m5.group(1)}"
             elif wb and m8:
                 ex = f"pll_wb_plldato{m8.group(1)}"
+            elif port == "CLKI" and any(h[1] == "PLLREFCS" and h[0] == f"{name}_PLLREFCS" for h in data.get("hard_ip", [])):
+                ex = _clkprim_wire(f"{name}_PLLREFCS", "PLLCSOUT")
+            elif port == "CLKFB" and any(h[1] == "CLKFBBUFA" for h in data.get("hard_ip", [])):
+                ex = _clkprim_wire(next(h[0] for h in data["hard_ip"] if h[1] == "CLKFBBUFA"), "Z")
             elif port == "CLKFB" and params.get("FEEDBK_PATH") != "USERCLOCK":
                 ex = "1'b0"          # CLKOP feedback is patched in below
             elif pin and pin.get("net"):
@@ -2556,6 +2561,94 @@ for _p in ("OFS1P3BX", "OFS1P3DX", "OFS1P3IX", "OFS1P3JX"):
 for _p in ("IFS1S1B", "IFS1S1D", "IFS1S1I", "IFS1S1J"):
     _IOL_GEAR[_p] = (["D", "SCLK", "PD" if _p[-1] in "BJ" else "CD"], ["Q"], False)
 _IOL_PRIMS = ("ODDRXE", "IDDRXE", "UNSUPPORTED") + tuple(_IOL_GEAR)
+
+
+# Clock hard IP without a routed-net footprint (lifters/machxo2_clkprim.py); (in pins, out pins).
+_CLKPRIM_PORTS = {
+    "TSALL": (("TSALL",), ()), "START": (("STARTCLK",), ()),
+    "DCCA": (("CLKI", "CE"), ("CLKO",)), "DCMA": (("CLK0", "CLK1", "SEL"), ("DCMOUT",)),
+    "ECLKSYNCA": (("ECLKI", "STOP"), ("ECLKO",)), "ECLKBRIDGECS": (("CLK0", "CLK1", "SEL"), ("ECSOUT",)),
+    "PLLREFCS": (("CLK0", "CLK1", "SEL"), ("PLLCSOUT",)), "CLKFBBUFA": (("A",), ("Z",)),
+}
+
+
+def _clkprims(data):
+    return [h for h in data.get("hard_ip", []) if h[1] in _CLKPRIM_PORTS]
+
+
+def clkprim_output_nets(data: dict) -> dict[str, str]:
+    """{canonical net: "<cell>.<pin>"} for primitive outputs that drive a net distinct from their input."""
+    cu, out = data.get("clk_unify", {}), {}
+    for name, prim, _pa, pins, _nl in _clkprims(data):
+        ins = {cu.get(p["net"], p["net"]) for k, p in pins.items() if p.get("dir") == "in" and p.get("net")}
+        for k in _CLKPRIM_PORTS[prim][1]:
+            net = (pins.get(k) or {}).get("net")
+            if net and cu.get(net, net) not in ins and prim not in ("PLLREFCS", "CLKFBBUFA"):
+                out.setdefault(cu.get(net, net), f"{name}.{k}")
+    return out
+
+
+def _clkprim_wire(name: str, pin: str) -> str:
+    return re.sub(r"\W", "_", f"cp_{name}_{pin}".lower())
+
+
+def emit_clkprims(data: dict) -> list[str]:
+    """TSALL / START / DCCA / DCMA / ECLKSYNCA / ECLKBRIDGECS / PLLREFCS / CLKFBBUFA instances (#204)."""
+    cells = _clkprims(data)
+    if not cells:
+        return []
+    rn = lambda net: resolve_net(net, data["net_name_map"], data["const_net_map"])
+    cu = data.get("clk_unify", {})
+    lines = ["", "    // =========================================================",
+             "    // Clock hard IP (decoded enable bits / routed pin muxes; lifters/machxo2_clkprim.py)",
+             "    // ========================================================="]
+    used: set[str] = set(clkprim_output_nets(data))
+    for name, prim, params, pins, not_lifted in cells:
+        for nl in not_lifted:
+            lines.append(f"    // NOT LIFTED: {name}: {nl}")
+        ins, outs = _CLKPRIM_PORTS[prim]
+        conns = []
+        for port in ins:
+            pin = pins.get(port) or {}
+            if port == "STOP":
+                ex = "1'b1" if params.get("STOP") == "1" else "1'b0"
+            elif prim == "CLKFBBUFA" and port == "A" and not pin.get("net"):
+                ex = "1'b0"
+            elif pin.get("net"):
+                ex = rn(cu.get(pin["net"], pin["net"]))
+                if pin.get("inv"):
+                    ex = f"~{ex}"
+            elif pin.get("const") is not None:
+                ex = f"1'b{pin['const']}"
+            else:
+                ex = "1'b0"
+            conns.append((port, ex))
+        for port in outs:
+            net = (pins.get(port) or {}).get("net")
+            ex = rn(cu.get(net, net)) if net else None
+            if prim in ("PLLREFCS", "CLKFBBUFA") or not ex or ex in used or ex in {c for _p, c in conns}:
+                w = _clkprim_wire(name, port)
+                lines.append(f"    wire {w};")
+                if ex and prim not in ("PLLREFCS", "CLKFBBUFA"):
+                    lines.append(f"    // {name}.{port}: net {ex} is driven elsewhere or fused with the input (no node between them), output left on a local wire")
+                ex = w
+            else:
+                used.add(ex)
+            conns.append((port, ex))
+        lines.append(f"    {prim} {name.lower()}_i (" + ", ".join(f".{p}({e})" for p, e in conns) + ");")
+    return lines
+
+
+def emit_clkprim_modules(data: dict) -> list[str]:
+    seen = sorted({h[1] for h in _clkprims(data)})
+    out = []
+    for prim in seen:
+        ins, outs = _CLKPRIM_PORTS[prim]
+        out += ["", f"// {prim} blackbox: vendor model is cae_library/simulation/verilog/machxo2/{prim}.v",
+                "(* blackbox *)", f"module {prim} (",
+                ",\n".join([f"    input wire {p}" for p in ins] + [f"    output wire {p}" for p in outs]), ");",
+                "endmodule"]
+    return out
 
 
 def emit_oddrs(data: dict) -> list[str]:
@@ -3263,6 +3356,7 @@ def main():
         emit_trigger_comment(data),
         emit_ebr_prims(data) if data.get("ebr_cells") else emit_ebr(data),
         emit_fplls(data),
+        emit_clkprims(data),
         emit_plls(data),
         emit_oddrs(data),
         emit_dprams(data),
@@ -3278,6 +3372,7 @@ def main():
         emit_efb_module(data),
         emit_ebr_modules(data),
         emit_pll_modules(data),
+        emit_clkprim_modules(data),
         emit_oddr_modules(data),
         emit_dpram_modules(data),
         emit_ccu2_modules(data),

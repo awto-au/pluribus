@@ -224,6 +224,23 @@ Before/after (HEAD 935fc0ebd vs this branch, same corpus copies, `scripts/machxo
 - Hantek V02 (`run_pipeline.py`, sibling worktree, same board): 2,611 LUTs, 1,112 FFs unchanged; load-time nets 4,233 -> 4,085; clock domains 38 -> 11 (HPBX taps fragments of the same 3 primary clocks; 558 / 359 / 195 FFs per clock both runs). Report ranks renamed (`spec_clk_1` -> `spec_clk_4`).
 - `lifter_equiv_corpus.py`: 459 equivalent, 0 not equivalent, 204 error (ECP5 `sedga_*`), same as before.
 
+### Round 3 (2026-12-15): clock hard-IP records (#204, #109)
+
+Evidence used: old fuzz targets (`tsall_*`, `start_inst`, `dcca`, `dcma`, `eclksynca*`, `eclkbridgecs`, `pllrefcs`, `clkfbbufa`, `iddrx*`/`oddrx*`) and `globals2` (`ecs_sync`, `dcca_ce`, `pllrefcs_same`). No new Diamond builds. Code: `lifters/machxo2_clkprim.py`, `verilog.emit_clkprims`, scorer `HIP.<t>.present` (`machxo2_oracle_fields.clkprim_fields`).
+
+Decisions (config that marks the cell used):
+- TSALL: `TSALL.MODE=TSALL` (CFG0 `F5B10`); `1` and `INV` share `F5B12`. Tied 0 (`tsall_inst`, `tsall_const0`): bits identical to no cell -> UNDECIDABLE.
+- START: arc with sink `JCLK0` in the CIB_CFG0 tile (`JSTARTCLK_START <- JCLK0`). 1 of 184 CFG0 designs has it (`start_inst`). Caveat: `JTCCLKI_EFB` also names `JCLK0` of a CFG0 tile; no EFB TC-clock design in the corpus.
+- DCCA: `DCC<n>.MODE=DCCA` (CENTER4 `F27B0`...). Decoded for `dcca_ce` (CE = pad). CE tied 1 (`dcca`): MODE clear, only the global spine arcs -> UNDECIDABLE. CE net has no device-DB fixed conn: not lifted.
+- DCMA: `DCM<n>.MODE=DCMA` (CENTER4 `F28B0/1`), no specimen sets it; `dcma` (SEL tied 0) -> UNDECIDABLE.
+- ECLKSYNCA: `T|BECLKSYNC<n>.MODE` (set only for STOP=1) or ECLKI mux routed from `JINECK<n>` (pad). STOP=0 and the oddrx/iddrx/eclksynca cells are decided by the JINECK route. ECLKI routed from `JECLKBRG<n>` (bridge) is identical with and without the cell: `ecs_sync` == `eclkbridgecs`, no ECLKSYNC record -> UNDECIDABLE. Minimal equivalent netlist = the ECLKBRIDGECS alone.
+- ECLKBRIDGECS: output wire `G_JECSOUT<n>_ECLKBRIDGECS` is the source of a routed arc. SEL assumed 0 (no CIB route).
+- PLLREFCS: GPLL `REFCLK1` mux routed (`pllrefcs`, `pllrefcs_same`; absent in single-ref PLL designs). CLK1 lifted only when it is the same source as CLK0; SEL assumed 0.
+- CLKFBBUFA: source `CLKFBBUF<n>` of a `PLLCLKFB` mux (`clkfbbufa`); `Z` drives the PLL `CLKFB`, `A` = PLL CLKOP.
+- DCC MODE bits: the 1200 decodes them in CENTER4 (`DCC0.MODE=DCCA` in `dcca_ce`). CENTER5 / CENTER_B carry no `.config_enum` in the DB (the `CENTERB` bits.db is another device's tile type), so the second set of DCC sites has no decodable MODE bit; no specimen drives them.
+- Netlist limit: the lift has no node between a cell's input and output, so DCC / ECLKSYNC outputs are fused with their input net; the instance is emitted with the output on a local wire. A rebuild keeps the cell only where Diamond does not prune it.
+- `UNDECIDABLE` is its own verdict column, not MATCH and not a fault count rise; a LIFT_MISSING for the same cell would hide a real gap.
+
 ## Lifter fixes from the oracle (2026-10-23, 2779 targets)
 
 One commit each; `scripts/machxo2_oracle_compare.py` rerun after each. Fault = every non-MATCH verdict.
