@@ -817,9 +817,9 @@ def register_ecp5(conn, commit):
 
 def register_machxo2(conn, commit):
     R = _lattice_common(conn, "machxo2", "MachXO2", ["LCMXO2-1200"], commit)
-    sets = {"old": "corpus/machxo2/diamond-fuzz", "constructs": "corpus/machxo2/constructs",
-            "coverage": "corpus/machxo2/coverage", "globals": "corpus/machxo2/globals"}
-    for name, rel in sets.items():
+    sys.path.insert(0, str(REPO / "scripts"))
+    import machxo2_gate as G
+    for name, (_, rel) in G.DIRS.items():  # one set list: the gate's
         d = REPO / rel
         n = sum(1 for p in d.iterdir() if p.is_dir()) if d.is_dir() else 0
         C.ensure_member(conn, "machxo2", name, "oracle-build", commit, device="LCMXO2-1200", source_ref=rel,
@@ -827,13 +827,11 @@ def register_machxo2(conn, commit):
     # latest gate summaries if a tag exists under tmp/ocmp (disposable; the run is recorded here when present)
     ocmp = REPO / "tmp/ocmp"
     if ocmp.is_dir():
-        sys.path.insert(0, str(REPO / "scripts"))
-        import machxo2_gate as G
         tags = sorted((p for p in ocmp.iterdir() if p.is_dir()), key=lambda p: p.stat().st_mtime)
         if tags:
             tag = tags[-1]
             results = G.gate_results(G.load(tag.name))
-            results = {k: v for k, v in results.items() if k in sets}
+            results = {k: v for k, v in results.items() if k in G.DIRS}
             if results:
                 C.record_gate_run(conn, "machxo2", "scripts/machxo2_gate.py", commit, results, params={"tag": tag.name},
                                   summary={"note": "per-set aggregate from tmp/ocmp; per-design results live in corpus/machxo2/*/_compare_summary.json"})
