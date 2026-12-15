@@ -62,6 +62,7 @@ VARIANTS = {
     "spi_wakeup": {"SPI_WAKEUP": "ENABLED"},
     "spi_master": {"SPI_MODE": "MASTER"},
     "spi_master_div": {"SPI_MODE": "MASTER", "SPI_CLK_DIVIDER": "8"},
+    "spi_wbclk_50": {"EFB_WB_CLK_FREQ": "50.0"},
     "wb_in": {},          # same attrs as spi_default, flop-driven inputs
 }
 

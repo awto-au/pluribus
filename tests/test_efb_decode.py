@@ -59,3 +59,27 @@ def test_block_enables():
     assert attrs["EFB_SPI"] == "ENABLED"
     assert attrs["EFB_TC"] == attrs["EFB_I2C1"] == attrs["EFB_I2C2"] == "DISABLED"
     assert unexplained == []
+
+
+def test_ufm_wbclk_not_in_bitstream_scored_separately():
+    # #204: bitstreams differing only in EFB_UFM / EFB_WB_CLK_FREQ are identical bar the timestamp.
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+    import machxo2_oracle_fields as XF
+    assert set(XF.NOT_IN_BITSTREAM) == {"EFB_UFM", "EFB_WB_CLK_FREQ"}
+    attrs, _u, _n = efb_decode.decode([])
+    assert "EFB_UFM" not in attrs and "EFB_WB_CLK_FREQ" not in attrs
+
+
+def _strip_date(b):
+    i = b.index(b"Date: ")
+    j = b.index(b"\x00", i)
+    return b[:i] + b[j:]
+
+
+@pytest.mark.parametrize("a,b", [("re_efb_00000_S", "re_efb_00001_S")])
+def test_ufm_pair_bitstreams_identical(a, b):
+    root = Path("/mnt/2tb/git/pluribus/diamond-fuzz/targets")
+    pa, pb = (root / n / "impl1" / "fuzz_impl1.bit" for n in (a, b))
+    if not (pa.exists() and pb.exists()):
+        pytest.skip("Diamond fuzz bitstreams not present")
+    assert _strip_date(pa.read_bytes()) == _strip_date(pb.read_bytes())

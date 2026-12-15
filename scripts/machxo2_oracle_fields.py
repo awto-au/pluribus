@@ -2,7 +2,8 @@
 
 Each check returns field records {field, verdict, diamond, pluribus, src}; src = "lift" (lifter record /
 design cell) or "decode" (pc.enums / pc.words, the lift's input).  The oracle is never the lifted side.
-Verdicts: MATCH / LIFT_MISSING / LIFT_ONLY / ORACLE_ONLY / MISMATCH.  Field = "<CLASS>.<name>".
+Verdicts: MATCH / LIFT_MISSING / LIFT_ONLY / ORACLE_ONLY / MISMATCH / NOT_IN_BITSTREAM (proven, excluded
+from headline totals).  Field = "<CLASS>.<name>".
 """
 import json
 import os
@@ -70,6 +71,11 @@ def cmp_val(field, dval, ours, src, missing=False):
     if missing or ours is None:
         return rec(field, "LIFT_MISSING", dval, None, src)
     return rec(field, "MATCH" if norm(dval) == norm(ours) else "MISMATCH", dval, ours, src)
+
+
+# EFB attributes proven absent from the bitstream (bitstream pairs differing only in the
+# attribute are identical bar the timestamp; #204).  Reported, excluded from headline totals.
+NOT_IN_BITSTREAM = ("EFB_UFM", "EFB_WB_CLK_FREQ")
 
 
 # ----------------------------------------------------- tile enum (bits.db) ---
@@ -459,6 +465,9 @@ def efb_fields(comp, pc):
     spi_on = p.get("EFB_SPI") == "ENABLED"
     for k in sorted(set(p) | {"EFB_I2C1", "EFB_I2C2", "EFB_SPI", "EFB_TC", "EFB_UFM", "EFB_WB_CLK_FREQ"}):
         dv = p.get(k, dflt.get(k))
+        if k in NOT_IN_BITSTREAM:
+            out.append(rec(f"EFB.{k}", "NOT_IN_BITSTREAM", dv, None, "decode"))
+            continue
         if k.startswith("SPI_") and not spi_on:
             continue
         out.append(cmp_val(f"EFB.{k}", dv, attrs.get(k), "lift"))

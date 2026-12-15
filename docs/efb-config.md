@@ -10,7 +10,7 @@ Vendor oracle: Diamond 3.14, `scripts/efb_oracle.py` (build, report, compare). O
 | 0x4a | EFB_I2C2 | 5 | `efb_i2c2` target |
 | 0x54 | EFB_SPI | 10 | this doc |
 | 0x5e | EFB_TC | 18 | payload varies with timer config; not decoded |
-| none | EFB_UFM, or nothing | | UFM alone emits no block: not recoverable |
+| none | EFB_UFM, EFB_WB_CLK_FREQ | | Not in the bitstream: pairs differing only in the attribute are byte-identical bar the build-date string (re_efb_00000_S vs 00001_S for UFM; efb_oracle spi_default vs spi_wbclk_50 for WB_CLK_FREQ, 2026-12-15, #204). Scored NOT_IN_BITSTREAM |
 
 ## SPI block (sel 0x54) = registers 0x54..0x5D, byte i = register 0x54+i
 
