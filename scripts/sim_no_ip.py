@@ -143,7 +143,7 @@ def spi_script(board_dir):
 
 
 def build_tb(tb, plan, frames, run_ns, ff_names, sck_half_ns, tie=None, undriven=(),
-             extra_stim=None, monitors=""):
+             extra_stim=None, monitors="", cs_hold_ns=None):
     """extra_stim: stimulus lines run after the frames; monitors: module-level Verilog added."""
     tb, n = re.subn(r"reg FPGA_nCS = 1'b0;",
                     "reg FPGA_nCS = 1'b1;\n    reg spi_sck_d = 1'b0, spi_mosi_d = 1'b0;\n    wire spi_sck = spi_sck_d;\n    wire spi_mosi = spi_mosi_d;\n    wire spi_miso;", tb)
@@ -178,6 +178,7 @@ def build_tb(tb, plan, frames, run_ns, ff_names, sck_half_ns, tie=None, undriven
     # hierarchical name from the testbench scope (Diamond simulation convention).
     tb = tb.replace("    // ADC data:", "    GSR GSR_INST (.GSR(1'b1));\n    PUR PUR_INST (.PUR(1'b1));\n\n"
                     "    // ADC data:", 1)
+    cs_hold_ns = sck_half_ns if cs_hold_ns is None else cs_hold_ns   # last SCK fall -> CS high
     helpers = f"""
     // --- SPI master (MCU side) on the pads: mode 0, MSB first, {sck_half_ns} ns SCK half period ---
     reg [7:0] spi_rx;
@@ -188,7 +189,7 @@ def build_tb(tb, plan, frames, run_ns, ff_names, sck_half_ns, tie=None, undriven
             spi_mosi_d = b[spi_i]; #{sck_half_ns};
             spi_rx[spi_i] = spi_miso; spi_sck_d = 1'b1; #{sck_half_ns}; spi_sck_d = 1'b0;
         end end endtask
-    task spi_end; begin #{sck_half_ns}; FPGA_nCS = 1'b1; spi_mosi_d = 1'b0; #200; end endtask
+    task spi_end; begin #{cs_hold_ns}; FPGA_nCS = 1'b1; spi_mosi_d = 1'b0; #200; end endtask
 """ + monitors
     stim = []
     if tie is not None:

@@ -29,6 +29,9 @@ KINDS = ("595_shift", "pwm_duty", "reset_when", "level", "ff_level")
 # Window lengths (ns): 595 = 8 clocks at the slowest plausible rate; others = a few settle times.
 WIN_SHIFT_NS, WIN_PWM_NS, WIN_LEVEL_NS = 40_000, 80_000, 20_000
 PWM_TOL = 0.05
+# Last SCK fall -> CS high. Fabric re-starts the 595 shift ~280 ns after CS rises (#214), so CS_H inside the
+# 8x64 ns shift glitches DS. 1 us = firmware GPIO CS_H after SPI-busy clear (assumed, no bench value).
+CS_HOLD_NS = 1000
 SETTLE_NS = 5000   # after the write frames (~3 us each x regs), before measuring
 EFB_IN_PORTS = (["SPISCSN", "SPISCKI", "SPIMOSII", "WBCLKI", "WBCYCI", "WBSTBI", "WBWEI"]
                 + [f"WBADRI{i}" for i in range(8)] + [f"WBDATI{i}" for i in range(8)])
@@ -476,12 +479,12 @@ def main():
     stim = build_stim(phs, win_ns, ffs, pclk, pper)
     frames = sim.spi_script(board_dir)
     # frame time = bytes x 8 bits x 2 half-periods (+ CS setup/hold), summed over both phases
-    frame_us = sum((len(b) * 16 + 6) * args.sck_half_ns / 1000 for fr in [f for _s, _p, f in phs] + [frames] for _l, b in fr)
+    frame_us = sum(((len(b) * 16 + 6) * args.sck_half_ns + CS_HOLD_NS) / 1000 for fr in [f for _s, _p, f in phs] + [frames] for _l, b in fr)
     # run-limit estimate only: PWM window at <= 16 ns per PWM clock (slowest PLL output)
     win_est_ns = max(win_ns, 3.2 * pper * 16 if pclk else 0)
     total_us = 5 + len(phs) * win_est_ns / 1000 + frame_us + 50
     tb = sim.build_tb(pr["tb_gen"], pr["plan"], frames, 1000, pr["ff_names"], args.sck_half_ns,
-                      extra_stim=stim, monitors=pad_monitors(pads))
+                      extra_stim=stim, monitors=pad_monitors(pads), cs_hold_ns=CS_HOLD_NS)
     tb = tb.replace("$dumpvars(0, aw2_tb);", "")   # VCD unused here; ~1 GB per 100 us otherwise
     (work / "tb.v").write_text(tb)
     if not sim.compile_sim(work, log):
