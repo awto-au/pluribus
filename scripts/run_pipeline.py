@@ -23,9 +23,9 @@ The whole stack runs GIL-free under python3.15t: pytrellis is rebuilt for
 free-threading (pybind11 mod_gil_not_used) and sqlalchemy>=2.1.0b3 keeps the
 GIL disabled, so a single interpreter serves every stage.
 
-unpack+iomap run only when a raw bitstream is known AND its .config does
-not exist yet; both generators refuse to overwrite, so an existing
-.config can never be clobbered.  --skip-load starts at reach for a label
+unpack+iomap run whenever a raw bitstream is known (board.toml `bin`): the
+.config and .iomap.tsv are derived, so they are deleted and regenerated each
+run (unless --skip-load).  Labels without a `bin` keep their .config.  --skip-load starts at reach for a label
 already in the DB.
 
 Board-driven (preferred) — paths and device come from board.toml:
@@ -125,6 +125,11 @@ def run_one(label, config, pins, package, raw_bin, skip_load, workers,
     # anlogic pipeline stops after unpack + load.  The fuse DB (from
     # scripts/anlogic_dbdecode.py) is passed via --db / $ANLOGIC_DB.
     is_anlogic = (lifter == "anlogic")
+    if raw_bin and not skip_load:
+        # config + iomap are derived from the bin: always regenerate (stale decode, #109)
+        for stale in (config, config + ".iomap.tsv"):
+            if os.path.exists(stale):
+                os.unlink(stale)
     if is_anlogic:
         anlogic_db = os.environ.get("ANLOGIC_DB") or (
             board and os.path.join(board, "eagle_s20_db")) or None
