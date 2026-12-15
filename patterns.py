@@ -46,7 +46,9 @@ def main():
         bs_id = row[0]
 
         conn.execute(
-            delete(schema.netlist_patterns).where(schema.netlist_patterns.c.bitstream == bs_id)
+            delete(schema.netlist_patterns).where(and_(
+                schema.netlist_patterns.c.bitstream == bs_id,
+                schema.netlist_patterns.c.pattern_type != "shift_reg"))   # reach3 owns shift_reg (#150)
         )
 
         n = {}   # counts per type
