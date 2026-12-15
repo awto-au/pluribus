@@ -31,6 +31,7 @@ sys.path.insert(0, os.path.dirname(SCRIPTS))
 import heavy_guard  # noqa: E402
 import toolchain  # noqa: E402
 import diamond_oracle_parse as P  # noqa: E402
+from db_overrides import mux_corrections  # noqa: E402
 from machxo2_diamond_oracle import REPO, _Log  # noqa: E402
 import heavy_guard  # noqa: E402
 
@@ -100,6 +101,14 @@ def load_mux_bits(dbroot, ttype):
                 cur = None
             elif cur is not None:
                 muxes[cur].append((t[0], tuple(b for b in t[1:] if b != "-")))
+    for sink, srcs in mux_corrections("MachXO2", ttype).items():
+        d = {a: b for a, b in muxes.get(sink, [])}
+        for src, bits in srcs.items():
+            if bits is None:
+                d.pop(src, None)
+            else:
+                d[src] = tuple(bits.split())
+        muxes[sink] = list(d.items())
     with _MUX_LOCK:
         _MUX_CACHE[ttype] = (muxes, fixed)
     return muxes, fixed
@@ -663,6 +672,13 @@ def compare_target(target, targets_dir, out_root):
             i = wmap(w)
             if i["raw"]:
                 dwire_net[i["raw"]] = n["name"]
+    # global wires are not graph wires: their Diamond wires meet the lift's keys via dsu
+    dsu_net = {}
+    for n in O["nets"]:
+        for w in n["wires"]:
+            k = wmap(w).get("dsu")
+            if k:
+                dsu_net.setdefault(tuple(k), n["name"])
     for (r, c, sink, src) in pc.arcs:
         for end, nm, other in (("sink", sink, src), ("source", src, sink)):
             br = C.gkey_branch(r, c, nm)
@@ -671,9 +687,10 @@ def compare_target(target, targets_dir, out_root):
             raw = C.glob(r, c, nm)
             gk = L.gkey(r, c, nm)
             ok = C.glob(r, c, other)
-            onet = dwire_net.get(ok)
+            ok_k = L.gkey(r, c, other)
+            onet = dwire_net.get(ok) or (dsu_net.get(tuple(ok_k)) if ok_k else None)
             raw_net = dwire_net.get(raw)
-            gk_net = dwire_net.get(tuple(gk)) if gk else None
+            gk_net = (dwire_net.get(tuple(gk)) or dsu_net.get(tuple(gk))) if gk else None
             if gk is None:
                 v = "DISAGREE" if raw_net or onet else "INCONCLUSIVE"
                 why = ("dropped arc is on Diamond net " + str(onet or raw_net)) \
