@@ -1,0 +1,458 @@
+"""Extra Diamond-oracle site-field categories for machxo2_oracle_compare.py (#105 condition 2: field in the comparison).
+
+Each check returns field records {field, verdict, diamond, pluribus, src}; src = "lift" (lifter record /
+design cell) or "decode" (pc.enums / pc.words, the lift's input).  The oracle is never the lifted side.
+Verdicts: MATCH / LIFT_MISSING / LIFT_ONLY / ORACLE_ONLY / MISMATCH.  Field = "<CLASS>.<name>".
+"""
+import json
+import os
+import re
+import threading
+
+import diamond_oracle_parse as P
+
+# class prefix -> gate headline label (machxo2_gate.py)
+CLASSES = ("LUT.", "CCU2.", "WMUX.", "EBR.", "PLL.", "IOL.", "PIO.", "HIP.", "EFB.")
+_OFF = "#OFF"
+
+# ------------------------------------------------------- vendor param defaults ---
+_VDEF, _VLOCK = {}, threading.Lock()
+
+
+def vendor_defaults(module):
+    """{param: default str} from Diamond's machxo2.v synthesis model (parameters the .ncd config omits)."""
+    with _VLOCK:
+        if not _VDEF:
+            import toolchain
+            path = os.path.join(toolchain.diamond_root(), "cae_library", "synthesis", "verilog", "machxo2.v")
+            cur = None
+            with open(path) as fh:
+                for ln in fh:
+                    m = re.match(r"^module\s+(\w+)", ln)
+                    if m:
+                        cur = _VDEF.setdefault(m.group(1), {})
+                    m = re.match(r'^\s*parameter\s+(\w+)\s*=\s*"?([^";/]*?)"?\s*;', ln)
+                    if m and cur is not None:
+                        cur[m.group(1)] = m.group(2).strip()
+        return _VDEF.get(module, {})
+
+
+def segs(v):
+    """'::A=1,B=2:C=0' (value after the first ':') -> (attr dict from seg1, params dict seg2, ties dict seg3)."""
+    s = (v or "").split(":")
+    s += [""] * (4 - len(s))
+
+    def kv(t):
+        return dict(x.partition("=")[::2] for x in t.split(",") if "=" in x)
+    return kv(s[1]), kv(s[2]), kv(s[3])
+
+
+def norm(v):
+    """Compare spelling-insensitively: ints (dec/0b/0x) -> int, else the upper-cased string."""
+    if v is None:
+        return None
+    s = str(v).strip()
+    try:
+        return int(s, 0)
+    except ValueError:
+        pass
+    try:
+        return float(s)
+    except ValueError:
+        return s.upper()
+
+
+def rec(field, verdict, diamond, ours, src):
+    return {"field": field, "verdict": verdict, "diamond": diamond, "pluribus": ours, "src": src}
+
+
+def cmp_val(field, dval, ours, src, missing=False):
+    if missing or ours is None:
+        return rec(field, "LIFT_MISSING", dval, None, src)
+    return rec(field, "MATCH" if norm(dval) == norm(ours) else "MISMATCH", dval, ours, src)
+
+
+# ----------------------------------------------------- tile enum (bits.db) ---
+_ENUMS, _ELOCK = {}, threading.Lock()
+
+
+def tile_enums(dbroot, ttype):
+    """tile-type bits.db .config_enum -> {name: (default|None, {option: frozenset(bits)})}."""
+    with _ELOCK:
+        if ttype in _ENUMS:
+            return _ENUMS[ttype]
+    out, cur = {}, None
+    with open(os.path.join(dbroot, "MachXO2", "tiledata", ttype, "bits.db")) as fh:
+        for ln in fh:
+            t = ln.split()
+            if not t:
+                cur = None
+            elif t[0] == ".config_enum":
+                cur = t[1]
+                out[cur] = (t[2] if len(t) > 2 else None, {})
+            elif t[0].startswith("."):
+                cur = None
+            elif cur:
+                out[cur][1][t[0]] = frozenset(b for b in t[1:] if b != "-")
+    with _ELOCK:
+        _ENUMS[ttype] = out
+    return out
+
+
+def enum_rec(dbroot, ttype, tenum, field, ename, dval):
+    """Diamond value vs decoded tile enum, bit-pattern aware (options sharing bits are equal)."""
+    en = tile_enums(dbroot, ttype)
+    if ename not in en:
+        return rec(field, "ORACLE_ONLY", dval, f"no enum {ename} in {ttype}", "decode")
+    default, opts = en[ename]
+    ours = tenum.get(ename, default)
+    if dval not in opts:
+        return rec(field, "ORACLE_ONLY", dval, ours, "decode")
+    if ours is None:
+        return rec(field, "LIFT_MISSING", dval, None, "decode")
+    return rec(field, "MATCH" if opts[dval] == opts.get(ours) else "MISMATCH", dval, ours, "decode")
+
+
+def mux_val(v):
+    """Diamond mux field 'LSR:::LSR=#INV' -> 'INV'; 'CLK' -> 'CLK'."""
+    if v is None or v == _OFF:
+        return None
+    return "INV" if "=#INV" in v else v.split(":")[0]
+
+
+# ------------------------------------------------------------- net helpers ---
+def net_rec(field, label, dnet, ours, dnet_to_lift):
+    """Diamond pin net vs lifted pin net (nets compared through the Diamond-net -> lift-net map)."""
+    const = ours is not None and ours.startswith("1'b")
+    real = ours if not const else None
+    if dnet is None:
+        if real:
+            return rec(field, "LIFT_ONLY", f"{label}=-", f"{label}={ours}", "lift")
+        return None
+    if dnet not in dnet_to_lift:
+        return rec(field, "ORACLE_ONLY", f"{label}={dnet}", f"{label}={ours}", "lift")
+    if real is None:
+        return rec(field, "LIFT_MISSING", f"{label}={dnet}", f"{label}={ours}", "lift")
+    return rec(field, "MATCH" if dnet_to_lift[dnet] == real else "MISMATCH",
+               f"{label}={dnet}", f"{label}={ours}", "lift")
+
+
+def _depends(init, i):
+    return any(((init >> a) & 1) != ((init >> (a ^ (1 << i))) & 1) for a in range(16))
+
+
+# ----------------------------------------------------------------- SLICE ---
+def slice_extra(comp, f, r, c, sl, design, dnet_to_lift, luts, ccu_by_name):
+    """LUT pin nets, wide-mux presence/pins, CCU2 primitive cell for one Diamond SLICE."""
+    out = []
+    pins = comp["pins"]
+    ccu = comp["config"] and f.get("MODE") == "CCU2"
+    for k in (0, 1):
+        if ccu:
+            break
+        lt = luts.get(f"lut_r{r}c{c}_{sl}k{k}")
+        if lt is None:
+            continue
+        init = int(lt["init"], 2)
+        for pin, key, i in (("A", "a", 0), ("B", "b", 1), ("C", "c", 2), ("D", "d", 3)):
+            dnet, ours = pins.get(f"{pin}{k}"), lt[key]
+            if dnet is None and not _depends(init, i):
+                continue
+            x = net_rec("LUT.pin", f"{pin}{k}", dnet, ours, dnet_to_lift)
+            if x:
+                out.append(x)
+        x = net_rec("LUT.pin", f"F{k}", pins.get(f"F{k}"), lt["z"], dnet_to_lift) \
+            if f.get(f"F{k}", _OFF) != _OFF else None
+        if x:
+            out.append(x)
+    for k in (0, 1):
+        want = f.get(f"OFX{k}", _OFF) != _OFF
+        have = luts.get(f"ofx{k}_r{r}c{c}_{sl}")
+        if not want and have is None:
+            continue
+        if want and have is None:
+            out.append(rec("WMUX.present", "LIFT_MISSING", f"OFX{k}", None, "lift"))
+            continue
+        if have is not None and not want:
+            out.append(rec("WMUX.present", "LIFT_ONLY", None, f"OFX{k}", "lift"))
+            continue
+        out.append(rec("WMUX.present", "MATCH", f"OFX{k}", f"OFX{k}", "lift"))
+        for lab, dn, key in ((f"M{k}", pins.get(f"M{k}"), "c"), (f"OFX{k}", pins.get(f"OFX{k}"), "z")):
+            x = net_rec("WMUX.pin", lab, dn, have[key], dnet_to_lift)
+            if x:
+                out.append(x)
+    if ccu:
+        cc = ccu_by_name.get(f"r{r}c{c}_{sl}")
+        s0 = re.match(r"^:S0=0x([0-9a-fA-F]+),S1=0x([0-9a-fA-F]+)", f.get("CCU2", ""))
+        inj = segs(f.get("CCU2", ""))[1] if f.get("CCU2", "").count(":") >= 2 else {}
+        if cc is None:
+            out.append(rec("CCU2.cell", "LIFT_MISSING", "CCU2", None, "lift"))
+        else:
+            out.append(rec("CCU2.cell", "MATCH", "CCU2", "CCU2D", "lift"))
+            for k in (0, 1):
+                dh = int(s0.group(1 + k), 16)
+                out.append(cmp_val("CCU2.INIT", f"0x{dh:04X}", f"0x{int(cc[f'init{k}'], 2):04X}", "lift"))
+                out.append(cmp_val("CCU2.INJECT", "YES" if inj.get(f"INJECT1_{k}") == "YES" else "NO",
+                                   "YES" if cc[f"inject{k}"] else "NO", "lift"))
+                ins = cc[f"ins{k}"]
+                for pin in "ABCD":
+                    x = net_rec("CCU2.pin", f"{pin}{k}", pins.get(f"{pin}{k}"), ins.get(pin), dnet_to_lift)
+                    if x:
+                        out.append(x)
+            x = net_rec("CCU2.pin", "FCO", pins.get("FCO"), cc["cout"], dnet_to_lift)
+            if x:
+                out.append(x)
+            for k in (0, 1):
+                x = net_rec("CCU2.pin", f"F{k}", pins.get(f"F{k}"), cc[f"s{k}"], dnet_to_lift)
+                if x:
+                    out.append(x)
+    return out
+
+
+# ------------------------------------------------------------------- EBR ---
+def ebr_fields(comp, blocks, dnet_to_lift):
+    f = P.config_fields(comp["config"])
+    mode = f.get("MODE")
+    out = []
+    ms = re.match(r"^EBR_R(\d+)C(\d+)$", comp["site"] or "")
+    r, c = int(ms.group(1)), int(ms.group(2)) - 1
+    blk = [b for b in blocks if b["block"].startswith(f"R{r}C")
+           and abs(int(b["block"].split("C")[1]) - c) <= 2]
+    if len(blk) != 1:
+        return [rec("EBR.present", "LIFT_MISSING", comp["site"], f"{len(blk)} blocks near", "lift")]
+    b = blk[0]
+    if b["prim"] is None:
+        return [rec("EBR.present", "LIFT_MISSING", comp["site"], "; ".join(b["not_lifted"]), "lift")]
+    want_prim = {"SP8KC": "DP8KC"}.get(mode, mode)
+    out.append(rec("EBR.mode", "MATCH" if want_prim == b["prim"] else "MISMATCH", mode, b["prim"], "lift"))
+    if b["prim"] == "FIFO8KB" or want_prim != b["prim"]:
+        return out
+    _a, params, _t = segs(f.get(mode, ""))
+    dflt = vendor_defaults(mode)
+    lp = b["params"]
+    rename = {}
+    if mode == "SP8KC":
+        rename = {"DATA_WIDTH": "DATA_WIDTH_A", "WRITEMODE": "WRITEMODE_A", "REGMODE": "REGMODE_A",
+                  "CSDECODE": "CSDECODE_A"}
+    keys = [k for k in dflt if not k.startswith("INITVAL") and k != "INIT_DATA"]
+    for k in keys:
+        dv = params.get(k, dflt[k])
+        lk = rename.get(k, k)
+        if k == "WID":
+            continue
+        if lk not in lp:
+            if mode == "SP8KC" and k.endswith("_B"):
+                continue
+            out.append(rec(f"EBR.{k}", "LIFT_MISSING", dv, None, "lift"))
+            continue
+        out.append(cmp_val(f"EBR.{k}", dv, lp[lk], "lift"))
+    if "WID" in params:
+        out.append(cmp_val("EBR.WID", params["WID"], b.get("wid"), "lift"))
+    for pin, d in b["pins"].items():
+        dn = comp["pins"].get(pin)
+        x = net_rec("EBR.pin", pin, dn, d["net"], dnet_to_lift) if d["dir"] == "in" or dn else None
+        if x:
+            out.append(x)
+    return out
+
+
+# ------------------------------------------------------------------- PLL ---
+def pll_fields(comp, cells, dnet_to_lift):
+    f = P.config_fields(comp["config"])
+    _a, params, _t = segs(f.get("EHXPLLJ", ""))
+    dflt = vendor_defaults("EHXPLLJ")
+    side = "L" if (comp["site"] or "").startswith("L") else "R"
+    cand = [x for x in cells if x["side"] == side]
+    if len(cand) != 1:
+        return [rec("PLL.present", "LIFT_MISSING", comp["site"], f"{len(cand)} lifted EHXPLLJ", "lift")]
+    cl = cand[0]
+    out = [rec("PLL.present", "MATCH", comp["site"], cl["name"], "lift")]
+    lp = cl["params"]
+    for k in sorted(set(dflt) | set(params)):
+        dv = params.get(k, dflt.get(k))
+        if k not in lp:
+            if dv is not None and norm(dv) != norm(dflt.get(k)):
+                out.append(rec(f"PLL.{k}", "LIFT_MISSING", dv, None, "lift"))
+            continue
+        out.append(cmp_val(f"PLL.{k}", dv, lp[k], "lift"))
+    for pin, d in cl["pins"].items():
+        dn = comp["pins"].get(pin)
+        x = net_rec("PLL.pin", pin, dn, d.get("net"), dnet_to_lift)
+        if x:
+            out.append(x)
+    return out
+
+
+# --------------------------------------------------------------- IOLOGIC ---
+_IOL_ENUMS = (("MODE", "MODE"), ("CLKIMUX", "CLKIMUX"), ("CLKOMUX", "CLKOMUX"), ("LSRMUX", "LSRMUX"),
+              ("LSRIMUX", "LSRIMUX"), ("LSROMUX", "LSROMUX"), ("TSMUX", "TSMUX"), ("CEIMUX", "CEIMUX"),
+              ("CEOMUX", "CEOMUX"))
+_IOL_REG = {"FF": ("FF.INREGMODE", "FF.REGSET"), "OUTREG": ("OUTREG.OUTREGMODE", "OUTREG.REGSET"),
+            "TSREG": ("TSREG.OUTREGMODE", "TSREG.REGSET")}
+
+
+def iol_fields(comp, dbroot, pc, rc, io_cells):
+    r, c, letter = rc
+    f = P.config_fields(comp["config"])
+    tt = pc.tile_type.get((r, c))
+    tenum = pc.enums.get((r, c), {})
+    out = []
+    if tt is None or not tt.startswith("PIC_"):
+        return [rec("IOL.tile", "MISMATCH", comp["site"], tt, "decode")]
+    pre = f"IOLOGIC{letter}."
+    for lab, en in _IOL_ENUMS:
+        v = mux_val(f.get(lab)) if lab != "MODE" else f.get("MODE")
+        if v is None:
+            continue
+        out.append(enum_rec(dbroot, tt, tenum, f"IOL.{lab}", pre + en, v))
+    # GSR sits in the mode param segment of the mode's own field, or as a top-level field
+    gsr = f.get("GSR")
+    if gsr and gsr != _OFF:
+        out.append(enum_rec(dbroot, tt, tenum, "IOL.GSR", pre + "GSR", gsr))
+    mname = f.get("MODE")
+    if mname in f:
+        _a, mp, _t = segs(f[mname])
+        if "LVDS71" in mp:
+            out.append(enum_rec(dbroot, tt, tenum, "IOL.LVDS71", f"{pre}{mname}.LVDS71", mp["LVDS71"]))
+    for reg, (emode, eset) in _IOL_REG.items():
+        if f.get(reg, _OFF) == _OFF:
+            continue
+        _a, rp, _t = segs(f[reg])
+        out.append(enum_rec(dbroot, tt, tenum, f"IOL.{reg}.REGSET", pre + eset, rp.get("REGSET", "RESET")))
+        out.append(enum_rec(dbroot, tt, tenum, f"IOL.{reg}.REGMODE", pre + emode, rp.get("INREGMODE", "FF")))
+        if "SRMODE" in rp:
+            out.append(enum_rec(dbroot, tt, tenum, f"IOL.{reg}.SRMODE", pre + "SRMODE", rp["SRMODE"]))
+    cell = io_cells.get((r, c, letter))
+    mode = f.get("MODE")
+    if cell is None:
+        out.append(rec("IOL.cell", "LIFT_MISSING", mode, None, "lift"))
+    else:
+        ok = cell["prim"] != "UNSUPPORTED"
+        out.append(rec("IOL.cell", "MATCH" if ok else "LIFT_MISSING", mode, cell["prim"], "lift"))
+    return out
+
+
+# -------------------------------------------------------------------- PIO ---
+def pio_fields(comp, dbroot, pc, rc, ghostfix):
+    r, c, letter = rc
+    f = P.config_fields(comp["config"])
+    tt = pc.tile_type.get((r, c))
+    tenum = ghostfix(pc.enums.get((r, c), {}))
+    if tt is None or not tt.startswith("PIC_"):
+        return [rec("PIO.tile", "MISMATCH", comp["site"], tt, "decode")]
+    pre = f"PIO{letter}."
+    _a, ib, _t = segs(f.get("IOBUF", ""))
+    out = []
+    for k in ("PULLMODE", "DRIVE", "SLEWRATE", "OPENDRAIN"):
+        if k in ib:
+            out.append(enum_rec(dbroot, tt, tenum, f"PIO.{k}", pre + k, ib[k]))
+        elif k == "OPENDRAIN":
+            out.append(enum_rec(dbroot, tt, tenum, "PIO.OPENDRAIN", pre + k, "OFF"))
+    if ib.get("HYSTERESIS", "NA") != "NA":
+        out.append(enum_rec(dbroot, tt, tenum, "PIO.HYSTERESIS", pre + "HYSTERESIS", ib["HYSTERESIS"]))
+    if "CLAMP" in ib:
+        out.append(enum_rec(dbroot, tt, tenum, "PIO.CLAMP", pre + "CLAMP", {"ON": "OFF"}.get(ib["CLAMP"], ib["CLAMP"])))
+    has_in = f.get("PADDI", _OFF) != _OFF
+    has_out = f.get("DATAMUX", _OFF) != _OFF
+    ours_bt = tenum.get(pre + "BASE_TYPE")
+    if "IO_TYPE" in ib:
+        want = ib["IO_TYPE"]
+        if ours_bt is None:
+            out.append(rec("PIO.IO_TYPE", "LIFT_MISSING", want, None, "decode"))
+        else:
+            out.append(rec("PIO.IO_TYPE", "MATCH" if ours_bt.split("_", 1)[-1] == want else "MISMATCH",
+                           want, ours_bt, "decode"))
+    if has_in or has_out:
+        want = "BIDIR" if has_in and has_out else "INPUT" if has_in else "OUTPUT"
+        if ours_bt is None:
+            out.append(rec("PIO.dir", "LIFT_MISSING", want, None, "decode"))
+        else:
+            out.append(rec("PIO.dir", "MATCH" if ours_bt.split("_", 1)[0] == want else "MISMATCH", want, ours_bt,
+                           "decode"))
+    for lab, ename, dval, ours in (
+            ("DATAMUX", None, f.get("DATAMUX"),
+             "IOLDO" if "IOLDO" in (tenum.get(pre + "DATAMUX_ODDR"), tenum.get(pre + "DATAMUX_OREG")) else "PADDO"),
+            ("TRIMUX", None, (f.get("TRIMUX") or "").split(":")[0] or None,
+             "IOLTO" if tenum.get(pre + "TRIMUX_TSREG") == "IOLTO" else "PADDT"),
+            ("PGMUX", pre + "PGMUX", f.get("PGMUX"), None)):
+        if dval in (None, _OFF):
+            continue
+        if ename:
+            out.append(enum_rec(dbroot, tt, tenum, f"PIO.{lab}", ename, dval))
+        else:
+            out.append(rec(f"PIO.{lab}", "MATCH" if dval == ours else "MISMATCH", dval, ours, "decode"))
+    return out
+
+
+# ------------------------------------------------------- hard IP / config ---
+# Diamond comp type -> (enum prefix | None, {Diamond param: decoded enum suffix}, vendor module)
+_HIP = {
+    "OSC": ("OSCH", {"NOM_FREQ": "NOM_FREQ"}, "OSCH"),
+    "SED": ("SED", {"SED_CLK_FREQ": "CLK_FREQ"}, "SEDFA"),
+    "PCNTR": ("PCNTR", {"STDBYOPT": "STDBYOPT", "TIMEOUT": "TIMEOUT", "WAKEUP": "WAKEUP", "POROFF": "POROFF"},
+              "PCNTR"),
+    "JTAG": ("JTAG", {"ER1": "ER1", "ER2": "ER2"}, "JTAGF"),
+}
+
+
+def all_enums(pc, prefix):
+    out = {}
+    for en in pc.enums.values():
+        for k, v in en.items():
+            if k.startswith(prefix + "."):
+                out[k[len(prefix) + 1:]] = v
+    return out
+
+
+def hip_fields(comp, pc):
+    t = comp["type"]
+    f = P.config_fields(comp["config"])
+    out = []
+    if t == "GSR":
+        have = all_enums(pc, "GSR")
+        out.append(cmp_val("HIP.GSR.GSRMODE", f.get("GSRMODE"), have.get("GSRMODE"), "decode"))
+        return out
+    if t.endswith("CLKDIV"):
+        have = all_enums(pc, comp["site"])
+        mode = f.get("MODE", "CLKDIVC")
+        _a, p, _t = segs(f.get(mode, ""))
+        dv = p.get("DIV", vendor_defaults(mode).get("DIV", "2.0"))
+        out.append(cmp_val("HIP.CLKDIV.DIV", dv, have.get("DIV"), "decode"))
+        return out
+    if t in _HIP:
+        pref, pm, mod = _HIP[t]
+        have = all_enums(pc, pref)
+        mode = f.get("MODE", mod)
+        _a, p, _t = segs(f.get(mode, ""))
+        dflt = vendor_defaults(mod)
+        if not have:
+            return [rec(f"HIP.{t}.present", "LIFT_MISSING", t, None, "decode")]
+        out.append(rec(f"HIP.{t}.present", "MATCH", t, pref, "decode"))
+        for dk, ek in pm.items():
+            if dk not in p and dk not in dflt:
+                continue
+            dv = p.get(dk, dflt.get(dk))
+            out.append(cmp_val(f"HIP.{t}.{dk}", dv, have.get(ek), "decode"))
+        return out
+    # no lifter record, no decoded enum surfaced by the lift for this primitive
+    return [rec(f"HIP.{t}.present", "LIFT_MISSING", f.get("MODE", t), None, "lift")]
+
+
+def efb_fields(comp, pc):
+    import efb_decode
+    f = P.config_fields(comp["config"])
+    _a, p, _t = segs(f.get("EFB", ""))
+    dflt = vendor_defaults("EFB")
+    rows = [(sel, "", len(pl), pl) for sel, pl in pc.efb_blocks.items()]
+    attrs, _unex, _notes = efb_decode.decode(rows)
+    out = []
+    spi_on = p.get("EFB_SPI") == "ENABLED"
+    for k in sorted(set(p) | {"EFB_I2C1", "EFB_I2C2", "EFB_SPI", "EFB_TC", "EFB_UFM", "EFB_WB_CLK_FREQ"}):
+        dv = p.get(k, dflt.get(k))
+        if k.startswith("SPI_") and not spi_on:
+            continue
+        out.append(cmp_val(f"EFB.{k}", dv, attrs.get(k), "lift"))
+    if spi_on:
+        for k in sorted(k for k in attrs if k.startswith("SPI_") and k not in p):
+            out.append(cmp_val(f"EFB.{k}", dflt.get(k), attrs[k], "lift"))
+    return out
