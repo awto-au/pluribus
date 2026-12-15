@@ -408,22 +408,33 @@ class MachXO2Lift:
     _PAD_WIRE = re.compile(r"JPADD[IO][A-D]_PIO$")
 
     _VPTX = re.compile(r"G_VPTX0([0-7])00")
+    _BRANCH_HPBX = re.compile(r"BRANCH_HPBX0([0-7])00")
+
+    def _ud_conns(self):
+        if getattr(self, "_ud_cache", None) is None:
+            from native_trellis.globalise import generate_global_info
+            self._ud_cache = generate_global_info(self.chip.get_max_row(), self.chip.get_max_col())["ud_conns"]
+        return self._ud_cache
+
+    def _tap_carrier(self, col, n):
+        """Column carrying spine n for a tile at `col` (carrier k serves tiles k-1..k+2, i.e.
+        k in col-2..col+1); the edge column 0 carries six spines, so an interior carrier wins."""
+        ud = self._ud_conns()
+        cands = [cc for cc in (col - 2, col - 1, col, col + 1) if 0 <= cc < len(ud) and n in ud[cc]]
+        interior = [cc for cc in cands if cc > 0]
+        return (interior or cands or [None])[0]
 
     def _vptx_tap_key(self, row, col, name):
-        """G_VPTX0n00 in a tile whose column does not carry spine n: the wire is the
-        spine vertical of the carrying column in the tap group col-2..col+1
-        (same search as BRANCH_HPBX; Diamond HPBX at C+1 <- VPTX at C, #109)."""
+        """G_VPTX0n00 in a tile whose column does not carry spine n: the spine vertical of
+        the carrying column in the tap group (Diamond HPBX at C+1 <- VPTX at C, #109)."""
         mv = self._VPTX.fullmatch(name)
         if mv is None:
             return None
-        from native_trellis.globalise import generate_global_info
-        ud = generate_global_info(self.chip.get_max_row(), self.chip.get_max_col())["ud_conns"]
-        for cc in (col - 2, col - 1, col, col + 1):
-            if 0 <= cc < len(ud) and int(mv.group(1)) in ud[cc]:
-                g = self.rg.globalise_net(row, cc, name)
-                if g.loc.x >= 0 and g.loc.y >= 0:
-                    return (g.loc.x, g.loc.y, g.id)
-        return None
+        cc = self._tap_carrier(col, int(mv.group(1)))
+        if cc is None:
+            return None
+        g = self.rg.globalise_net(row, cc, name)
+        return (g.loc.x, g.loc.y, g.id) if g.loc.x >= 0 and g.loc.y >= 0 else None
 
     def _global_family_key(self, row, col, name):
         if not name.startswith("G_"):
@@ -511,6 +522,13 @@ class MachXO2Lift:
                             # opposite letters -- one physical wire, two keys.
                             # That is what stranded top-edge pads 85 and 86.
                             return self._v02_alias(gc.loc.x, gc.loc.y, gc.id)
+            # The port takes the first carrier in col-2..col+1, which is the edge column 0
+            # (all spines) for cols 1-2; Diamond serves them from the interior carrier (#109).
+            mb = self._BRANCH_HPBX.fullmatch(name)
+            if mb and g.loc.x == 0:
+                cc = self._tap_carrier(col, int(mb.group(1)))
+                if cc:
+                    return (cc, g.loc.y, g.id)
             # Main return
             return self._v02_alias(g.loc.x, g.loc.y, g.id)
 
@@ -1578,16 +1596,15 @@ class MachXO2Lift:
                 applied += 1
         return applied + self.apply_clock_bridges(dsu, nat)
 
-    _ECLKSYNC_FC = re.compile(r"^(.*)ECLKI(\d)_ECLKSYNC$")
     _PLLREFCS_FC = re.compile(r"^(.*)CLK0_PLLREFCS$")
 
     def apply_clock_bridges(self, dsu, nat):
-        """Clock-path chains whose middle wires are not DSU nodes (#109).
+        """Clock-path links that are not DB arcs or DSU-node fixed conns (#109).
         - dedicated pad -> PLL ref feeds missing from the tile DB (db_overrides.DEVICE_LINKS);
-        - ECLKSYNC ECLKIn -> JQ(4+n) (fixed conns) only when ECLKIn is fed from the
-          ECLKBRIDGECS (JECLKBRGn): the router passes through the unused cell;
-        - PLLREFCS REFCLK0 -> CLKI_PLL (fixed conns) only when REFCLK1 is unused:
-          an instantiated cell uses CLK1 and splits the nets in Diamond's netlist."""
+        - PLLREFCS REFCLK0 -> CLKI_PLL (fixed-conn chain, middle wires not nodes) only while
+          REFCLK1 is unused: an instantiated cell routes CLK1 and splits the nets in Diamond's netlist.
+        Not bridged: ECLKSYNC ECLKI -> JQ; a ECLKSYNCA cell and the router's pass-through decode
+        bit-identically (globals2/ecs_sync vs eclkbridgecs), so either choice fuses or splits one of them."""
         from native_trellis import tiledb
         import db_overrides
         n = 0
@@ -1596,21 +1613,10 @@ class MachXO2Lift:
                 dsu.union(tuple(a), tuple(b))
                 n += 1
         for tname, (row, col) in nat.geom.tile_rc.items():
-            ttype = nat.geom.tile_type[tname]
-            if ttype not in ("PIC_T_DUMMY_VIQ", "GPLL_L0", "GPLL_R0") and not ttype.startswith("PIC_B"):
+            if nat.geom.tile_type[tname] not in ("GPLL_L0", "GPLL_R0"):
                 continue
-            _m, fixed = tiledb.load_tiletype(nat.db_root, nat.family, ttype)
-            names = {x for pair in fixed for x in pair}
-            for nm in names:
-                me = self._ECLKSYNC_FC.match(nm)
-                if me:
-                    pfx, i = me.group(1), me.group(2)
-                    ki = self.gkey(row, col, f"{pfx}ECLKI{i}")
-                    kb = self.gkey(row, col, f"{pfx}JECLKBRG{i}")
-                    kq = self.gkey(row, col, f"{pfx}JQ{4 + int(i)}")
-                    if ki in dsu.p and kb in dsu.p and kq in dsu.p and dsu.find(ki) == dsu.find(kb):
-                        dsu.union(ki, kq)
-                        n += 1
+            _m, fixed = tiledb.load_tiletype(nat.db_root, nat.family, nat.geom.tile_type[tname])
+            for nm in {x for pair in fixed for x in pair}:
                 mp = self._PLLREFCS_FC.match(nm)
                 if mp:
                     pfx = mp.group(1)

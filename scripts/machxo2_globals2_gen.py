@@ -9,6 +9,7 @@ Minimal pairs (LCMXO2-1200HC-5TG100C, pads LOCATEd; clkN = N independent pad clo
   noclk                     negative control: no clock anywhere (is the tap enable bit clear?)
   ecs_sync                  ECLKBRIDGECS -> ECLKSYNCA(STOP=0) -> FF (cell instantiated)
   dcca_ce                   DCCA with a pad CE (vs CE=1 in old target dcca)
+  pllrefcs_same             PLLREFCS with CLK1 tied to the same pad (is the REFCLK1 arc still present?)
 """
 import os
 import sys
@@ -43,7 +44,7 @@ def noclk():
 def ecs_sync():
     ports = ["input wire clk", "output wire q"]
     names = [("clk", 88), ("q", PINS[0])]
-    body = ("wire gnd = 1'b0, ecs, eclk;\n"
+    body = ("wire gnd = 1'b0;\nwire ecs, eclk;\n"
             "ECLKBRIDGECS u0 (.CLK0(clk), .CLK1(clk), .SEL(gnd), .ECSOUT(ecs));\n"
             "ECLKSYNCA u1 (.ECLKI(ecs), .STOP(gnd), .ECLKO(eclk));\n"
             "reg qr; always @(posedge eclk) qr <= ~qr;\nassign q = qr;\n")
@@ -58,7 +59,21 @@ def dcca_ce():
     return ports, names, body
 
 
-KINDS = {"clk1": lambda: clkn(1), "clk2": lambda: clkn(2), "clk3": lambda: clkn(3), "clk5": lambda: clkn(5),
+def pllrefcs_same():
+    ports = ["input wire clk", "output wire q"]
+    names = [("clk", 88), ("q", PINS[0])]
+    body = ("wire gnd = 1'b0, vcc = 1'b1;\nwire ref, op, lk;\n"
+            "PLLREFCS u_ref (.CLK0(clk), .CLK1(clk), .SEL(gnd), .PLLCSOUT(ref));\n"
+            "EHXPLLJ #(.CLKOP_DIV(1), .CLKFB_DIV(1), .CLKI_DIV(1), .FEEDBK_PATH(\"CLKOP\"), .CLKOP_ENABLE(\"ENABLED\")) u_pll (\n"
+            "    .CLKI(ref), .CLKFB(op), .RST(gnd), .STDBY(gnd), .RESETM(gnd), .RESETC(gnd), .RESETD(gnd),\n"
+            "    .PHASESEL1(gnd), .PHASESEL0(gnd), .PHASEDIR(gnd), .PHASESTEP(gnd), .LOADREG(gnd),\n"
+            "    .PLLWAKESYNC(gnd), .ENCLKOP(vcc), .ENCLKOS(gnd), .ENCLKOS2(gnd), .ENCLKOS3(gnd),\n"
+            "    .CLKOP(op), .LOCK(lk));\n"
+            "reg qr; always @(posedge clk) qr <= lk;\nassign q = qr;\n")
+    return ports, names, body
+
+
+KINDS = {"pllrefcs_same": pllrefcs_same, "clk1": lambda: clkn(1), "clk2": lambda: clkn(2), "clk3": lambda: clkn(3), "clk5": lambda: clkn(5),
          "clk8": lambda: clkn(8), "noclk": noclk, "ecs_sync": ecs_sync, "dcca_ce": dcca_ce}
 
 

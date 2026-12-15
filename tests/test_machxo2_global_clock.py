@@ -2,7 +2,6 @@
 
   * G_VPTX0n00 in a tile whose column does not carry spine n is the carrying column's
     spine vertical (tap group col-2..col+1, same search as BRANCH_HPBX).
-  * ECLKSYNC ECLKIn -> JQ(4+n) is bridged only when ECLKIn is fed from the ECLKBRIDGECS.
   * PLLREFCS REFCLK0 -> CLKI_PLL is bridged only while REFCLK1 is unused.
   * Dedicated pad -> PLL reference feed comes from db_overrides.DEVICE_LINKS.
 """
@@ -35,9 +34,7 @@ def test_vptx_resolves_in_every_tap_column(L):
         for col in range(1, L.chip.get_max_col()):
             key = L.gkey(5, col, name)
             assert key is not None, (name, col)
-            carrier = [c for c in (col - 2, col - 1, col, col + 1) if 0 <= c < len(ud) and n in ud[c]]
-            own = [col] if n in ud[col] else carrier
-            assert L.gkey(5, own[0], name) == key
+            assert n in ud[key[0]] and col - 2 <= key[0] <= col + 1, (name, col, key)
 
 
 def test_vptx_diamond_case_spine0_tile_col7(L):
@@ -52,24 +49,6 @@ def _dsu(L, keys, pairs=()):
     for a, b in pairs:
         d.union(a, b)
     return d
-
-
-def _eclk_keys(L, n=0):
-    pt = next(t for t, (r, c) in L.chip._native.geom.tile_rc.items()
-              if L.chip._native.geom.tile_type[t] == "PIC_T_DUMMY_VIQ")
-    r, c = L.chip._native.geom.tile_rc[pt]
-    return [L.gkey(r, c, f"S1_{w}") for w in (f"ECLKI{n}", f"JECLKBRG{n}", f"JINECK{n}", f"JQ{4 + n}")]
-
-
-def test_eclksync_bridged_only_from_eclkbridgecs(L):
-    nat = L.chip._native
-    ki, kb, kp, kq = _eclk_keys(L, 0)
-    fed = _dsu(L, [ki, kb, kq], [(ki, kb)])
-    L.apply_clock_bridges(fed, nat)
-    assert fed.find(ki) == fed.find(kq)
-    pad = _dsu(L, [ki, kp, kq], [(ki, kp)])
-    L.apply_clock_bridges(pad, nat)
-    assert pad.find(ki) != pad.find(kq)
 
 
 def test_pllrefcs_bridge_needs_refclk1_unused(L):
@@ -91,3 +70,10 @@ def test_pad_to_pll_ref_link_comes_from_overrides(L):
     d = _dsu(L, [a, b])
     L.apply_clock_bridges(d, L.chip._native)
     assert d.find(a) == d.find(b)
+
+
+def test_branch_hpbx_cols_1_to_4_share_the_interior_carrier(L):
+    # Diamond: R4C3_VPTX0100 (graph col 2) -> HPBX0100 at C4 -> CLK of graph cols 1..4 (pll3dom
+    # R1C2_JCLK1, clk5 R4C4/R4C5); the port's col-2 search keys cols 1-2 on the edge column 0
+    keys = {L.gkey(4, c, "BRANCH_HPBX0100") for c in (1, 2, 3, 4)}
+    assert keys == {(2, 4, "BRANCH_HPBX0100")}
