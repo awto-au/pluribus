@@ -18,6 +18,8 @@ import subprocess
 import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import machxo2_oracle_fields as XF  # noqa: E402
 DIRS = {
     "old": ("diamond-fuzz/targets", "corpus/machxo2/diamond-fuzz"),
     "constructs": ("corpus/machxo2/constructs",) * 2,
@@ -44,6 +46,12 @@ def headline(s):
                      ("reg_lsr", "FF#.lift.lsr"), ("reg_d", "FF#.lift.d")):
         f = _field(s, fld)
         out[key] = (f.get("MATCH", 0), sum(f.values()))
+    for cls in XF.CLASSES:       # new site-field classes (#105 scoring extension)
+        c = {}
+        for k, v in s["site_field_verdicts"].items():
+            if k.startswith(cls):
+                c[k.rsplit(":", 1)[1]] = c.get(k.rsplit(":", 1)[1], 0) + v
+        out[cls.rstrip(".")] = (c.get("MATCH", 0), sum(c.values()))
     return out
 
 

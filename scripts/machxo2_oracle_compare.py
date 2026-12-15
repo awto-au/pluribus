@@ -33,6 +33,7 @@ import toolchain  # noqa: E402
 import diamond_oracle_parse as P  # noqa: E402
 from db_overrides import mux_corrections  # noqa: E402
 import db_overrides  # noqa: E402
+import machxo2_oracle_fields as XF  # noqa: E402
 from machxo2_diamond_oracle import REPO, _Log  # noqa: E402
 import heavy_guard  # noqa: E402
 
@@ -345,6 +346,73 @@ def dwire(w):
     return r, c - COL_BIAS, nm
 
 
+_IODB = {}
+
+
+def pad_sites(package):
+    """package pin -> (row, col, pio letter) from the vendored iodb."""
+    if package not in _IODB:
+        with open(os.path.join(os.environ["TRELLIS_DBROOT"], "MachXO2", DEVICE, "iodb.json")) as fh:
+            _IODB.update({p: {k: (v["row"], v["col"], v["pio"]) for k, v in m.items()}
+                          for p, m in json.load(fh)["packages"].items()})
+    return _IODB[package]
+
+
+def extra_site_fields(C, O, pc, design, dnet_to_lift, res):
+    """EBR / PLL / IOLOGIC / PIO / EFB / hard-IP field categories (machxo2_oracle_fields.py)."""
+    L, dbroot = C.L, os.environ["TRELLIS_DBROOT"]
+
+    def resolve(rr, cc, w):
+        k = L.gkey(rr, cc, w)
+        return design.net_name.get(design.dsu.find(k)) if k is not None and k in design.dsu.p else None
+
+    from lifters import machxo2_ebr, machxo2_pll, machxo2_ioddr
+    pads = pad_sites(O["package"])
+    pio_of = {}          # (diamond tile, letter) -> (row, col, letter)
+    for comp in O["comps"]:
+        if comp["type"] == "PIO" and comp["site"] in pads:
+            pio_of[(comp["tile"], pads[comp["site"]][2])] = pads[comp["site"]]
+    types = {c_["type"] for c_ in O["comps"]}
+    blocks = machxo2_ebr.blocks(pc, L, resolve, dbroot) if "EBR" in types else []
+    plls = []
+    if "PLL" in types:
+        for cl in machxo2_pll.cells(pc, L, design, resolve, dbroot):
+            rr, cc = (int(x) for x in re.match(r"^R(\d+)C(\d+)$", cl["name"]).groups())
+            tt = pc.tile_type[(rr, cc)]
+            plls.append({**cl, "side": "L" if tt.endswith("L0") or "_L" in tt else "R"})
+    io_cells = {}
+    if any(t.endswith("IOLOGIC") for t in types):
+        for cl in machxo2_ioddr.cells(pc, resolve, lambda *_a: None, lambda *_a: None, dbroot):
+            m = re.match(r"^R(\d+)C(\d+)_IOLOGIC([A-D])$", cl["name"])
+            io_cells[(int(m.group(1)), int(m.group(2)), m.group(3))] = cl
+    for comp in O["comps"]:
+        t = comp["type"]
+        if t == "SLICE":
+            continue
+        try:
+            if t == "EBR":
+                fl = XF.ebr_fields(comp, blocks, dnet_to_lift)
+            elif t == "PLL":
+                fl = XF.pll_fields(comp, plls, dnet_to_lift)
+            elif t == "PIO":
+                if comp["site"] not in pads:
+                    continue
+                fl = XF.pio_fields(comp, dbroot, pc, pads[comp["site"]], ML._correct_pio_iostandard)
+            elif t.endswith("IOLOGIC"):
+                rc = pio_of.get((comp["tile"], comp["site"][-1]))
+                if rc is None:
+                    fl = [XF.rec("IOL.tile", "ORACLE_ONLY", comp["site"], "no twin PIO", "decode")]
+                else:
+                    fl = XF.iol_fields(comp, dbroot, pc, rc, io_cells)
+            elif t == "EFB":
+                fl = XF.efb_fields(comp, pc)
+            else:
+                fl = XF.hip_fields(comp, pc)
+        except Exception as e:  # noqa: BLE001 -- one bad comp must not hide the rest; recorded as a verdict
+            fl = [XF.rec(f"{t}.extract_error", "ORACLE_ONLY", comp["site"], f"{type(e).__name__}: {e}", "lift")]
+        res["sites"].append({"comp": comp["name"], "site": comp["site"], "type": t, "fields": fl})
+
+
 # ------------------------------------------------------------- comparison ---
 def compare_target(target, targets_dir, out_root):
     C = ctx()
@@ -633,6 +701,7 @@ def compare_target(target, targets_dir, out_root):
 
     # ---- sites --------------------------------------------------------------
     luts = {lt["name"]: lt for lt in design.luts}
+    ccu_by_name = {cc["name"]: cc for cc in design.ccu2}
     ffs = {ff["name"]: ff for ff in design.ffs}
     for comp in O["comps"]:
         if comp["type"] != "SLICE":
@@ -672,15 +741,12 @@ def compare_target(target, targets_dir, out_root):
         if has_ff:
             enum_cmp("REGMODE", f"SLICE{sl}.REGMODE", f["REGMODE"])
             enum_cmp("GSR", f"SLICE{sl}.GSR", f["GSR"])
-            enum_cmp("CEMUX", f"SLICE{sl}.CEMUX", f["CEMUX"])
-            enum_cmp("CLKMUX", f"CLK{si}.CLKMUX", f["CLKMUX"])
+            enum_cmp("CEMUX", f"SLICE{sl}.CEMUX", XF.mux_val(f["CEMUX"]))
+            enum_cmp("CLKMUX", f"CLK{si}.CLKMUX", XF.mux_val(f["CLKMUX"]))
             enum_cmp("SRMODE", f"LSR{si}.SRMODE", f["SRMODE"])
             enum_cmp("LSRONMUX", f"LSR{si}.LSRONMUX", f["LSRONMUX"])
             if f.get("LSRMUX", "#OFF") != "#OFF":
-                # Diamond spells an inverted LSR as "LSR:::LSR=#INV" (field split on
-                # first ':'); decoded bit LSRn.LSRMUX INV is the same setting.
-                enum_cmp("LSRMUX", f"LSR{si}.LSRMUX",
-                         "INV" if "=#INV" in f["LSRMUX"] else f["LSRMUX"])
+                enum_cmp("LSRMUX", f"LSR{si}.LSRMUX", XF.mux_val(f["LSRMUX"]))
         if f.get("MODE") == "CCU2":
             cc = f.get("CCU2", "")
             inj = dict(kv.split("=") for kv in cc.split(":")[2].split(",") if kv) \
@@ -759,8 +825,10 @@ def compare_target(target, targets_dir, out_root):
                 else:
                     v = "MATCH" if dnet_to_lift[dnet] == ours else "MISMATCH"
                 fld(f"FF{j}.lift.{key}", v, dnet, ours)
+        fields.extend(XF.slice_extra(comp, f, r, c, sl, design, dnet_to_lift, luts, ccu_by_name))
         res["sites"].append({"comp": comp["name"], "site": comp["site"],
                              "fields": fields})
+    extra_site_fields(C, O, pc, design, dnet_to_lift, res)
 
     # ---- gkey workarounds ---------------------------------------------------
     split_nets = {n["net"] for n in res["nets"] if n["lift_classes"] > 1}
@@ -837,7 +905,9 @@ def compare_target(target, targets_dir, out_root):
     fc = Counter()
     for s in res["sites"]:
         for fd in s["fields"]:
-            fc[f"{fd['field'].replace('0', '#').replace('1', '#')}:{fd['verdict']}"] += 1
+            nm = fd["field"] if fd["field"].startswith(XF.CLASSES) else \
+                fd["field"].replace("0", "#").replace("1", "#")
+            fc[f"{nm}:{fd['verdict']}"] += 1
     res["site_field_verdicts"] = dict(fc)
     res["gkey_verdicts"] = dict(Counter(f"{g['branch']}:{g['verdict']}" for g in res["gkey"]))
     res["pips"] = dict(res["pips"])
@@ -966,6 +1036,15 @@ def main():
                                    "rate_pct": round(100.0 * ok / tot, 1) if tot else None}
         log(f"[compare] HEADLINE {label}: {ok}/{tot} = {100.0 * ok / tot:.1f}%  "
             f"faults (every non-MATCH) = {tot - ok}")
+    for cls in XF.CLASSES:
+        c = Counter()
+        for k, v in sf.items():
+            if k.startswith(cls):
+                c[k.rsplit(":", 1)[1]] += v
+        tot, ok = sum(c.values()), c.get("MATCH", 0)
+        summ["headline"][cls] = {"match": ok, "total": tot, "faults": tot - ok, "verdicts": dict(c),
+                                 "rate_pct": round(100.0 * ok / tot, 1) if tot else None}
+        log(f"[compare] HEADLINE {cls}* {ok}/{tot} {dict(c)}")
     with open(os.path.join(args.out, "_compare_summary.json"), "w") as fh:
         json.dump(summ, fh, indent=1)
 
