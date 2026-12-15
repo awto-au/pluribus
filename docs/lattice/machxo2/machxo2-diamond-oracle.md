@@ -274,6 +274,19 @@ A horizontal span folds at the die edge: wire D (E or W), segment k, at off-die 
 - Effect (4 sets, same designs before/after): constructs nets 5,123 -> 5,273 /5,360; coverage nets 2,667 -> 3,031 /3,060; coverage register D 1,755 -> 1,975; constructs register CE 1,140 -> 1,172. Old corpus unchanged. Pips unchanged (`gkey` only affects net unions).
 - Real design (label V07, Diamond LCMXO2-1200 image): 88 undriven nets (55 "edge H06 turnaround", 33 "edge H06 stub arc dropped") gone; they fed 103 FF D pins and ~90 LUT inputs.
 
+## Die-edge turnaround and ECLK bridge (#105, 2026-12-15)
+
+- Diamond turnaround pip = two wire names, ONE node in the lift: `H06W seg s` -> `H06E seg s+3` (mirrored column), `V06N seg s` -> `V06S seg s+3` (mirrored row), V02/H02 likewise (s+1).
+- Mirror of the tap segment (prjtrellis names only the tap: seg 3 for 06, seg 1 for 02) at tap position T, graph coordinates:
+  - H: `-1-T` (left, T<0), `2*max_col+1-T` (right).
+  - V: `1-T` (top, T<=0), `2*max_row-1-T` (bottom, T>=max_row).
+- The old V overshoot-1 rule (opposite letter, same tile) only held for hop 3; V06 seg 1->4 / 2->5 pairs (Diamond rows 1->3, 11->9, 10->10) need the formula. Overshoot stays limited to 1 or 2.
+- Compare: Diamond segments with an off-die tap are keyed through `gkey()` of the hop-prefixed tap name (`span_gkey_alias`); a turnaround pip is MATCH iff both ends key to one DSU class (`turnaround_same_node`), else ORACLE_ONLY `turnaround_different_node`.
+- gkey verdicts for fabric branches look up the other end through its lift key, not only the raw graph key: all 13 coverage2 INCONCLUSIVE designs decided AGREE, 0 DISAGREE (INCONCLUSIVE was the comparator being unable to see an off-die Diamond wire).
+- ECLK bridge (`ECLKI0 -> ECLKI0_ECLKSYNC -> JECLKO0_ECLKSYNC -> JQ4`, bottom/top centre): chain of device-DB fixed conns through wires no arc names. `apply_clock_fixed_conns` now closes fixed conns over a scratch graph and unions the members that are already DSU nodes. Fixes the `bt_0` / `edgeB_0` / `dp8kc_vnd_9` splits (the `V06S0200` wire in them was only the unmapped bystander) and the 2 FF d ORACLE_ONLY.
+- `NORTHKEEP`/`SOUTHKEEP` etc. with a hop prefix are skipped like the unprefixed ones; without it the closure fused unrelated nets.
+- Before/after tables: `scripts/machxo2_compare_diff.py`; specimens `corpus/machxo2/coverage3` (`machxo2_coverage_specimens.py --profile turn`).
+
 ## Secondary network (LCMXO2-1200, 2026-10-26)
 
 Designs: `scripts/machxo2_globals_gen.py` -> `corpus/machxo2/globals/` (`hsctl`, `sec8`, `pll3dom`, `pll3dom_x`, `clk4pad`, `fanout`); build with `machxo2_construct_build.py --dir corpus/machxo2/globals`. The fuzz corpus never promotes a net to the secondary network (one clock, low-fanout control), so every CE / LSR sink of a high-fanout net was ORACLE_ONLY (1,270 of 1,424 FFs in the first 4 designs).

@@ -323,6 +323,22 @@ def span_alias(C, r, c, nm):
     return None
 
 
+def span_gkey_alias(C, r, c, nm):
+    """Like span_alias for a segment whose tap lies off the die (H06E0206 at the left edge):
+    the lift key of the hop-prefixed tap name, or None."""
+    m = _SPAN.match(nm)
+    if not m:
+        return None
+    vh, span, d, idx, s = m.group(1), m.group(2), m.group(3), m.group(4), int(m.group(5))
+    t = int(span) // 2          # the tap segment prjtrellis names in a tile (H06E0003, H02E0001)
+    k = t - s
+    if k == 0:
+        return None
+    alias = f"{d if k > 0 else _OPP[d]}{abs(k)}_{vh}{span}{d}{idx}{t:02d}"
+    key = C.L.gkey(r, c, alias)
+    return (key, alias) if key is not None else None
+
+
 def dwire(w):
     """Diamond absolute wire -> (graph row, graph col, name)."""
     r, c, nm = P.split_wire(w)
@@ -347,6 +363,7 @@ def compare_target(target, targets_dir, out_root):
     dsu = design.dsu
 
     res = {"target": target, "schema_version": 1, "sites": [], "pips": Counter(),
+           "pip_samples": defaultdict(list),
            "pip_detail": defaultdict(Counter), "nets": [], "net_verdicts": Counter(),
            "normalisation": Counter(), "gkey": [], "lift_only_arcs": [],
            "wire_classes_missing": Counter()}
@@ -382,6 +399,13 @@ def compare_target(target, targets_dir, out_root):
                 g = C.glob(r, c, alias[0])
                 info = {"exists": True, "raw": g, "dsu": L.gkey(r, c, alias[0]),
                         "alias": alias[0]}
+                wcache[w] = info
+                return info
+        if ongrid and L.wname_id(c, r, nm) is None:
+            sg = span_gkey_alias(C, r, c, nm)
+            if sg:
+                norm["span_off_die_gkey"] += 1
+                info = {"exists": False, "raw": None, "dsu": sg[0], "alias": sg[1], "edge_span": True}
                 wcache[w] = info
                 return info
         if ongrid and L.wname_id(c, r, nm) is not None:
@@ -450,7 +474,25 @@ def compare_target(target, targets_dir, out_root):
         g_used.add(ent[1])
         return ent[1]
 
+    def edge_turnaround(ia, ib, a, b):
+        """Diamond W<>E / N<>S span turnaround pip at a die edge: the lift models it as ONE
+        node (gkey fold), so it is matched iff both ends resolve to the same DSU class."""
+        ma, mb = _SPAN.match(P.split_wire(a)[2]), _SPAN.match(P.split_wire(b)[2])
+        if not (ma and mb) or ma.group(1, 2, 4) != mb.group(1, 2, 4) \
+                or _OPP[ma.group(3)] != mb.group(3):
+            return None
+        ka, kb = ia["dsu"], ib["dsu"]
+        if ka is None or kb is None:
+            return None if not (ia.get("edge_span") or ib.get("edge_span")) else \
+                ("ORACLE_ONLY", "turnaround_wire_unresolved")
+        if ka == kb or (ka in dsu.p and kb in dsu.p and dsu.find(ka) == dsu.find(kb)):
+            return "MATCH", "turnaround_same_node"
+        if ia.get("edge_span") or ib.get("edge_span") or not (ia["exists"] and ib["exists"]):
+            return "ORACLE_ONLY", "turnaround_different_node"
+        return None
+
     # ---- pips ---------------------------------------------------------------
+    fcomp = getattr(L, "fixed_comp", {})
     d_arcs = set()
     cfg_by_sink = {(r, c, sink): (src, ks_kd) for (ks_kd, (r, c, sink, src)) in cfg_raw.items()}
     g_used = set()
@@ -463,6 +505,8 @@ def compare_target(target, targets_dir, out_root):
             if ga is not None:
                 d_arcs.add(ga)
                 v, why = "MATCH", "global_alias_pair"
+            elif edge_turnaround(ia, ib, a, b) is not None:
+                v, why = edge_turnaround(ia, ib, a, b)
             elif not (ia["exists"] and ib["exists"]):
                 v, why = "ORACLE_ONLY", "wire_not_in_graph"
             else:
@@ -496,12 +540,19 @@ def compare_target(target, targets_dir, out_root):
                             ("LIFT_MISSING", "fixed_not_unioned")
                     elif ia["dsu"] is not None and ia["dsu"] == ib["dsu"]:
                         v, why = "MATCH", "fixed_same_key"
+                    elif ia["dsu"] is not None and ib["dsu"] is not None and \
+                            fcomp.get(ia["dsu"], 0) == fcomp.get(ib["dsu"], 1):
+                        v, why = "MATCH", "fixed_same_closure"   # chain through wires no arc names
                     else:
                         v, why = "ORACLE_ONLY", "fixed_outside_lift_dsu"
                 else:
                     v, why = "ORACLE_ONLY", "arc_not_in_graph"
             res["pips"][v] += 1
             res["pip_detail"][f"{v}:{why}"][cls] += 1
+            if v != "MATCH":
+                smp = res["pip_samples"][f"{v}:{why}"]
+                if len(smp) < 3000:
+                    smp.append([a, b])
     for (ks, kd), arc in cfg_raw.items():
         if (ks, kd) not in d_arcs:
             res["pips"]["LIFT_ONLY"] += 1

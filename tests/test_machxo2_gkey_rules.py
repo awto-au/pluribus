@@ -92,3 +92,67 @@ def test_density_prefix_is_stripped_only_for_this_device(L):
     assert L._density_name("1200_S5_JB5") == "S5_JB5"
     assert L._density_name("2000_S6_JB5") is None
     assert L._density_name("W1_JB5") == "W1_JB5"
+
+
+# ---- die-edge turnaround (#105): each pair is a Diamond turnaround pip between two wire names
+# (oracle corpus, coverage2/coverage/constructs); the lift must key both ends to ONE node.
+def _same(L, a, b):
+    ka, kb = L.gkey(*a), L.gkey(*b)
+    assert ka is not None and ka == kb, (a, b, ka, kb)
+
+
+@pytest.mark.parametrize("a,b", [
+    # Diamond R1 V06N0000 -> R3 V06S0003 (tap off-die by 2) and seg 1->4 (by 1), top edge
+    ((1, 2, "N3_V06N0003"), (3, 2, "V06S0003")),
+    ((1, 2, "N2_V06N0003"), (2, 2, "V06S0003")),
+    ((2, 2, "N3_V06N0003"), (2, 2, "V06S0003")),
+    # bottom edge: R11 V06S0000 -> R9 V06N0003; R11 V06S0101 -> R9 V06N0104; R10 V06S0201 -> R10 V06N0204
+    ((11, 3, "S3_V06S0003"), (9, 3, "V06N0003")),
+    ((11, 3, "S2_V06S0003"), (9, 3, "S1_V06N0003")),
+    ((10, 3, "S3_V06S0003"), (10, 3, "V06N0003")),
+])
+def test_v06_turnaround_is_one_node(L, a, b):
+    _same(L, a, b)
+
+
+def test_v06_turnaround_overshoot_one_is_not_the_same_tile_mate(L):
+    # Diamond R11 V06S0101 -> R9 V06N0104: N tap row 10, not the S tile's own row 11
+    assert L.gkey(11, 3, "S2_V06S0003") != L.gkey(11, 3, "V06N0003")
+
+
+@pytest.mark.parametrize("a,b", [
+    # Diamond R8C3 H06W0203 -> R8C1 H06E0206 (left) and R2C22 H06E0000 -> R2C20 H06W0003 (right)
+    ((8, 2, "H06W0203"), (8, 0, "W3_H06E0203")),
+    ((2, 21, "E3_H06E0003"), (2, 19, "H06W0003")),
+])
+def test_h06_turnaround_is_one_node(L, a, b):
+    _same(L, a, b)
+
+
+def test_keep_wires_match_with_hop_prefix(L):
+    # closure over fixed conns must not walk through the edge terminations
+    for n in ("NORTHKEEP", "E1_WESTKEEP", "N1_NORTHKEEP"):
+        assert L._KEEP.match(n)
+    assert not L._KEEP.match("N1_V01N0001")
+
+
+def test_fixed_conn_chain_through_unnamed_wires_joins_live_ends(L):
+    # ECLKSYNC bridge: JINCK0 -> ECLKI0 (arc) ... JECLKO0_ECLKSYNC -> JQ4 (Diamond bt_0); the
+    # middle wires are in no arc, only the two ends are DSU nodes
+    from lifters.machxo2_lift import DSU
+    dsu = DSU()
+    ends = [L.gkey(11, 12, "ECLKI0"), L.gkey(11, 12, "JQ4")]
+    assert None not in ends
+    for e in ends:
+        dsu.find(e)
+    L.apply_clock_fixed_conns(dsu)
+    assert dsu.find(ends[0]) == dsu.find(ends[1])
+
+
+def test_oracle_compare_maps_off_die_span_segments(L):
+    # Diamond names segments prjtrellis lacks (H06E0206 at graph col 0, V06S0201 at row 11)
+    import types
+    import machxo2_oracle_compare as M
+    C = types.SimpleNamespace(L=L)
+    assert M.span_gkey_alias(C, 8, 0, "H06E0206")[0] == L.gkey(8, 2, "H06W0203")
+    assert M.span_gkey_alias(C, 11, 3, "V06S0201")[0] == L.gkey(10, 3, "V06N0203")
