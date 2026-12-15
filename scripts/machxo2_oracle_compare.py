@@ -1375,7 +1375,7 @@ def main():
                     by[f"{key}/{k}"].append(r["target"])
     summ["example_targets"] = {k: sorted(v)[:15] for k, v in sorted(by.items())}
     with open(os.path.join(args.out, "_compare_summary.json"), "w") as fh:
-        json.dump(summ, fh, indent=1)
+        json.dump(summ, fh, indent=1, sort_keys=True)
     log(f"[compare] done in {time.monotonic() - t0:.1f}s (queue wait {t_run - t0:.1f}s, run {time.monotonic() - t_run:.1f}s): {summ['status']}")
     log("[compare] phases (thread-seconds): " + " ".join(f"{k}={v:.1f}" for k, v in PHASES.items()))
     for key in ("pips", "net_verdicts", "gkey_verdicts", "site_field_verdicts"):
@@ -1407,7 +1407,7 @@ def main():
                                  "rate_pct": round(100.0 * ok / tot, 1) if tot else None}
         log(f"[compare] HEADLINE {cls}* {ok}/{tot} {dict(c)}")
     with open(os.path.join(args.out, "_compare_summary.json"), "w") as fh:
-        json.dump(summ, fh, indent=1)
+        json.dump(summ, fh, indent=1, sort_keys=True)
 
 
 if __name__ == "__main__":
