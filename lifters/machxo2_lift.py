@@ -977,6 +977,8 @@ class MachXO2Lift:
 
         # GSR hard-IP input: always-on CFG fixed conn from a CIB pin (bits.db).
         d.gsr = self.apply_gsr_input(dsu, pc)
+        from lifters import machxo2_dll
+        d.dll_keys = machxo2_dll.apply(self, dsu, pc, self.dbroot)
 
         # Union PLC slice-output fast connections (F0..F7 -> adjacent-tile
         # HFxW/HFxE wires).  These always-on direct routes are absent from the
@@ -1038,6 +1040,16 @@ class MachXO2Lift:
 
         def connected(key):
             return key in dsu.p
+
+        for k in d.dll_keys:
+            net_of(k)
+        # an ECLKSYNC output bus read only by a CLKDIV / DQSDLL has no logic consumer to name it (#212)
+        from lifters import machxo2_clkprim
+        for (er, ec, en_) in machxo2_clkprim.eclksync_sites(pc, self.dbroot):
+            for side in "TB":
+                k = self.gkey(er, ec, f"G_{side}ECLK{en_}")
+                if k is not None and k in dsu.p:
+                    net_of(k)
 
         # ---- degenerate (constant) LUTs ----
         # A LUT whose INIT is all-0 / all-1 computes a constant regardless of its

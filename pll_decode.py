@@ -3,7 +3,8 @@
 Word = DIV - 1 (Diamond oracle: diamond-fuzz/targets/ehxpllj_4out, CLKOS_DIV 4 -> 0000011,
 CLKOS2_DIV 2 -> 0000001, CLKOS3_DIV 16 -> 0001111).  A word of 0 is absent from the
 `.config` (decoder omits all-zero words), so a missing word means DIV = 1.
-Only FEEDBK_PATH == INT_DIVD is handled: Fvco = Fin * CLKFB_DIV / CLKI_DIV.
+Only FEEDBK_PATH == INT_DIVD is handled: Fvco = Fin * CLKFB_DIV * CLKOS3_DIV / CLKI_DIV
+(vendor sim model EHXPLLJ.v: net_divide = CLKFB_DIV * feedback-output divider; #213).
 Any other feedback path is returned with `fvco_ratio = None` rather than guessed.
 """
 import re
@@ -30,7 +31,7 @@ def parse_pll(config_text):
     enabled = {o: enums.get(f"{o}_ENABLE") == "ENABLED" for o in OUTPUTS}
     ratio = None
     if enums.get("FEEDBK_PATH") == "INT_DIVD":
-        ratio = div("CLKFB_DIV") / div("CLKI_DIV")
+        ratio = div("CLKFB_DIV") * out_div["CLKOS3"] / div("CLKI_DIV")
     return {"tile": m.group(1), "words": words, "enums": enums,
             "i_div": div("CLKI_DIV"), "fb_div": div("CLKFB_DIV"),
             "out_div": out_div, "enabled": enabled, "fvco_ratio": ratio}

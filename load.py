@@ -1050,7 +1050,9 @@ def load(label, config_path, pins_tsv, device, package, nets_tsv=None, fuzz=Fals
                     "chip_ref": cref or None, "chip_pin": cpin_s or None,
                     "chip_signal": csig or None,
                 })
-                net = ni or no
+                # IOLOGIC-driven pad (ODDR): the fabric net on JA is the ODDR D input, not the pad signal
+                iol_out = pc.enums.get((row, col), {}).get(f"PIO{pio}.DATAMUX_ODDR") == "IOLDO"
+                net = ni or (None if iol_out else no)
                 if net:
                     net_names_insert_rows.append({
                         "bitstream": bs_id, "net": net, "name": label_p,
@@ -1582,6 +1584,13 @@ def load(label, config_path, pins_tsv, device, package, nets_tsv=None, fuzz=Fals
 
                 dd = machxo2_ioddr.cells(pc, _resolve_io, _pad_pin, _pad_net, dbroot)
                 for h in dd:
+                    conn.execute(insert(schema.hard_ip).values(
+                        bitstream=bs_id, name=h["name"], prim=h["prim"], params=h["params"],
+                        pins=h["pins"], not_lifted=h["not_lifted"]))
+                from lifters import machxo2_dll
+                for h in machxo2_dll.cells(
+                        pc, lambda rr, cc, w: resolve_net(design, lift, rr, cc, w), dbroot, device,
+                        pad_net=lambda rr, cc, lt: _pad_net(rr, cc, lt, "in")):
                     conn.execute(insert(schema.hard_ip).values(
                         bitstream=bs_id, name=h["name"], prim=h["prim"], params=h["params"],
                         pins=h["pins"], not_lifted=h["not_lifted"]))

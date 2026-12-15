@@ -27,14 +27,14 @@ def test_dividers():
     x = p.parse_pll(CFG)
     assert (x["i_div"], x["fb_div"]) == (1, 10)         # absent CLKI_DIV word = 1
     assert x["out_div"] == {"CLKOP": 2, "CLKOS": 4, "CLKOS2": 8, "CLKOS3": 2}
-    assert x["fvco_ratio"] == 10.0
+    assert x["fvco_ratio"] == 20.0     # FB 10 x CLKOS3 div 2
 
 
 def test_output_freqs_and_fin():
     x = p.parse_pll(CFG)
-    assert p.output_freqs(x, 50.0) == {"CLKOP": 250.0, "CLKOS": 125.0,
+    assert p.output_freqs(x, 25.0) == {"CLKOP": 250.0, "CLKOS": 125.0,
                                        "CLKOS2": 62.5, "CLKOS3": 250.0}
-    assert p.solve_fin(x, [62.5, 125.0, 250.0]) == 50.0
+    assert p.solve_fin(x, [62.5, 125.0, 250.0]) == 25.0
 
 
 def test_unreachable_rates_give_none():

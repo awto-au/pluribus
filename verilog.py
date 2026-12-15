@@ -2583,7 +2583,9 @@ def _pll_freqs(params, fin):
     ratio = params["CLKFB_DIV"] / params["CLKI_DIV"]
     if fb == "CLKOP":
         ratio *= params["CLKOP_DIV"]
-    elif fb != "INT_DIVD":
+    elif fb == "INT_DIVD":
+        ratio *= params["CLKOS3_DIV"]     # feedback taken after the CLKOS3 divider (vendor model net_divide)
+    else:
         return None
     fvco = fin * ratio
     return {o: fvco / params[f"{o}_DIV"] for o in ("CLKOP", "CLKOS", "CLKOS2", "CLKOS3")
@@ -2662,6 +2664,14 @@ def emit_plls(data: dict) -> list[str]:
                 outs["CLKOP"] = f"pll_{name.lower()}_clkop"
                 lines.append(f"    wire {outs['CLKOP']};")
             conns = [(p, outs["CLKOP"] if p == "CLKFB" else ex) for p, ex in conns]
+        elif str(params.get("FEEDBK_PATH", "")).startswith("INT_DIV"):
+            # vendor sim model leaves its 10 ns false clock only after 6 CLKFB edges: loop CLKINTFB back (#213)
+            cn = (pins.get("CLKINTFB") or {}).get("net")
+            fbw = rn(cu.get(cn, cn)) if cn else f"pll_{name.lower()}_clkintfb"
+            if not cn:
+                lines.append(f"    wire {fbw};")
+            outs["CLKINTFB"] = fbw
+            conns = [(p, fbw if p == "CLKFB" else ex) for p, ex in conns]
         lines.append(f"    {attrs}EHXPLLJ #(")
         lines.append(",\n".join(f"        {x}" for x in plist))
         lines.append(f"    ) pll_{name.lower()} (")

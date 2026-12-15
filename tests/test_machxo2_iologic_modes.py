@@ -137,3 +137,10 @@ def test_fabric_ce_input_register(env, name):
     for c in ifs:
         assert c["pins"]["SP"]["net"] and c["pins"]["SP"].get("const") is None, c["name"]
         assert c["pins"]["Q"]["net"], c["name"]      # Q wire resolved on the R edge too (JF3 E1_JIND)
+
+
+def test_delaye_only_slot_is_a_delay_cell_not_a_register(env):
+    """coverage6 delay_delaye_A0: INDD<L> routed, LSRIMUX set without any input-register sign (#212)."""
+    cs, _ = cells(env, "delaye_a0")
+    assert [c["prim"] for c in cs] == ["DELAYE"]
+    assert cs[0]["pins"]["A"]["net"] == "pad_PIN"

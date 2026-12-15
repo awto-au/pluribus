@@ -187,8 +187,45 @@ def _extra(pc, r, c, ttype, L, en, resolve, pad_pin, pad_net, dbroot, family, si
     w = wires(dbroot, family, ttype)
     gp = _gear_prim(en, L, ttype)
     rps = [] if gp else _reg_prims(en, L, sinks, srcs, r, c, w)
+    dl = _delay_cell(r, c, L, srcs, pad_pin, pad_net)
+    if dl and not gp:
+        # a delay-only slot sets LSRIMUX too; without a stronger input-register sign that is not an IFS (#212)
+        rps = [x for x in rps if x[1] == "out" or _strong_in(en, L, sinks, srcs, r, c, w)]
     if gp is None and not rps:
-        return []
+        return [dl] if dl else []
+    if dl:
+        return _extra_cells(pc, r, c, ttype, L, en, resolve, pad_pin, pad_net, dbroot, family, sinks, srcs, w, gp, rps) + [dl]
+    return _extra_cells(pc, r, c, ttype, L, en, resolve, pad_pin, pad_net, dbroot, family, sinks, srcs, w, gp, rps)
+
+
+def _strong_in(en, L, sinks, srcs, r, c, w):
+    """Input-register evidence other than LSRIMUX: consumed JIN wire, routed CE, FF / CEIMUX enums."""
+    pre = f"IOLOGIC{L}."
+    jin = ce = False
+    if (L, "IN") in w:
+        dr, dc, wire = w[(L, "IN")]
+        jin = (r + dr, c + dc, wire) in srcs
+    if (L, "CE") in w:
+        dr, dc, wire = w[(L, "CE")]
+        ce = (r + dr, c + dc, wire) in sinks
+    return jin or ce or pre + "FF.REGSET" in en or pre + "FF.INREGMODE" in en or pre + "CEIMUX" in en
+
+
+_INDD = re.compile(r"^INDD([A-D])_[BT]?S?IOLOGIC$")
+
+
+def _delay_cell(r, c, L, srcs, pad_pin, pad_net):
+    """DELAYE record of slot L: its INDD<L> output is a routed arc source (the only bit-visible sign)."""
+    if not any(rr == r and cc == c and (m := _INDD.match(sc)) and m.group(1) == L for (rr, cc, sc) in srcs):
+        return None
+    pin = pad_pin(r, c, L)
+    return {"name": f"R{r}C{c}_IOLOGIC{L}_DELAY", "prim": "DELAYE", "params": {},
+            "pins": {"A": {"dir": "in", "net": f"pad_{pin}" if pin else None},
+                     "Z": {"dir": "out", "net": pad_net(r, c, L, "in")}},
+            "not_lifted": ["DEL_MODE / DEL_VALUE not decoded"]}
+
+
+def _extra_cells(pc, r, c, ttype, L, en, resolve, pad_pin, pad_net, dbroot, family, sinks, srcs, w, gp, rps):
     if not gp:
         # output register keeps the slot name; the input register of a bidirectional slot gets "_IN"
         return [_cell(r, c, L, en, w, resolve, pad_pin, pad_net, sinks, srcs, None, rp,
