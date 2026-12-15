@@ -476,6 +476,16 @@ const_nets = Table("const_nets", metadata,
     UniqueConstraint("bitstream", "net"),
 )
 
+# Routed constants read from bits (absent-INIT LUT F = 1) that are NOT folded into consumers:
+# emitted as a simulation-only tie so the vendor flow keeps the consumer INITs (#208).
+sim_const_nets = Table("sim_const_nets", metadata,
+    Column("id",        Integer, primary_key=True, autoincrement=True),
+    Column("bitstream", Integer, ForeignKey("bitstreams.id", ondelete="CASCADE"), nullable=False),
+    Column("net",         Text, nullable=False),
+    Column("const_value", Text, nullable=False),
+    UniqueConstraint("bitstream", "net"),
+)
+
 # ── 6. Routing layer ─────────────────────────────────────────────────────────
 
 arcs = Table("arcs", metadata,
