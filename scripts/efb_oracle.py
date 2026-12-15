@@ -178,6 +178,12 @@ def diamond_env():
 
 
 def run_diamond(d, log, need_bit=True):
+    """diamondc run.tcl in d, as a shared job beside other builds/compares (no-op inside an exclusive batch)."""
+    with heavy_guard.shared_lock("diamond_build", log, heavy_guard.JOB_GB["diamond_build"]):
+        return _run_diamond(d, log, need_bit)
+
+
+def _run_diamond(d, log, need_bit=True):
     """diamondc run.tcl in d.  Returns (ok, elapsed_s, detail)."""
     import time
     exe, env = diamond_env()
@@ -228,8 +234,7 @@ def cmd_build(args, log):
             log.info("%s: already built", name)
             continue
         heavy_guard.wait_available(log, f"diamond {name}")
-        with heavy_guard.heavy_lock(f"efb_oracle {name}", log):
-            ok, el, detail = run_diamond(d, log)
+        ok, el, detail = run_diamond(d, log)
         log.info("build %s: ok=%s took %.1fs %s", name, ok, el, detail)
         rec = {"ok": ok, "seconds": round(el, 1), "detail": detail}
         if ok:

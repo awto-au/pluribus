@@ -184,8 +184,7 @@ def main():
         bit = d / "impl1" / BIT
         if a.force or not bit.exists():
             heavy_guard.wait_available(log, f"diamond {name}")
-            with heavy_guard.heavy_lock(f"aw2_probe_build {name}", log):
-                ok, el, detail = E.run_diamond(d, log, need_bit=False)
+            ok, el, detail = E.run_diamond(d, log, need_bit=False)
             log.info("build %s: ok=%s took %.1fs %s", name, ok, el, detail)
             if not ok or not bit.exists():
                 results[name] = {"built": False, "detail": detail}
