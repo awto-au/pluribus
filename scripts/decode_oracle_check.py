@@ -77,7 +77,7 @@ def meaningful(path):
     out = []
     for line in open(path):
         s = line.rstrip("\n")
-        if s.startswith(".comment"):
+        if s.startswith((".comment", ".variant")) or not s:
             continue
         out.append(s)
     return out
