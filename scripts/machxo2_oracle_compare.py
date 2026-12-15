@@ -412,7 +412,7 @@ def extra_site_fields(C, O, pc, design, dnet_to_lift, res):
             elif t == "EFB":
                 fl = XF.efb_fields(comp, pc)
             else:
-                fl = XF.hip_fields(comp, pc)
+                fl = XF.hip_fields(comp, pc, dbroot)
         except Exception as e:  # noqa: BLE001 -- one bad comp must not hide the rest; recorded as a verdict
             fl = [XF.rec(f"{t}.extract_error", "ORACLE_ONLY", comp["site"], f"{type(e).__name__}: {e}", "lift")]
         res["sites"].append({"comp": comp["name"], "site": comp["site"], "type": t, "fields": fl})

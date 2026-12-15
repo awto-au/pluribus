@@ -1511,6 +1511,11 @@ def load(label, config_path, pins_tsv, device, package, nets_tsv=None, fuzz=Fals
                     conn.execute(insert(schema.hard_ip).values(
                         bitstream=bs_id, name=h["name"], prim=h["prim"], params=h["params"],
                         pins=h["pins"], not_lifted=h["not_lifted"]))
+                from lifters import machxo2_cfgprims
+                for h in machxo2_cfgprims.cells(pc, dbroot):
+                    conn.execute(insert(schema.hard_ip).values(
+                        bitstream=bs_id, name=h["name"], prim=h["prim"], params=h["params"],
+                        pins=h["pins"], not_lifted=h["not_lifted"]))
                 from lifters import machxo2_dpram
                 dp = machxo2_dpram.cells(pc, lambda rr, cc, w: resolve_net(design, lift, rr, cc, w))
                 for h in dp:
