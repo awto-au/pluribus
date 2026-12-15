@@ -492,12 +492,13 @@ def all_enums(pc, prefix):
     return out
 
 
-def lifted_cells(pc, dbroot):
+def lifted_cells(pc, dbroot, resolve=None):
     from lifters import machxo2_cfgprims
-    return machxo2_cfgprims.cells(pc, dbroot)
+    return machxo2_cfgprims.cells(pc, dbroot, resolve=resolve)
 
 
-def hip_fields(comp, pc, dbroot=None):   # dbroot: bits.db defaults for config-block prims
+def hip_fields(comp, pc, dbroot=None, resolve=None, dnet_to_lift=None):
+    # dbroot: bits.db defaults for config-block prims; resolve + dnet_to_lift: per-pin net check (#206)
     t = comp["type"]
     f = P.config_fields(comp["config"])
     out = []
@@ -520,7 +521,7 @@ def hip_fields(comp, pc, dbroot=None):   # dbroot: bits.db defaults for config-b
         if t == "JTAG":
             # ncd config string lists a JTAGF flag only when ENABLED (er1 vs er1er2 specimens); omitted = DISABLED
             dflt = {"ER1": "DISABLED", "ER2": "DISABLED"}
-        recs = [h for h in lifted_cells(pc, dbroot) if h["prim"] in (mode, mod)]
+        recs = [h for h in lifted_cells(pc, dbroot, resolve) if h["prim"] in (mode, mod)]
         if not recs:
             return [rec(f"HIP.{t}.present", "LIFT_MISSING", t, None, "lift")]
         out.append(rec(f"HIP.{t}.present", "MATCH", t, recs[0]["prim"], "lift"))
@@ -529,6 +530,14 @@ def hip_fields(comp, pc, dbroot=None):   # dbroot: bits.db defaults for config-b
                 continue
             dv = p.get(dk, dflt.get(dk))
             out.append(cmp_val(f"HIP.{t}.{dk}", dv, recs[0]["params"].get(dk), "lift"))
+        if resolve and dnet_to_lift is not None:
+            # every Diamond-connected pin and every lifted routed pin; a Diamond net we lack = LIFT_MISSING
+            lp = recs[0]["pins"]
+            for pin in sorted(set(comp["pins"]) | {k for k, v in lp.items() if v["net"]}):
+                x = net_rec("HIP.pin", f"{t}.{pin}", comp["pins"].get(pin), (lp.get(pin) or {}).get("net"),
+                            dnet_to_lift)
+                if x:
+                    out.append(x)
         return out
     if t in _CLKPRIM:
         return clkprim_fields(comp, pc, f)

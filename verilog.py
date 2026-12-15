@@ -2839,20 +2839,36 @@ def emit_ccu2_modules(data: dict) -> list[str]:
 
 
 _CFG_PRIMS = ("OSCH", "PCNTR", "SEDFA", "SEDFB", "JTAGF")
+# (in ports, out ports) of the vendor primitives; JTAGF TCK/TMS/TDI/TDO are the dedicated JTAG pads
+_CFG_PORTS = {
+    "OSCH": (("STDBY",), ("OSC", "SEDSTDBY")),
+    "PCNTR": (("CLK", "USERTIMEOUT", "USERSTDBY", "CLRFLAG", "CFGWAKE", "CFGSTDBY"), ("STDBY", "STOP", "SFLAG")),
+    "SEDFA": (("SEDSTDBY", "SEDENABLE", "SEDSTART", "SEDFRCERR"), ("SEDERR", "SEDDONE", "SEDINPROG", "SEDCLKOUT")),
+    "SEDFB": ((), ("SEDERR", "SEDDONE", "SEDINPROG", "SEDCLKOUT")),
+    "JTAGF": (("TCK", "TMS", "TDI", "JTDO1", "JTDO2"),
+              ("TDO", "JTCK", "JTDI", "JSHIFT", "JUPDATE", "JRSTN", "JCE1", "JCE2", "JRTI1", "JRTI2")),
+}
 
 
 def emit_cfg_prims(data: dict) -> list[str]:
-    """OSCH / PCNTR / SEDFA / SEDFB / JTAGF config instances (lifters/machxo2_cfgprims.py, #204).
+    """OSCH / PCNTR / SEDFA / SEDFB / JTAGF config instances (lifters/machxo2_cfgprims.py, #204, #206).
 
-    Parameters only; pin nets are not lifted, so the ports are left unconnected.
+    Pin nets from the primitives' fixed connections; unrouted inputs tie to 0, unrouted outputs stay open.
     """
     cells = [h for h in data.get("hard_ip", []) if h[1] in _CFG_PRIMS]
     if not cells:
         return []
-    lines = ["", "    // Config-block primitives: parameters decoded, pin nets NOT lifted (#204)"]
-    for name, prim, params, _pins, _nl in cells:
+    rn = lambda net: resolve_net(net, data["net_name_map"], data["const_net_map"])
+    TIE0 = "1'b0"
+    lines = ["", "    // Config-block primitives: parameters + fabric pin nets decoded (#204, #206)"]
+    for name, prim, params, pins, not_lifted in cells:
+        lines += [f"    // NOT LIFTED: {name}: {nl}" for nl in not_lifted]
         par = ", ".join(f'.{k}("{val}")' for k, val in params.items())
-        lines.append(f"    {prim} #({par}) {name.lower()} ();" if par else f"    {prim} {name.lower()} ();")
+        ins, outs = _CFG_PORTS[prim]
+        net = lambda p: (pins.get(p) or {}).get("net")
+        conns = [f".{p}({rn(net(p)) if net(p) else TIE0})" for p in ins]
+        conns += [f".{p}({rn(net(p)) if net(p) else ''})" for p in outs]
+        lines.append(f"    {prim}" + (f" #({par})" if par else "") + f" {name.lower()} (" + ", ".join(conns) + ");")
     return lines
 
 
@@ -2862,8 +2878,10 @@ def emit_cfg_prim_modules(data: dict) -> list[str]:
         ps = sorted({k for h in data.get("hard_ip", []) if h[1] == prim for k in h[2]})
         if any(h[1] == prim for h in data.get("hard_ip", [])):
             decl = (" #(" + ", ".join(f'parameter {k} = ""' for k in ps) + ")") if ps else ""
+            ins, outs = _CFG_PORTS[prim]
+            ports = ",\n".join([f"    input wire {p}" for p in ins] + [f"    output wire {p}" for p in outs])
             out += ["", f"// {prim} blackbox: vendor model is the Diamond MachXO2 simulation library",
-                    "(* blackbox *)", f"module {prim}{decl} ();", "endmodule"]
+                    "(* blackbox *)", f"module {prim}{decl} (", ports, ");", "endmodule"]
     return out
 
 

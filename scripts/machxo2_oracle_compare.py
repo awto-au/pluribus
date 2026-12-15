@@ -425,7 +425,7 @@ def extra_site_fields(C, O, pc, design, dnet_to_lift, res):
             elif t == "EFB":
                 fl = XF.efb_fields(comp, pc)
             else:
-                fl = XF.hip_fields(comp, pc, dbroot)
+                fl = XF.hip_fields(comp, pc, dbroot, resolve, dnet_to_lift)
         except Exception as e:  # noqa: BLE001 -- one bad comp must not hide the rest; recorded as a verdict
             fl = [XF.rec(f"{t}.extract_error", "ORACLE_ONLY", comp["site"], f"{type(e).__name__}: {e}", "lift")]
         res["sites"].append({"comp": comp["name"], "site": comp["site"], "type": t, "fields": fl})
@@ -467,6 +467,22 @@ def cell_pin_index(C, O, pc, design):
                 for (pr, pc_), cl in plls.items():
                     if cl["name"] == f"R{m.group(1)}C{m.group(2)}":
                         refcs[(pr, pc_)] = rec
+    # config-block prims + EFB: pin wires sit in the CIB_CFG0 tile (J<pin>_<PRIM>; PCNTR/SED also bare <pin>_<PRIM>)
+    from lifters import machxo2_cfgprims
+    cfg0 = machxo2_cfgprims.tile_loc(pc, "CIB_CFG0")       # decode omits CIB_CFG0 when it has no set bit
+    if cfg0 and {"OSC", "PCNTR", "SED", "JTAG"} & types:
+        from lifters import machxo2_cfgprims
+        for rec in machxo2_cfgprims.cells(pc, dbroot, resolve=resolve):
+            suf = machxo2_cfgprims._PINS[rec["prim"]][1]
+            for pin, v in rec["pins"].items():
+                for w in (f"J{pin}_{suf}", f"{pin}_{suf}"):
+                    idx[(*cfg0, w)] = v["net"]
+    if cfg0 and "EFB" in types:
+        # port nodes are unioned with the fabric wire by the lift; the fixed pip is physical, whether or not
+        # the peripheral is enabled
+        for port in getattr(design, "efb_resolved", {}):
+            root = design.dsu.find(port)
+            idx[(*cfg0, f"{port}_EFB")] = design.net_name.get(root)
     return idx, plls, refcs
 
 
