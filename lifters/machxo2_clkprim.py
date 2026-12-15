@@ -223,7 +223,9 @@ def _pll_side(pc, resolve, arcs, dbroot, family, plls):
         for sk, s in tarcs:
             m = re.search(r"CLKFBBUF(\d)$", s)
             if m and "PLLCLKFB" in sk:
+                dr, dc, _w = _loc(s)     # cell pin wires sit where the hop-prefixed source names them
                 res.append({"name": f"CLKFBBUF{m.group(1)}", "prim": "CLKFBBUFA", "params": {},
+                            "loc": (r + dr, c + dc),
                             "pins": {"A": {"dir": "in", "net": next(
                                          (p["pins"]["CLKOP"]["net"] for p in plls
                                           if p["pins"].get("CLKOP")), None)},
