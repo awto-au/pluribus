@@ -286,6 +286,10 @@ def load_data(conn, bs_id: int) -> dict:
         if net_name_map.get(_fabric) != _clean:
             net_name_map[_fabric] = _clean
             _pad_bound += 1
+        # Any other net already carrying the pad's name would alias the port (#135).
+        for _n2, _nm2 in list(net_name_map.items()):
+            if _n2 != _fabric and _nm2 == _clean:
+                net_name_map[_n2] = f"{_clean}_{_n2}"
 
     # Cell names: cell → (name, description)
     cell_name_rows = q("SELECT cell, name, description, confidence FROM cell_names WHERE bitstream=:bs_id")
@@ -1404,7 +1408,16 @@ def emit_luts(data: dict) -> list[str]:
         e_expr = rn(pe) if pe is not None else None
         f_expr = rn(pf) if pf is not None else None
 
-        if fn is None or fn.startswith("COMBO"):
+        rtl_opt = data.get("rtl_opt", ())
+        if "mux" in rtl_opt and cell.startswith(("ofx0_", "ofx1_")):
+            # Wide mux halves as hand-instantiated primitives (LSE re-infers them differently, #135).
+            a4, b4, c4 = (("1'b0" if x in (None, "NC") else x) for x in (a_expr, b_expr, c_expr))
+            nm = "u_" + _sanitise(cell)
+            if cell.startswith("ofx0_"):
+                blk = [f"    PFUMX {nm} (.ALUT({b4}), .BLUT({a4}), .C0({c4}), .Z({z_name}));"]
+            else:
+                blk = [f"    L6MUX21 {nm} (.D0({a4}), .D1({b4}), .SD({c4}), .Z({z_name}));"]
+        elif fn is None or fn.startswith("COMBO"):
             # Pass human name for localparam naming; empty → use z_name (avoids lut_lut_lut…)
             lp_key = _sanitise(cell_human) if cell_human else ""
             blk = _lut_init_to_case(init, z_name, a_expr, b_expr, c_expr, d_expr,
@@ -1562,6 +1575,9 @@ def emit_ffs(data: dict) -> list[str]:
     def rn(net):
         return resolve_net(net, net_name_map, const_net_map)
 
+    # syn_preserve: LSE (RemoveDupRegs) must not merge duplicate lifted registers.
+    pres = " /* synthesis syn_preserve=1 */" if "preserve" in data.get("rtl_opt", ()) else ""
+
     def rc(cell):
         return resolve_cell(cell, cell_name_map, cell_clkname_map)
 
@@ -1664,7 +1680,7 @@ def emit_ffs(data: dict) -> list[str]:
                         for _b2, _i in [_split_idx(reg_id(_c2))]
                         if _b2 == base and _i is not None and is_preset(_c2))
             _init = "0" if not _ones else f"{hi - lo + 1}'h{_ones:x}"
-            lines.append(f"    reg [{hi}:{lo}] {base} = {_init};  // {hi - lo + 1}-bit reg  clk={clk_name}")
+            lines.append(f"    reg [{hi}:{lo}] {base} = {_init}{pres};  // {hi - lo + 1}-bit reg  clk={clk_name}")
             continue
         if cell_ident in _declared_regs:
             continue
@@ -1676,7 +1692,7 @@ def emit_ffs(data: dict) -> list[str]:
         else:
             ce_part = f"  CE={ce_name}" if ce_name != "1'b1" else ""
             comment = f"  // clk={clk_name}{ce_part}"
-        lines.append(f"    reg {cell_ident} = {rv(cell)};{comment}")
+        lines.append(f"    reg {cell_ident} = {rv(cell)}{pres};{comment}")
     if _n_vec:
         lines.append(f"    // ({_n_vec} multi-bit registers vectorised into buses)")
     lines.append("")
@@ -3425,6 +3441,16 @@ def emit_footer() -> list[str]:
 # Main
 # ---------------------------------------------------------------------------
 
+def _apply_syn_keep(output: str, lut_lines: list[str]) -> str:
+    """syn_keep on every LUT output wire so LSE cannot merge/re-decompose lifted LUTs (#135)."""
+    txt = "\n".join(lut_lines)
+    names = set(re.findall(r"^    assign (\w+) = ", txt, re.M))
+    return re.sub(r"^    wire (\w+);",
+                  lambda m: (f"    wire {m.group(1)} /* synthesis syn_keep=1 */;"
+                             if m.group(1) in names else m.group(0)),
+                  output, flags=re.M)
+
+
 def main():
     ap = argparse.ArgumentParser(
         description=__doc__,
@@ -3446,6 +3472,9 @@ def main():
     ap.add_argument("--prim-netlist", action="store_true",
                     help="LUT4/PFUMX/L6MUX21/FD1* primitive instances instead of RTL (Diamond "
                          "round-trip without LSE restructuring; see scripts/aw2_roundtrip.py --prim)")
+    ap.add_argument("--rtl-opt", default="",
+                    help="comma list of RTL-flow Diamond round-trip aids (#135): keep = syn_keep on LUT "
+                         "output wires; preserve = syn_preserve on registers; mux = PFUMX/L6MUX21 prims for wide muxes")
     ap.add_argument("--sim-ebr-sweep", action="store_true",
                     help="In the testbench, force a clean incrementing address "
                          "onto each EBR's routed read-address nets so the "
@@ -3467,6 +3496,7 @@ def main():
             encoding="utf-8").splitlines()
     data["sim_ebr_sweep"] = args.sim_ebr_sweep
     data["pll_fin"] = args.pll_fin
+    data["rtl_opt"] = {o for o in args.rtl_opt.split(",") if o}
 
     # Assemble all sections
     sections = [
@@ -3510,6 +3540,8 @@ def main():
         lines.extend(section)
 
     output = "\n".join(lines)
+    if "keep" in data["rtl_opt"]:
+        output = _apply_syn_keep(output, sections[5])
 
     if args.out is None:
         args.out = f"tmp/{args.bitstream}.v"
