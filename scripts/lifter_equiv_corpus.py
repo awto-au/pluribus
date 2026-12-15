@@ -73,6 +73,32 @@ PACKAGE = "TQFP100"
 TARGETS_DIR = os.environ.get("PLURIBUS_FUZZ_TARGETS") or os.path.join(REPO, "diamond-fuzz", "targets")
 WORK_DIR = os.path.join(REPO, "tmp", "lifter_equiv_work")
 
+# Corpus sets.  "fuzz" = old diamond-fuzz/targets layout (fuzz.v + impl1/*.bit);
+# the others = corpus/machxo2/<set>/<t>/ (src/top.v, impl1/*.{bit,pad,top_prim.v}).
+CORPUS_ROOT = os.environ.get("PLURIBUS_MACHXO2_CORPUS") or os.path.join(
+    REPO, "corpus", "machxo2")
+VEC_SETS = ("constructs", "coverage", "globals")
+SET = "fuzz"          # set by main() from --set
+TAG = ""
+
+
+def set_dir():
+    return TARGETS_DIR if SET == "fuzz" else os.path.join(CORPUS_ROOT, SET)
+
+
+def src_path(tdir):
+    if SET == "fuzz":
+        return os.path.join(tdir, "fuzz.v")
+    for n in ("top.v", "top.sv"):
+        p = os.path.join(tdir, "src", n)
+        if os.path.exists(p):
+            return p
+    return os.path.join(tdir, "src", "top.v")
+
+
+def top_name():
+    return "fuzz" if SET == "fuzz" else "top"
+
 # ---------------------------------------------------------------------------
 # Target classification.  A target is LOGIC-tractable iff its fuzz.v top module
 # instantiates NO vendor primitive at all (pure behavioural RTL) OR only plain
@@ -131,6 +157,14 @@ def instantiated_prims(fuzz_v_text):
     return prims
 
 
+# Diamond synthesis boilerplate and IO/fabric cells the lifter models as logic
+# (carry, wide mux) or as pad nets; not hard IP for the equivalence split.
+_SYNTH_IMPLICIT = {"PUR", "GSR", "TSALL", "IB", "OB", "BB", "PFUMX", "L6MUX21",
+                   "CCU2D", "FD1P3AX", "FD1P3IX", "FD1S3IX", "FD1S3AX",
+                   "FD1S3DX", "FD1S3JX", "FD1P3DX", "FD1P3JX", "FD1P3BX",
+                   "FD1S3BX", "VHI", "VLO", "LUT4"}
+
+
 def classify(prims):
     """Return ('logic', None) or ('hard_ip', family)."""
     hard = prims - LOGIC_PRIMS
@@ -152,45 +186,49 @@ def classify(prims):
 # semantics never gate the result; the models are nonetheless faithful.
 GOLD_PRIM_LIB = r"""
 module LUT4 (input A, B, C, D, output Z);
-  parameter init = 16'h0000;
+  parameter [15:0] init = 16'h0000;
   assign Z = init[{D, C, B, A}];
 endmodule
-module FD1S3AX (input CK, D, output reg Q); always @(posedge CK) Q <= D; endmodule
-module FD1S3BX (input CK, D, PD, output reg Q);
+module PFUMX (input ALUT, BLUT, C0, output Z); assign Z = C0 ? ALUT : BLUT; endmodule
+module L6MUX21 (input D0, D1, SD, output Z); assign Z = SD ? D1 : D0; endmodule
+module CCU2D (input CIN, A0, B0, C0, D0, A1, B1, C1, D1, output S0, S1, COUT);
+  // behavioural copy of the Diamond MachXO2 simulation model CCU2D.v
+  parameter [15:0] INIT0 = 16'h0000;
+  parameter [15:0] INIT1 = 16'h0000;
+  parameter INJECT1_0 = "YES";
+  parameter INJECT1_1 = "YES";
+  wire p0 = INIT0[{D0, C0, B0, A0}];
+  wire p1 = INIT1[{D1, C1, B1, A1}];
+  wire g0 = (INJECT1_0 == "YES") ? 1'b1 : ~INIT0[{1'b1, 1'b1, B0, A0} & 4'hF] ;
+  wire g1 = (INJECT1_1 == "YES") ? 1'b1 : ~INIT1[{1'b1, 1'b1, B1, A1} & 4'hF] ;
+  wire k0 = (INJECT1_0 == "YES") ? 1'b0 : 1'b1;
+  wire k1 = (INJECT1_1 == "YES") ? 1'b0 : 1'b1;
+  wire co0 = (~p0 & g0) | (p0 & CIN);
+  wire co1 = (~p1 & g1) | (p1 & co0);
+  assign S0 = p0 ^ (CIN & k0);
+  assign S1 = p1 ^ (co0 & k1);
+  assign COUT = co1;
+endmodule
+module FD1S3AX (input CK, D, output reg Q); parameter GSR = "ENABLED"; always @(posedge CK) Q <= D; endmodule
+module FD1S3BX (input CK, D, PD, output reg Q); parameter GSR = "ENABLED";
   always @(posedge CK or posedge PD) if (PD) Q <= 1'b1; else Q <= D; endmodule
-module FD1S3DX (input CK, D, CD, output reg Q);
+module FD1S3DX (input CK, D, CD, output reg Q); parameter GSR = "ENABLED";
   always @(posedge CK or posedge CD) if (CD) Q <= 1'b0; else Q <= D; endmodule
-module FD1S3IX (input CK, D, CD, output reg Q);
+module FD1S3IX (input CK, D, CD, output reg Q); parameter GSR = "ENABLED";
   always @(posedge CK) if (CD) Q <= 1'b0; else Q <= D; endmodule
-module FD1S3JX (input CK, D, PD, output reg Q);
+module FD1S3JX (input CK, D, PD, output reg Q); parameter GSR = "ENABLED";
   always @(posedge CK) if (PD) Q <= 1'b1; else Q <= D; endmodule
-module FD1P3AX (input CK, D, SP, output reg Q);
+module FD1P3AX (input CK, D, SP, output reg Q); parameter GSR = "ENABLED";
   always @(posedge CK) if (SP) Q <= D; endmodule
-module FD1P3BX (input CK, D, SP, PD, output reg Q);
+module FD1P3BX (input CK, D, SP, PD, output reg Q); parameter GSR = "ENABLED";
   always @(posedge CK or posedge PD) if (PD) Q <= 1'b1; else if (SP) Q <= D; endmodule
-module FD1P3DX (input CK, D, SP, CD, output reg Q);
+module FD1P3DX (input CK, D, SP, CD, output reg Q); parameter GSR = "ENABLED";
   always @(posedge CK or posedge CD) if (CD) Q <= 1'b0; else if (SP) Q <= D; endmodule
-module FD1P3IX (input CK, D, SP, CD, output reg Q);
+module FD1P3IX (input CK, D, SP, CD, output reg Q); parameter GSR = "ENABLED";
   always @(posedge CK) if (CD) Q <= 1'b0; else if (SP) Q <= D; endmodule
-module FD1P3JX (input CK, D, SP, PD, output reg Q);
+module FD1P3JX (input CK, D, SP, PD, output reg Q); parameter GSR = "ENABLED";
   always @(posedge CK) if (PD) Q <= 1'b1; else if (SP) Q <= D; endmodule
 """
-
-# Recovered-netlist primitive models (LUT4 with INIT already in the fabric's
-# {D,C,B,A} truth-table convention; MachXO2 fabric FF).
-GATE_PRIM_LIB = r"""module LUT4 #(parameter [15:0] INIT = 16'h0000)
-  (input A, B, C, D, output Z);
-  assign Z = INIT[{D, C, B, A}];
-endmodule
-module MACHXO2_FF #(parameter REGSET = "RESET", parameter SD = "0",
-                    parameter GSR = "DISABLED")
-  (input CLK, CE, LSR, D, output reg Q);
-  localparam INIT = (REGSET == "SET") ? 1'b1 : 1'b0;
-  initial Q = INIT;
-  always @(posedge CLK) if (LSR) Q <= INIT; else if (CE) Q <= D;
-endmodule
-"""
-
 
 # ---------------------------------------------------------------------------
 # .pad parsing: Diamond's "Pinout by Port Name" table maps each top-level port
@@ -265,7 +303,8 @@ def _decode_and_lift(bit_path, cfg_path):
     return pc, design, pb, bram
 
 
-def _build_recovered_verilog(design, ports, extra_inputs=()):
+def _build_recovered_verilog(design, ports, extra_inputs=(), gold_ports=None,
+                             workdir="."):
     """Emit `module fuzz` for the recovered netlist with named ports wired to the
     recovered fabric nets.  Resolves the single global clock (which the direct
     lift leaves unmerged across the chip-edge clock spine) by bridging each
@@ -318,47 +357,47 @@ def _build_recovered_verilog(design, ports, extra_inputs=()):
     elif undriven_clk:
         meta["clock_unbridged"] = len(undriven_clk)
 
-    portdecls = [f"  {i['dir']} {n}" for n, i in ports.items()]
-    portdecls += [f"  input {n}" for n in extra_inputs if n not in ports]
-    L = [GATE_PRIM_LIB, "module fuzz("]
-    L.append(",\n".join(portdecls) + ");")
-    for nn in design.all_nets:
-        L.append(f"  wire {nn};")
-
-    # Diagnostic: output ports whose recovered fabric net has no driver — the
-    # signature of a net-merge gap (e.g. a top-edge vertical span-2 longline that
-    # the direct lift fails to canonicalize), as opposed to a genuine logic mismatch.
+    # Output ports whose recovered net has no driver: a net-merge gap, not a
+    # logic mismatch.
     driven_out = set(driven) | set(inpad_nets.values()) | set(bridge)
-    undriven_outputs = [n for n, i in ports.items()
-                        if i["dir"] == "output"
-                        and (not i.get("net") or i["net"] not in driven_out)]
-    meta_undriven = undriven_outputs
-    for n, i in ports.items():
-        if i["dir"] in ("input", "inout") and i.get("net"):
-            L.append(f"  assign {i['net']} = {n};")
-    for cn, pn in bridge.items():
-        L.append(f"  assign {cn} = {ports[pn]['net']};")
-    for n, i in ports.items():
-        if i["dir"] == "output" and i.get("net"):
-            L.append(f"  assign {n} = {i['net']};")
-    for lt in design.luts:
-        a = lt["a"] or "1'b0"
-        b = lt["b"] or "1'b0"
-        c = lt["c"] or "1'b0"
-        dd = lt["d"] or "1'b0"
-        z = lt["z"] or (lt["name"] + "_z")
-        init = format(int(lt["init"], 2), "04x")
-        if not lt["z"]:
-            L.append(f"  wire {z};")
-        L.append(f"  LUT4 #(.INIT(16'h{init})) {lt['name']} "
-                 f"(.A({a}),.B({b}),.C({c}),.D({dd}),.Z({z}));")
-    for ff in design.ffs:
-        L.append(
-            f"  MACHXO2_FF #(.REGSET(\"{ff['regset']}\"),.SD(\"{ff['sd']}\"),"
-            f".GSR(\"{ff['gsr']}\")) {ff['name']} "
-            f"(.CLK({ff['clk']}),.CE({ff['ce']}),.LSR({ff['lsr']}),"
-            f".D({ff['d']}),.Q({ff['q']}));")
+    meta_undriven = [n for n, i in ports.items()
+                     if i["dir"] == "output"
+                     and (not i.get("net") or i["net"] not in driven_out)]
+
+    # Emit with the REAL emitter (ML.write_netlist_verilog -> RLUT4/RFF, ports as
+    # p<k>), then wrap it in a `top` carrying the reference's own port names/widths.
+    ordered = [(n, i) for n, i in ports.items() if i.get("net")]
+    rports = [{"name": f"p{k}", "direction": "output" if i["dir"] == "output"
+               else "input", "net": i["net"]} for k, (n, i) in enumerate(ordered)]
+    # a net surfacing at two pads (shared) would be emitted twice: keep the first
+    seen, keep = set(), []
+    for k, (n, i) in enumerate(ordered):
+        if i["net"] in seen and i["dir"] != "output":
+            continue
+        seen.add(i["net"])
+        keep.append(k)
+    rports = [rports[k] for k in keep]
+    ordered = [ordered[k] for k in keep]
+    rv = os.path.join(workdir, "recovered.v")
+    ML.write_netlist_verilog(design, rv, "equiv", "lifter_equiv_corpus",
+                             module_name="recovered_netlist", ports=rports)
+    rtext = open(rv).read()
+    # bridge the undriven clock net(s) to the sole clock input pad
+    if bridge:
+        extra = "".join(f"  assign {cn} = {ports[pn]['net']};\n"
+                        for cn, pn in bridge.items())
+        rtext = rtext.rstrip().rsplit("endmodule", 1)[0] + extra + "endmodule\n"
+        open(rv, "w").write(rtext)
+    if gold_ports is not None:
+        portdecls = [f"  {d} [{w - 1}:0] {n}" for n, (d, w) in gold_ports.items()]
+    else:
+        portdecls = [f"  {i['dir']} {n}" for n, i in ports.items()]
+        portdecls += [f"  input {n}" for n in extra_inputs if n not in ports]
+    L = [rtext, f"module {top_name()}(", ",\n".join(portdecls) + ");"]
+    conns = ", ".join(f".p{k}({n})" for k, (n, _i) in zip(keep, ordered))
+    L.append(f"  recovered_netlist u_rec ({conns});")
     L.append("endmodule")
+    meta["clk_pad_candidates"] = len(clk_pad_cands)
     meta["n_lut"] = len(design.luts)
     meta["n_ff"] = len(design.ffs)
     meta["undriven_outputs"] = meta_undriven
@@ -367,19 +406,23 @@ def _build_recovered_verilog(design, ports, extra_inputs=()):
 
 _EQ_SCRIPT = """\
 read_verilog -sv {goldlib} {gold}
-hierarchy -top fuzz
+hierarchy -top {top}
 flatten
 proc
+async2sync
+setundef -zero -init
 opt -full
 design -stash gold
 read_verilog -sv {gate}
-hierarchy -top fuzz
+hierarchy -top {top}
 flatten
 proc
+async2sync
+setundef -undriven -zero
 opt -full
 design -stash gate
-design -copy-from gold -as gold fuzz
-design -copy-from gate -as gate fuzz
+design -copy-from gold -as gold {top}
+design -copy-from gate -as gate {top}
 equiv_make gold gate equiv
 hierarchy -top equiv
 clean
@@ -411,7 +454,8 @@ def _run_yosys_equiv(gold_v, gate_v, workdir):
     with open(gate, "w") as fh:
         fh.write(gate_v)
     with open(ys, "w") as fh:
-        fh.write(_EQ_SCRIPT.format(goldlib=goldlib, gold=gold, gate=gate))
+        fh.write(_EQ_SCRIPT.format(goldlib=goldlib, gold=gold, gate=gate,
+                                   top=top_name()))
     import heavy_guard
     res = heavy_guard.guarded(["yosys", ys], "yosys equiv")  # #122
     out = res.stdout + res.stderr
@@ -432,6 +476,54 @@ def _run_yosys_equiv(gold_v, gate_v, workdir):
                               "yosys_tail": out.splitlines()[-6:]}
 
 
+# Stage 2 when equiv_induct is inconclusive: yosys equiv_make only pairs
+# same-NAMED wires, so a gold FSM state register and the gate's un-named state
+# FFs are never paired and k-induction can fail on a correct netlist.  A miter
+# with temporal induction + base case from the all-zero power-up state needs no
+# internal pairing.  "model found for base case" = a real counterexample.
+_MITER_SCRIPT = """\
+read_verilog -sv {goldlib} {gold}
+hierarchy -top {top}
+flatten
+proc
+async2sync
+setundef -zero -init
+opt -full
+design -stash gold
+read_verilog -sv {gate}
+hierarchy -top {top}
+flatten
+proc
+async2sync
+setundef -undriven -zero
+opt -full
+design -stash gate
+design -copy-from gold -as gold {top}
+design -copy-from gate -as gate {top}
+miter -equiv -flatten -make_outputs gold gate miter
+sat -tempinduct -maxsteps 40 -set-init-zero -prove trigger 0 miter
+"""
+
+
+def _run_miter(workdir):
+    import heavy_guard
+    ys = os.path.join(workdir, "miter.ys")
+    with open(ys, "w") as fh:
+        fh.write(_MITER_SCRIPT.format(
+            goldlib=os.path.join(workdir, "goldlib.v"),
+            gold=os.path.join(workdir, "gold.v"),
+            gate=os.path.join(workdir, "gate.v"), top=top_name()))
+    res = heavy_guard.guarded(["yosys", ys], "yosys miter")
+    out = res.stdout + res.stderr
+    with open(os.path.join(workdir, "miter.log"), "w") as fh:
+        fh.write(out)
+    if "Induction step proven: SUCCESS!" in out:
+        return "equivalent"
+    if "model found for base case: FAIL" in out:
+        return "counterexample"
+    return "inconclusive"
+
+
 def _sanitize_portset(names):
     return set(names)
 
@@ -439,8 +531,8 @@ def _sanitize_portset(names):
 def process_target(name):
     """Full per-target flow.  Returns a result dict (never raises)."""
     import heavy_guard
-    tdir = os.path.join(TARGETS_DIR, name)
-    fuzz_v = os.path.join(tdir, "fuzz.v")
+    tdir = os.path.join(set_dir(), name)
+    fuzz_v = src_path(tdir)
     bit = os.path.join(tdir, "impl1", "fuzz_impl1.bit")
     pad = os.path.join(tdir, "impl1", "fuzz_impl1.pad")
     res = {"target": name}
@@ -449,7 +541,14 @@ def process_target(name):
             res.update(bucket="skip", status="no_fuzz_v")
             return res
         fuzz_text = open(fuzz_v).read()
-        prims = instantiated_prims(fuzz_text)
+        if SET == "fuzz":
+            prims = instantiated_prims(fuzz_text)
+        else:
+            tp = os.path.join(tdir, "impl1", "top_prim.v")
+            prims = (instantiated_prims(open(tp).read())
+                     if os.path.exists(tp) else instantiated_prims(fuzz_text))
+            prims = {x for x in prims - _SYNTH_IMPLICIT
+                     if not x.startswith(("GND_", "VCC_"))}
         kind, family = classify(prims)
         res["prims"] = sorted(prims)
         res["family"] = family
@@ -481,6 +580,8 @@ def process_target(name):
             }.get(family, None)
             res.update(bucket="hard_ip", status="decoded", kind="hard_ip",
                        captured=captured, family_captured=fam_ok)
+            if SET != "fuzz":
+                res.update(_hardip_config_verdict(tdir, family, captured))
             return res
 
         # --- logic bucket: build recovered verilog + yosys equivalence ---
@@ -498,8 +599,15 @@ def process_target(name):
         #     dangling gate inputs so the interfaces line up.
         #   - A pad input the reference never declared is unexpected (bus-bit
         #     renaming etc.) — flag it rather than guess.
-        gold_dirs = _module_port_dirs(fuzz_text)
+        gold_dirs = None if SET != "fuzz" else _module_port_dirs(fuzz_text)
         extra_inputs = ()
+        gold_ports = None
+        if SET != "fuzz":
+            gold_ports = _gold_ports_json(fuzz_v, workdir)
+            bad = _check_vec_ports(gold_ports, ports)
+            if bad:
+                res.update(bucket="logic", status="error", **bad)
+                return res
         if gold_dirs is not None:
             gold_out = {n for n, d in gold_dirs.items()
                         if d in ("output", "inout")}
@@ -520,25 +628,140 @@ def process_target(name):
             extra_inputs = tuple(n for n, d in gold_dirs.items()
                                  if d == "input" and n not in ports)
 
-        gate_v, meta = _build_recovered_verilog(design, ports, extra_inputs)
+        gate_v, meta = _build_recovered_verilog(design, ports, extra_inputs,
+                                               gold_ports, workdir)
         res["meta"] = meta
 
         status, detail = _run_yosys_equiv(fuzz_text, gate_v, workdir)
+        # An equivalence proven while an output or FF clock is undriven is
+        # vacuous (undriven = don't-care to yosys): never a pass.
+        if status == "equivalent" and (meta.get("undriven_outputs")
+                                       or meta.get("clock_unbridged")):
+            status = "not_equivalent"
+            detail["reason"] = "vacuous proof over undriven output/clock"
+        known_gap = bool(meta.get("undriven_outputs") or meta.get("clock_unbridged"))
+        if status == "not_equivalent" and not known_gap:
+            m = _run_miter(workdir)
+            detail["miter"] = m
+            if m == "equivalent" and (meta.get("undriven_outputs")
+                                      or meta.get("clock_unbridged")):
+                m = "counterexample"          # still vacuous, see above
+            if m == "equivalent":
+                status = "equivalent"
+                detail["method"] = "miter_tempinduct"
+            elif m == "inconclusive":
+                detail["reason"] = "inconclusive: k-induction did not close"
+                status = "unproven"
         # Distinguish a net-merge/routing-recovery gap (dangling recovered output
         # net) from a genuine logic mismatch in the defect map.
         if status == "not_equivalent" and meta.get("undriven_outputs"):
             detail["reason"] = ("net_merge_gap: undriven recovered output net(s) "
                                 + ",".join(meta["undriven_outputs"]))
             detail["defect_class"] = "net_merge_gap"
+        elif status == "not_equivalent" and meta.get("clock_unbridged"):
+            detail["defect_class"] = "clock_net_gap"
+            detail["reason"] = ("clock_net_gap: %d FF clock net(s) undriven, no "
+                                "unique clock pad to bridge" % meta["clock_unbridged"])
         elif status == "not_equivalent":
             detail["defect_class"] = "logic_mismatch"
         res.update(bucket="logic", status=status, **detail)
+        if status == "not_equivalent":
+            res["causes"] = _triage(tdir, workdir)
+            if meta.get("clock_unbridged"):
+                res["causes"].append("clk_pad_candidates=%d" % meta["clk_pad_candidates"])
         return res
     except Exception as e:
         res.update(bucket=res.get("bucket", "logic"), status="error",
                    reason="exception", exc=str(e),
                    tb=traceback.format_exc().splitlines()[-4:])
         return res
+
+
+def _triage(tdir, workdir):
+    """Heuristic root-cause tags for a not_equivalent target; each tag is a
+    symptom visible in the recovered netlist / Diamond netlist, not a proof."""
+    import re
+    tags = []
+    cfg = open(os.path.join(workdir, "recovered.config")).read()
+    rec = open(os.path.join(workdir, "recovered.v")).read()
+    if re.search(r"^enum: LSR\d\.LSRMUX INV", cfg, re.M):
+        tags.append("lsrmux_inv_ignored")
+    tp = os.path.join(tdir, "impl1", "top_prim.v")
+    if os.path.exists(tp):
+        t = open(tp).read()
+        m = re.search(r"GSR\s+GSR_INST\s*\(\.GSR\((\w+)\)\)", t)
+        if m and m.group(1) != "VCC_net":
+            tags.append("gsr_driven_by_fabric_unmodelled")
+    # OFX (wide-mux) output with no consumer: FF D / output still reads the F LUT
+    for m in re.finditer(r"RLUT4 #\(\.INIT\(16'h\w+\)\) ofx\w+ \(.*?\.Z\((\w+)\)\);", rec):
+        z = m.group(1)
+        if len(re.findall(r"\(%s\)" % z, rec)) <= 1:
+            tags.append("ofx_output_unconsumed")
+            break
+    for m in re.finditer(r"RLUT4 #\(\.INIT\(16'h\w+\)\) (ccu2_\w+_fco) \(.*?\.Z\((\w+)\)\);", rec):
+        if len(re.findall(r"\(%s\)" % m.group(2), rec)) <= 1:
+            tags.append("ccu2_carry_out_unconsumed")
+            break
+    return tags or ["unclassified"]
+
+
+def _gold_ports_json(src, workdir):
+    """{port: (dir, width)} of the reference top, via yosys write_json."""
+    import heavy_guard
+    js = os.path.join(workdir, "gold_ports.json")
+    ys = os.path.join(workdir, "gold_ports.ys")
+    with open(ys, "w") as fh:
+        fh.write(f"read_verilog -sv {src}\nhierarchy -top {top_name()}\n"
+                 f"proc\nwrite_json {js}\n")
+    res = heavy_guard.guarded(["yosys", "-q", ys], "yosys ports")
+    if res.returncode != 0 or not os.path.exists(js):
+        die_msg = (res.stdout + res.stderr)[-300:]
+        raise RuntimeError("gold_parse_failed: " + die_msg.replace("\n", " | "))
+    mod = json.load(open(js))["modules"][top_name()]
+    return {n: (p["direction"], len(p["bits"])) for n, p in mod["ports"].items()}
+
+
+def _check_vec_ports(gold_ports, ports):
+    """Every pad bit must be a reference port bit; every reference OUTPUT bit
+    must have a pad (a missing one is a lost output, a real defect)."""
+    gold_bits = {}        # every accepted pad spelling -> direction
+    out_bits = []         # (spellings, ...) per reference output bit
+    for n, (d, w) in gold_ports.items():
+        for i in range(w):
+            names = [f"{n}[{i}]"] + ([n] if w == 1 else [])
+            for nm in names:
+                gold_bits[nm] = d
+            if d == "output":
+                out_bits.append(names)
+    pad_unknown = [n for n in ports if n not in gold_bits]
+    out_missing = [nm[0] for nm in out_bits if not any(x in ports for x in nm)]
+    if pad_unknown:
+        return {"reason": "pad_port_not_in_reference",
+                "extra_pad_ports": sorted(pad_unknown)[:8]}
+    if out_missing:
+        return {"reason": "output_port_missing_in_pad",
+                "missing": sorted(out_missing)[:8]}
+    return None
+
+
+def _hardip_config_verdict(tdir, family, captured):
+    """Compare lifted hard-IP counts with what Diamond's own netlist
+    (impl1/top_prim.v) instantiates.  Families without a config model are
+    not_attempted (counted as NOT proven)."""
+    tp = os.path.join(tdir, "impl1", "top_prim.v")
+    txt = open(tp).read() if os.path.exists(tp) else ""
+    import re
+    cnt = lambda pat: len(re.findall(r"^\s*(?:%s)\s" % pat, txt, re.M))
+    if family == "ebr":
+        exp, got = cnt("SP8KC|DP8KC|PDPW8KC|FIFO8KB"), captured["ebr"]
+    elif family == "pll":
+        exp, got = cnt("EHXPLL[A-Z]*"), captured["plls"]
+    else:
+        return {"verdict": "not_attempted",
+                "reason": f"no config comparator for family {family}"}
+    ok = exp == got and exp > 0
+    return {"verdict": "config_match" if ok else "config_mismatch",
+            "reason": f"{family}: Diamond netlist {exp} vs lifted {got}"}
 
 
 _PORTDECL_RE = _re.compile(r"module\s+fuzz\s*\((.*?)\)\s*;", _re.S)
@@ -576,11 +799,17 @@ def main():
         formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--workers", type=int,
                     default=min(12, os.cpu_count() or 4))
+    ap.add_argument("--set", default="fuzz",
+                    choices=("fuzz",) + VEC_SETS, help="corpus set")
     ap.add_argument("--only", nargs="*", help="only these target names")
     ap.add_argument("--limit", type=int, help="cap number of targets")
     ap.add_argument("--logic-only", action="store_true",
                     help="skip hard_ip decode (faster; logic bucket only)")
     args = ap.parse_args()
+    global SET, WORK_DIR, TAG
+    SET = args.set
+    TAG = "" if SET == "fuzz" else "_" + SET
+    WORK_DIR = WORK_DIR + TAG
 
     os.makedirs(os.path.join(REPO, "tmp"), exist_ok=True)
     os.makedirs(WORK_DIR, exist_ok=True)
@@ -588,15 +817,15 @@ def main():
     if args.only:
         targets = list(args.only)
     else:
-        targets = sorted(d for d in os.listdir(TARGETS_DIR)
-                         if os.path.isdir(os.path.join(TARGETS_DIR, d)))
+        targets = sorted(d for d in os.listdir(set_dir())
+                         if os.path.isdir(os.path.join(set_dir(), d)))
     if args.limit:
         targets = targets[:args.limit]
 
     if args.logic_only:
         keep = []
         for t in targets:
-            fv = os.path.join(TARGETS_DIR, t, "fuzz.v")
+            fv = src_path(os.path.join(set_dir(), t))
             if not os.path.exists(fv):
                 continue
             k, _ = classify(instantiated_prims(open(fv).read()))
@@ -608,7 +837,7 @@ def main():
           f"(python {sys.version.split()[0]}, gil={sys._is_gil_enabled()})",
           flush=True)
 
-    jsonl_path = os.path.join(REPO, "tmp", "lifter_equiv_corpus.jsonl")
+    jsonl_path = os.path.join(REPO, "tmp", "lifter_equiv_corpus%s.jsonl" % TAG)
     results = []
     with open(jsonl_path, "w") as jf:
         # One lease for the whole pool (workers x declared peak): targets run < 1 s each,
@@ -689,7 +918,7 @@ def _summarize(results):
 
     text = "\n".join(lines)
     print(text, flush=True)
-    with open(os.path.join(REPO, "tmp", "lifter_equiv_corpus.log"), "w") as fh:
+    with open(os.path.join(REPO, "tmp", "lifter_equiv_corpus%s.log" % TAG), "w") as fh:
         fh.write(text + "\n")
 
 
