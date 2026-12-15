@@ -557,6 +557,11 @@ def process_target(name):
             res.update(bucket="no_bit", status="no_bit", kind=kind)
             return res
 
+        import native_bitstream as NB
+        if NB.device_for_bitfile(bit) != DEVICE:
+            res.update(bucket="skip", status="not_machxo2", kind=kind)
+            return res
+
         workdir = os.path.join(WORK_DIR, name)
         os.makedirs(workdir, exist_ok=True)
         cfg = os.path.join(workdir, "recovered.config")
