@@ -172,6 +172,11 @@ def _resolve_lv_drive(corrected, vccio):
             corrected[key] = table[corrected[key]]
 
 
+def _is_ghost(pm, bt):
+    """PULLMODE bits (F4B25 for NONE and UP) alias the SSTL25_I BASE_TYPE; MIPI needs NONE (#204)."""
+    return bt in _PULLMODE_NONE_GHOST_IOSTDS and (pm == 'NONE' or (pm == 'UP' and bt.endswith('SSTL25_I')))
+
+
 def _correct_pio_iostandard(pio_enums: "dict[str, str]", vccio=None) -> "dict[str, str]":
     """Correct prjtrellis PULLMODE/BASE_TYPE overlap bug for MachXO2.
 
@@ -204,7 +209,7 @@ def _correct_pio_iostandard(pio_enums: "dict[str, str]", vccio=None) -> "dict[st
             found_full_key_form = True
             pm = corrected.get(qualified_pm)
             bt = corrected.get(qualified_bt)
-            if pm == 'NONE' and bt in _PULLMODE_NONE_GHOST_IOSTDS:
+            if _is_ghost(pm, bt):
                 corrected[qualified_bt] = 'OUTPUT_LVTTL33'
         elif qualified_bt in corrected and corrected[qualified_bt] in _PULLMODE_NONE_GHOST_IOSTDS:
             # BASE_TYPE looks like a ghost (PULLMODE=NONE artefact) but the
@@ -226,7 +231,7 @@ def _correct_pio_iostandard(pio_enums: "dict[str, str]", vccio=None) -> "dict[st
         pm = corrected.get('PULLMODE')
         bt = corrected.get('BASE_TYPE')
         if 'PULLMODE' in corrected or 'BASE_TYPE' in corrected:
-            if pm == 'NONE' and bt in _PULLMODE_NONE_GHOST_IOSTDS:
+            if _is_ghost(pm, bt):
                 corrected['BASE_TYPE'] = 'OUTPUT_LVTTL33'
             elif bt in _PULLMODE_NONE_GHOST_IOSTDS and 'PULLMODE' not in corrected:
                 # Ghost BASE_TYPE without PULLMODE — same decoder inconsistency as

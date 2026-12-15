@@ -1,0 +1,64 @@
+"""MachXO2 PIO decode guards and bit-identical verdicts (#204).  No Diamond: DB parse + synthetic CRAM.
+
+Pad bits (PIC_B0 PIOC) from re_iostd_* Diamond specimens; F2B36 = output enable, F4B25/F4B17 = pull NONE/UP.
+"""
+import os
+import sys
+
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+
+
+def _decode(bits):
+    try:
+        import toolchain
+        import native_tile_decode as ntd
+        tt = ntd.get_tile_type("PIC_B0", toolchain.trellis_dbroot(), "MachXO2")
+    except Exception as exc:
+        pytest.skip(f"trellis database unavailable: {exc}")
+    cram = [[0] * 64 for _ in range(8)]
+    for f, b in bits:
+        cram[f][b] = 1
+    return dict(ntd.decode_tile(tt, cram, 0, 0)["enums"])
+
+
+def test_output_drive4_not_input_pci33():
+    # LVTTL33 DRIVE 4: F2B36 + DRIVE 4 bits; INPUT_PCI33 (F4B13,F4B21) used to out-rank OUTPUT_LVTTL33
+    en = _decode([(2, 36), (4, 11), (4, 13), (4, 19), (4, 21)])
+    assert en["PIOC.BASE_TYPE"] == "OUTPUT_LVTTL33"
+    assert en["PIOC.DRIVE"] == "4"
+
+
+def test_input_still_decodes():
+    assert _decode([(4, 13), (4, 21), (4, 39)])["PIOC.BASE_TYPE"] == "INPUT_LVTTL33"
+
+
+@pytest.mark.parametrize("pull", [(4, 25), (4, 17)])
+def test_drive16_is_not_open_drain(pull):
+    bits = [(2, 36)] + [(4, b) for b in (11, 13, 15, 19, 21, 23)] + [(4, 25)] + ([pull] if pull != (4, 25) else [])
+    en = _decode(bits)
+    assert en.get("PIOC.OPENDRAIN", "OFF") != "ON"
+    assert en["PIOC.DRIVE"] == "16"
+
+
+def test_open_drain_on_still_decodes():
+    en = _decode([(2, 36), (4, 15), (4, 21), (4, 25)])
+    assert en["PIOC.OPENDRAIN"] == "ON"
+
+
+@pytest.mark.parametrize("pm", ["NONE", "UP"])
+def test_ghost_base_type_is_lvttl33(pm):
+    # PULLMODE UP sets F4B25 too: LVTTL33 + UP decoded as OUTPUT_SSTL25_I (24 re_iostd specimens)
+    from lifters import machxo2_lift as ML
+    out = ML._correct_pio_iostandard({"PIOC.BASE_TYPE": "OUTPUT_SSTL25_I", "PIOC.PULLMODE": pm})
+    assert out["PIOC.BASE_TYPE"] == "OUTPUT_LVTTL33"
+
+
+def test_pci33_drive_fixed_and_clamp_not_in_bitstream():
+    import machxo2_oracle_fields as XF
+    assert XF._FIXED_DRIVE["OUTPUT_PCI33"] == "24"
+    assert XF.identity_key("PIC_B0", [["PIOC.DRIVE", "8"], ["PIOC.BASE_TYPE", "X"]], "2.5") == \
+        "PIC_B0|None|PIOC.BASE_TYPE=X;PIOC.DRIVE=8"

@@ -15,7 +15,25 @@ import diamond_oracle_parse as P
 # class prefix -> gate headline label (machxo2_gate.py)
 CLASSES = ("LUT.", "CCU2.", "WMUX.", "EBR.", "PLL.", "IOL.", "PIO.", "HIP.", "EFB.")
 _OFF = "#OFF"
-_FIXED_DRIVE = ("OUTPUT_HSTL18_I", "OUTPUT_SSTL18_I")   # re_iostd_* : bits do not vary with DRIVE
+# BASE_TYPE -> DRIVE Diamond reports; re_iostd_* : the pad bits do not vary with LPF DRIVE 4/8/12/16
+_FIXED_DRIVE = {"OUTPUT_HSTL18_I": "8", "OUTPUT_SSTL18_I": "8", "OUTPUT_PCI33": "24"}
+_IDENTITY_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                              "tests", "baselines", "machxo2_pio_identity.json")
+_IDENT = {}
+
+
+def identity_key(tile, raw, vccio):
+    """Pad bits + bank VCCIO; VCCIO only matters where a low-voltage DRIVE code (LV_*) is read against it."""
+    if not any(str(v).startswith("LV_") for _k, v in raw):
+        vccio = None
+    return f"{tile}|{vccio}|" + ";".join(f"{k}={v}" for k, v in sorted(map(tuple, raw)))
+
+
+def identity_class(tile, raw, vccio):
+    """{'io_types': [...], 'dirs': [...]} Diamond settings seen on this exact decoded pad bits, or None."""
+    if "t" not in _IDENT:
+        _IDENT["t"] = json.load(open(_IDENTITY_PATH)) if os.path.exists(_IDENTITY_PATH) else {}
+    return _IDENT["t"].get(identity_key(tile, raw, vccio))
 
 # ------------------------------------------------------- vendor param defaults ---
 _VDEF, _VLOCK = {}, threading.Lock()
@@ -348,7 +366,7 @@ def iol_fields(comp, dbroot, pc, rc, io_cells):
 
 
 # -------------------------------------------------------------------- PIO ---
-def pio_fields(comp, dbroot, pc, rc, ghostfix):
+def pio_fields(comp, dbroot, pc, rc, ghostfix, ident_ctx=None):
     r, c, letter = rc
     f = P.config_fields(comp["config"])
     tt = pc.tile_type.get((r, c))
@@ -361,10 +379,18 @@ def pio_fields(comp, dbroot, pc, rc, ghostfix):
     for k in ("PULLMODE", "DRIVE", "SLEWRATE", "OPENDRAIN"):
         if k in ib:
             x = enum_rec(dbroot, tt, tenum, f"PIO.{k}", pre + k, ib[k])
-            if (k == "DRIVE" and x["verdict"] == "LIFT_MISSING" and ib[k] == "8"
-                    and tenum.get(pre + "BASE_TYPE") in _FIXED_DRIVE):
-                # Diamond reports DRIVE=8 for these; the pad bits are identical for LPF DRIVE 4/8/12/16
-                x = rec("PIO.DRIVE", "MATCH", "8", "(fixed by IO_TYPE)", "decode")
+            if (k == "DRIVE" and x["verdict"] in ("LIFT_MISSING", "MISMATCH")
+                    and _FIXED_DRIVE.get(tenum.get(pre + "BASE_TYPE")) == ib[k]):
+                # Diamond reports a fixed DRIVE for these; the pad bits are identical for LPF DRIVE 4/8/12/16
+                x = rec("PIO.DRIVE", "MATCH", ib[k], "(fixed by IO_TYPE)", "decode")
+            if k == "DRIVE" and x["verdict"] == "LIFT_MISSING":
+                bt = tenum.get(pre + "BASE_TYPE") or ""
+                if bt.startswith("INPUT_"):
+                    # output enable (F2B36) clear: Diamond BIDIR with tri-state held high, no drive bits (3/3 bb_ts_high)
+                    x = rec("PIO.DRIVE", "NOT_IN_BITSTREAM", ib[k], bt, "decode")
+                elif ib[k] == "16" and tenum.get(pre + "OPENDRAIN") == "ON":
+                    # low-voltage DRIVE=16: Diamond emits OPENDRAIN ON and no drive bits (12/12 re_iostd LVCMOS12/15/18 d16)
+                    x = rec("PIO.DRIVE", "NOT_IN_BITSTREAM", ib[k], "(encoded as OPENDRAIN ON)", "decode")
             out.append(x)
         elif k == "OPENDRAIN":
             x = enum_rec(dbroot, tt, tenum, "PIO.OPENDRAIN", pre + k, "OFF")
@@ -374,30 +400,50 @@ def pio_fields(comp, dbroot, pc, rc, ghostfix):
             out.append(x)
     if ib.get("HYSTERESIS", "NA") != "NA":
         out.append(enum_rec(dbroot, tt, tenum, "PIO.HYSTERESIS", pre + "HYSTERESIS", ib["HYSTERESIS"]))
-    if "CLAMP" in ib:
+    if "CLAMP" in ib and ib["CLAMP"] in ("ON", "PCI") and f.get("PADDI", _OFF) == _OFF \
+            and pre + "CLAMP" not in tenum:
+        # output-only pad: 16/16 PCI33 outputs (Diamond CLAMP=ON) have F4B41 clear, no other output carries CLAMP
+        out.append(rec("PIO.CLAMP", "NOT_IN_BITSTREAM", ib["CLAMP"], tenum.get(pre + "CLAMP", "OFF"), "decode"))
+    elif "CLAMP" in ib:
         out.append(enum_rec(dbroot, tt, tenum, "PIO.CLAMP", pre + "CLAMP",
                                 "PCI" if ib["CLAMP"] == "ON" and "ON" not in tile_enums(dbroot, tt)[pre + "CLAMP"][1]
                                 else ib["CLAMP"]))
     has_in = f.get("PADDI", _OFF) != _OFF
     has_out = f.get("DATAMUX", _OFF) != _OFF
     ours_bt = tenum.get(pre + "BASE_TYPE")
+    ident = None
+    if ident_ctx is not None:
+        raw = [(k, v) for k, v in pc.enums.get((r, c), {}).items() if k.startswith(pre)]
+        ident = identity_class(tt, raw, ident_ctx(pc, r, c))
     if "IO_TYPE" in ib:
         want = ib["IO_TYPE"]
         if ours_bt is None:
             out.append(rec("PIO.IO_TYPE", "LIFT_MISSING", want, None, "decode"))
+        elif ours_bt == "FAILSAFE_RCV":
+            # hard-IP-owned pad: only F4B39 set, no standard bits (6/6 cfgspi pads, Diamond LVCMOS33 BIDIR)
+            out.append(rec("PIO.IO_TYPE", "NOT_IN_BITSTREAM", want, ours_bt, "decode"))
         else:
             opts = tile_enums(dbroot, tt)[pre + "BASE_TYPE"][1]
             full = ours_bt.split("_", 1)[0] + "_" + want      # LVCMOS33 and LVTTL33 share bits
             same = full == ours_bt or (full in opts and opts[full] == opts[ours_bt])
-            out.append(rec("PIO.IO_TYPE", "MATCH" if same else "MISMATCH", want, ours_bt, "decode"))
+            v = "MATCH" if same else "MISMATCH"
+            if v == "MISMATCH" and ident and want in ident["io_types"]:
+                v = "BIT_IDENTICAL"       # another Diamond IO_TYPE and this one share these exact pad bits
+            out.append(rec("PIO.IO_TYPE", v, want, ours_bt, "decode"))
     if has_in or has_out:
         want = "BIDIR" if has_in and has_out else "INPUT" if has_in else "OUTPUT"
-        if ours_bt is None:
+        if ours_bt is None and ib.get("PERSISTENT") == "ON":
+            # sysCONFIG-owned pad (PERSISTENT=ON, no IO_TYPE): no PIO standard bits (syscfg_mstspi_enable pad 27)
+            out.append(rec("PIO.dir", "NOT_IN_BITSTREAM", want, None, "decode"))
+        elif ours_bt is None:
             out.append(rec("PIO.dir", "LIFT_MISSING", want, None, "decode"))
         else:
             # FAILSAFE_RCV alone = hard-IP-owned pad (output enable F2B36 clear); Diamond: BIDIR in 96/96 (#204)
             have = "BIDIR" if ours_bt == "FAILSAFE_RCV" else ours_bt.split("_", 1)[0]
-            out.append(rec("PIO.dir", "MATCH" if have == want else "MISMATCH", want, ours_bt, "decode"))
+            v = "MATCH" if have == want else "MISMATCH"
+            if v == "MISMATCH" and ident and want in ident["dirs"]:
+                v = "BIT_IDENTICAL"
+            out.append(rec("PIO.dir", v, want, ours_bt, "decode"))
     for lab, ename, dval, ours in (
             ("DATAMUX", None, f.get("DATAMUX"),
              "IOLDO" if "IOLDO" in (tenum.get(pre + "DATAMUX_ODDR"), tenum.get(pre + "DATAMUX_OREG"))
