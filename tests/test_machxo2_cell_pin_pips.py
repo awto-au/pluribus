@@ -51,7 +51,21 @@ def test_pll_pins_and_refcs_chain_match():
     assert sum(r["pip_detail"]["MATCH:fixed_cell_pin"].values()) >= 6
 
 
-def test_pll_internal_divider_feedback_not_lifted_stays_a_fault():
-    _M, r = _run("pll_clkop_trim_falling_d0")    # FEEDBK_PATH INT_DIVA: feedback wiring not lifted
-    left = r["pip_detail"]["ORACLE_ONLY:fixed_outside_lift_dsu"]
-    assert set(left) == {"CLKFB>CLKFB_PLL", "CLKINTFB_PLL>CLKINTFB"}
+def test_pll_internal_divider_feedback_matches_lifted_clkintfb_net():
+    _M, r = _run("pll_clkop_trim_falling_d0")    # FEEDBK_PATH INT_DIVA, lifted CLKINTFB -> CLKFB net
+    assert "ORACLE_ONLY:fixed_outside_lift_dsu" not in r["pip_detail"]
+    assert {"CLKFB>CLKFB_PLL", "CLKINTFB_PLL>CLKINTFB"} <= set(r["pip_detail"]["MATCH:fixed_cell_pin"])
+
+
+def test_pll_internal_divider_feedback_without_lifted_net_stays_a_fault(monkeypatch):
+    M, _ = _run("pll_clkop_trim_falling_d0")
+    real = M.cell_pin_index
+
+    def no_fb(*a):
+        idx, plls, refcs = real(*a)
+        for p in plls.values():
+            p["pins"].pop("CLKINTFB", None)
+        return idx, plls, refcs
+    monkeypatch.setattr(M, "cell_pin_index", no_fb)
+    r = M.compare_target("pll_clkop_trim_falling_d0", TARGETS, OUT)
+    assert set(r["pip_detail"]["ORACLE_ONLY:fixed_outside_lift_dsu"]) == {"CLKFB>CLKFB_PLL", "CLKINTFB_PLL>CLKINTFB"}
