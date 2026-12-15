@@ -1054,7 +1054,8 @@ def main():
         for k, v in sf.items():
             if k.startswith(cls):
                 c[k.rsplit(":", 1)[1]] += v
-        tot, ok = sum(c.values()), c.get("MATCH", 0)
+        nib = c.get("NOT_IN_BITSTREAM", 0)   # proven not encoded: not a lift fault (#204)
+        tot, ok = sum(c.values()) - nib, c.get("MATCH", 0)
         summ["headline"][cls] = {"match": ok, "total": tot, "faults": tot - ok, "verdicts": dict(c),
                                  "rate_pct": round(100.0 * ok / tot, 1) if tot else None}
         log(f"[compare] HEADLINE {cls}* {ok}/{tot} {dict(c)}")
