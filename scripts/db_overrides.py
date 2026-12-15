@@ -20,6 +20,12 @@ other option, word, and mux in the tile is left exactly as the base DB has it.
 # family -> tiletype -> {"enum_options": {enum: {option: bit-token string}}}
 OVERRIDES = {
     "MachXO2": {
+        # PLL CLKFB mux: code 011 is CLKINTFB, not G_TECLK1 (#109): Diamond
+        # routes CLKINTFB -> CLKFB in all 1,074 FEEDBK_PATH=INT_DIVA targets.
+        "GPLL_L0": {"muxes": {"S1E1_CLKFB": {
+            "G_TECLK1": None, "S1E1_CLKINTFB": "F2B26 F2B27"}}},
+        "GPLL_R0": {"muxes": {"S1W1_CLKFB": {
+            "G_TECLK1": None, "S1W1_CLKINTFB": "F2B15 F2B16"}}},
         # EBR1 mode + position (corrects #29 gap 1 and #62 gap 2).
         # MODE = F0B13 F1B8 F1B20 F1B21 F1B22 (set in every active EBR1 tile);
         # FIFO8KB adds F1B0.  DP8KC and PDPW8KC encode identically, so the
@@ -62,6 +68,11 @@ OVERRIDES = {
 }
 
 
+def mux_corrections(family, tiletype):
+    """{sink: {src: bits-string | None}}; None removes the source."""
+    return OVERRIDES.get(family, {}).get(tiletype, {}).get("muxes", {})
+
+
 def apply_overrides(tt, family, tiletype, bitgroup):
     """Mutate a freshly-parsed TileType in place with the #29 corrections.
 
@@ -72,6 +83,14 @@ def apply_overrides(tt, family, tiletype, bitgroup):
     ov = OVERRIDES.get(family, {}).get(tiletype)
     if not ov:
         return
+    for sink, srcs in ov.get("muxes", {}).items():
+        arcs = {a: b for a, b in tt.muxes.get(sink, [])}
+        for src, bits in srcs.items():
+            if bits is None:
+                arcs.pop(src, None)
+            else:
+                arcs[src] = bitgroup(bits.split())
+        tt.muxes[sink] = sorted(arcs.items(), key=lambda a: a[0])
     for enum_name, opts in ov.get("enum_options", {}).items():
         entry = tt.enums.get(enum_name)
         if entry is None:
