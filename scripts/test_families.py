@@ -57,7 +57,7 @@ FAMILIES: dict[str, dict] = {
     "engine": {
         "title": "generic engine",
         "tests": [
-            "tests/test_ad9363_regdecode.py", "tests/test_annexb_slice_stats.py", "tests/test_annotate.py",
+            "tests/test_ad9363_regdecode.py", "tests/test_annexb_slice_stats.py", "tests/test_annotate.py", "tests/test_annotate_board_files.py",
             "tests/test_api.py", "tests/test_bookkeeping.py", "tests/test_claims_regen_stable.py",
             "tests/test_dev.py", "tests/test_errata.py", "tests/test_fastops.py", "tests/test_geo_board.py",
             "tests/test_geo_pattern.py", "tests/test_guard_lint.py", "tests/test_heavy_guard.py",

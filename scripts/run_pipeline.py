@@ -199,9 +199,8 @@ def run_one(label, config, pins, package, raw_bin, skip_load, workers,
 
     # Board annotation layers (#12): SPI register map / cell names / open
     # questions. Optional — runs only for the layers the board actually ships.
-    if board and any(os.path.exists(os.path.join(board, f))
-                     for f in ("spi_registers.tsv", "cell_names.tsv",
-                               "open_questions.tsv")):
+    import annotate as _annotate
+    if board and _annotate.layer_paths(board):
         run("annotate", label,
             [PY, "annotate.py", "--bitstream", label, "--board", board])
 

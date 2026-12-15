@@ -17,6 +17,10 @@ Usage:
     python3 annotate.py --bitstream V07 --board boards/aw2-2d82auto
     python3 annotate.py --bitstream V07 --spi-registers path/to/spi_registers.tsv
 
+Source per layer, first hit wins: explicit path > board.toml [files] key
+(spi_registers / cell_names / open_questions, relative to board.toml) > the
+default file name inside the board dir.  A [files] key naming a missing file dies.
+
 TSV formats (tab-separated, '#' comment lines and a header row ignored):
     spi_registers.tsv   bank  address  name  description  bit_fields(JSON list)
     cell_names.tsv      cell  name  description  confidence
@@ -27,6 +31,7 @@ import argparse
 import json
 import os
 import sys
+import tomllib
 
 from sqlalchemy import delete, insert, select
 
@@ -114,8 +119,32 @@ _LAYERS = [
 ]
 
 
+_FILES_KEY = {"spi_registers.tsv": "spi_registers", "cell_names.tsv": "cell_names",
+              "open_questions.tsv": "open_questions"}
+
+
+def layer_paths(board):
+    """{default filename: path} for the layers a board supplies (board.toml [files], else board dir)."""
+    files = {}
+    toml = os.path.join(board, "board.toml")
+    if os.path.exists(toml):
+        with open(toml, "rb") as fh:
+            files = tomllib.load(fh).get("files", {})
+    out = {}
+    for fname, key in _FILES_KEY.items():
+        if files.get(key):
+            path = os.path.normpath(os.path.join(board, files[key]))
+            if not os.path.exists(path):
+                die(f"board.toml [files] {key} not found: {path}")
+            out[fname] = path
+        elif os.path.exists(os.path.join(board, fname)):
+            out[fname] = os.path.join(board, fname)
+    return out
+
+
 def annotate(label, board=None, paths=None):
     schema.init()
+    board_paths = layer_paths(board) if board else {}
     eng = engine()
     with eng.begin() as conn:
         row = conn.execute(
@@ -127,10 +156,7 @@ def annotate(label, board=None, paths=None):
 
         total = 0
         for fname, table, builder in _LAYERS:
-            path = (paths or {}).get(fname)
-            if path is None and board:
-                cand = os.path.join(board, fname)
-                path = cand if os.path.exists(cand) else None
+            path = (paths or {}).get(fname) or board_paths.get(fname)
             if not path:
                 continue
             if not os.path.exists(path):
