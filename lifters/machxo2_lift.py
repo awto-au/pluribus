@@ -476,6 +476,8 @@ class MachXO2Lift:
         "JLPLLCLK": re.compile(r"G_JLPLLCLK\d"),
         "JTCDIVX": re.compile(r"G_JTCDIVX\d"),
         "JBCDIVX": re.compile(r"G_JBCDIVX\d"),
+        "JTCDIV1": re.compile(r"G_JTCDIV1\d"),
+        "JBCDIV1": re.compile(r"G_JBCDIV1\d"),
         "JPCLKT": re.compile(r"G_JPCLKT\d\d"),
         "JECSOUT": re.compile(r"G_JECSOUT\d_ECLKBRIDGECS"),
         "EBRG": re.compile(r"G_EBRG\dCLK\d"),

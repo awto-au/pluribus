@@ -301,6 +301,7 @@ _GEAR_PRIMS = {"ODDRX2E", "ODDRX4B", "ODDRX71A", "IDDRX2E", "IDDRX4B", "IDDRX71A
 
 _GFAM = {k: re.compile(v) for k, v in {
     "JLPLLCLK": r"^JLPLLCLK\d$", "JTCDIVX": r"^JTCDIVX\d$", "JBCDIVX": r"^JBCDIVX\d$",
+    "JTCDIV1": r"^JTCDIV1\d$", "JBCDIV1": r"^JBCDIV1\d$",
     "JPCLKT": r"^JPCLKT\d\d$", "JECSOUT": r"^JECSOUT\d_ECLKBRIDGECS$",
     "EBRG": r"^EBRG\dCLK\d$", "ECLKCIB": r"^J?ECLKCIB[TB]\d$", "TECLK": r"^TECLK\d$", "BECLK": r"^BECLK\d$", "ECLKBRIDGE": r"^CLK\d_\d_ECLKBRIDGECS$",
     "VPRX": r"^VPRX\d\d00$|^VPRXCLKI\d$", "HPSX": r"^HPSX\d\d00$",
