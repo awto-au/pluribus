@@ -794,6 +794,11 @@ class MachXO2Lift:
         d.plc_ofx_applied = self.apply_plc_fixed_conns(
             dsu, self.load_plc_ofx_conns(), plc_tiles)
 
+        # RAMW -> DPRAM write wiring is hardwired; only at tiles holding a RAMW slice.
+        ramw_tiles = sorted({(r, c) for (r, c, _sl), e in pc.slice_enum.items()
+                             if e.get("MODE") == "RAMW"})
+        self.apply_plc_fixed_conns(dsu, self.load_plc_ramw_conns(), ramw_tiles)
+
         d.clock_fc_applied = self.apply_clock_fixed_conns(dsu)
 
         d.used_roots = {dsu.find(k) for k in src_keys}
@@ -1106,7 +1111,6 @@ class MachXO2Lift:
                     # straight to the paired LUT's F output key.
                     sd = senum.get(f"REG{j}.SD", "1")
                     d_default = "1'b0"
-                    dpram_wr_open = False
                     if ff_d_source(senum, j) == "F":
                         dkey = bels.get(f"SLICE{sl}.K{j}", {}).get("F")
                         # A used register whose paired LUT slot carries no INIT
@@ -1133,14 +1137,6 @@ class MachXO2Lift:
                         if ((r, c, sl, str(j)) not in pc.lut_init
                                 and senum.get("MODE") not in ("DPRAM", "RAMW")):
                             dkey, d_default = None, "1'b1"
-                        # DPRAM read port: F (rooted above) is driven by the RAMW
-                        # write data via the DPRAM pass below; if that write pin is
-                        # unconnected the read data has no driver -> fault.
-                        if senum.get("MODE") == "DPRAM":
-                            rw_pin = {"A": "B1", "B": "D1", "C": "C1", "D": "A1"}[sl]
-                            rw_key = bels.get("SLICEC.RAMW", {}).get(rw_pin)
-                            if rw_key is None or not connected(rw_key):
-                                dpram_wr_open = True
                     else:
                         dkey = pins.get("M")
 
@@ -1151,10 +1147,14 @@ class MachXO2Lift:
 
                     # Unresolved D = a missing connection (a fault); d_fault names
                     # the cause so it is counted, not hidden (#113).
-                    d_fault = "DPRAM-write-unconnected" if dpram_wr_open else None
+                    d_fault = None
+                    m_tied0 = False
                     if d_default == "1'b0" and (dkey is None or not connected(dkey)):
-                        d_fault = ("F-unconnected" if ff_d_source(senum, j) == "F"
-                                   else "M-unconnected")
+                        if ff_d_source(senum, j) == "F":
+                            d_fault = "F-unconnected"
+                        else:
+                            # Unrouted M = vendor M{j}MUX:0, constant 0 (16/16 in corpus, #113)
+                            m_tied0 = True
                     q_net = net_of(qkey)    # net numbering follows creation order
                     if d_fault in ("F-unconnected", "M-unconnected"):
                         # No source resolved: D is an explicit undriven net, never a
@@ -1164,7 +1164,7 @@ class MachXO2Lift:
                         d_net = net_or(dkey, d_default)
                     # RESET register with D = constant 0 never changes; the vendor
                     # tool drops it, so a materialised one is a lost connection.
-                    if (d_net == "1'b0" and d_fault is None and senum.get(
+                    if (d_net == "1'b0" and d_fault is None and not m_tied0 and senum.get(
                             f"REG{j}.REGSET", enum_def[f"SLICE{sl}.REG{j}.REGSET"]) == "RESET"):
                         d_fault = "const-0"
                     d.ffs.append({
@@ -1224,9 +1224,9 @@ class MachXO2Lift:
                 (0, "A", 0, "A1"), (1, "A", 1, "B1"), (2, "B", 0, "C1"), (3, "B", 1, "D1")
             ):
                 d_key = ramw_pins.get(ramw_pin)
-                if d_key is None or not connected(d_key):
-                    continue
-                d_net = net_of(d_key)
+                # Unrouted write data = vendor-tied constant 0 (cf. M{j}MUX:0).
+                tied0 = d_key is None or not connected(d_key)
+                d_net = "1'b0" if tied0 else net_of(d_key)
                 f_key = bels_here.get(f"SLICE{dpram_sl}.K{k}", {}).get("F")
                 if f_key is None:
                     continue
@@ -1483,6 +1483,12 @@ class MachXO2Lift:
     def load_plc_carry_conns(self, dbroot=None):
         """`.fixed_conn` pairs of PLC/bits.db that form the CCU2 carry chain."""
         return self._load_plc_conns(self._CARRY_RE, dbroot)
+
+    _RAMW_RE = re.compile(r"^W(?:AD|D)O?\d[A-D]?(?:_SLICE)?$")
+
+    def load_plc_ramw_conns(self, dbroot=None):
+        """`.fixed_conn` pairs wiring RAMW write data/address to the DPRAM slices."""
+        return self._load_plc_conns(self._RAMW_RE, dbroot)
 
     def load_plc_ofx_conns(self, dbroot=None):
         """`.fixed_conn` pairs of PLC/bits.db that wire the wide-mux tree."""
