@@ -25,7 +25,13 @@ The three painful bridges, in ONE place so copies can't drift:
 import json
 import os
 import re
+import sys
 from collections import defaultdict
+
+# scripts/ (db_overrides, toolchain) must import for any caller, not only after trellis_dbroot() runs
+_SCRIPTS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts")
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
 
 _PLC_ENUM_DEFAULTS = {}
 

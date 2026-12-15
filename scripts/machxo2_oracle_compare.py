@@ -527,6 +527,8 @@ def cell_pin_index(C, O, pc, design):
             if sk:      # the pin wire sits where the hop-prefixed ECLKI sink names it
                 dr, dc, _w = machxo2_clkprim._loc(sk)
                 idx[(r + dr, c + dc, f"ECLKI{n}_ECLKSYNC")] = resolve(r, c, src)
+    if "ECLKSYNC" in types or any(t.endswith("CLKDIV") for t in types):
+        idx.update(machxo2_clkprim.pin_wires(pc, resolve, dbroot))
     if "GSR" in types and getattr(design, "gsr", None):
         cfg0 = machxo2_cfgprims.tile_loc(pc, "CIB_CFG0")
         if cfg0:
