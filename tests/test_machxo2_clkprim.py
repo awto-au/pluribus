@@ -61,6 +61,13 @@ def test_dcc_and_dcm_mode_bits(dbroot):
     assert sorted(x["name"] for x in r) == ["DCC0", "DCM6"]
 
 
+def test_dcm_from_routed_clki_input(dbroot):
+    t = {(5, 5): "CENTER5"}
+    assert cells(dbroot, t, arcs=[(5, 5, "G_VPRXCLKI5", "G_JPCLKT01")]) == []
+    r = cells(dbroot, t, arcs=[(5, 5, "G_VPRXCLKI60", "G_JPCLKT01"), (5, 5, "G_VPRXCLKI61", "G_JPCLKT01")])
+    assert [(x["name"], x["prim"]) for x in r] == [("DCM6", "DCMA")]
+
+
 def test_eclksync_from_mode_or_eclki_mux(dbroot):
     t = {(0, 13): "PIC_T_DUMMY_VIQ"}
     assert cells(dbroot, t) == []
@@ -93,7 +100,7 @@ def test_undecidable_classes_are_only_the_bit_identical_ones():
     from lifters import machxo2_clkprim as K
     assert K.undecidable("TSALL", "TSALL::::TSALL=0", None, [])
     assert K.undecidable("DCC", "DCCA::::CE=1", None, [])
-    assert K.undecidable("DCM", "DCMA::::SEL=0", None, [])
+    assert not K.undecidable("DCM", "DCMA::::SEL=0", None, [])
     assert K.undecidable("ECLKSYNC", "ECLKSYNCA::::STOP=0", None, [])
     assert not K.undecidable("ECLKSYNC", "ECLKSYNCA::::STOP=0", None, [{"prim": "ECLKSYNCA"}])
     assert not K.undecidable("DCC", "DCCA:#ON", None, [])
