@@ -557,6 +557,44 @@ def compare_target(target, targets_dir, out_root):
         g_used.add(ent[1])
         return ent[1]
 
+    # Arcs whose wires have no prjtrellis graph key (G_HSBX/VSTX/DCC at a non-centre tile ...) are
+    # absent from cfg_raw; key them by gkey() so a Diamond arc and a lift arc of the same chip-unique
+    # node pair meet (#109).  Several Diamond tile instances share one lift pair.
+    cfg_gk = {}
+    for (r, c, sink, src) in pc.arcs:
+        try:
+            kk = (L.gkey(r, c, src), L.gkey(r, c, sink))
+        except AssertionError:
+            continue
+        if kk[0] is not None and kk[1] is not None and kk[0] != kk[1]:
+            rk = (C.glob(r, c, src), C.glob(r, c, sink))
+            cfg_gk.setdefault(kk, set()).add(rk if rk[0] and rk[1] else None)
+    gk_used = set()
+    clock_pairs = getattr(L, "clock_pairs", set())
+
+    _SAME_NODE = re.compile(r"^HSBX\d{4}$")
+
+    def gkey_pair(ia, ib, a, b):
+        """Verdict reason if both ends are global DSU nodes joined by a decoded arc or a modelled
+        clock link of the lift; None otherwise.  A pad JDI<x> stands in as the pad's fabric node
+        (db_overrides.DEVICE_LINKS names that node)."""
+        ka, kb = ia["dsu"], ib["dsu"]
+        na, nb = P.split_wire(a)[2], P.split_wire(b)[2]
+        if ka is None and re.match(r"^JDI[A-D]$", na):
+            ra, ca, _ = dwire(a)
+            ka = L.pad_fabric_node(ra, ca, na[-1], "in")
+        if ka is None or kb is None:
+            return None
+        if ka == kb:     # the lift folds both names into one node (HSBX tap -> group wire)
+            return "global_gkey_same_node" if _SAME_NODE.match(na) and _SAME_NODE.match(nb) else None
+        if (ka, kb) in cfg_gk:
+            gk_used.add((ka, kb))
+            d_arcs.update(rk for rk in cfg_gk[(ka, kb)] if rk)
+            return "global_gkey_arc"
+        if (ka, kb) in clock_pairs:
+            return "global_gkey_fixed"
+        return None
+
     def edge_turnaround(ia, ib, a, b):
         """Diamond W<>E / N<>S span turnaround pip at a die edge: the lift models it as ONE
         node (gkey fold), so it is matched iff both ends resolve to the same DSU class."""
@@ -591,7 +629,8 @@ def compare_target(target, targets_dir, out_root):
             elif edge_turnaround(ia, ib, a, b) is not None:
                 v, why = edge_turnaround(ia, ib, a, b)
             elif not (ia["exists"] and ib["exists"]):
-                v, why = "ORACLE_ONLY", "wire_not_in_graph"
+                gw = gkey_pair(ia, ib, a, b)
+                v, why = ("MATCH", gw) if gw else ("ORACLE_ONLY", "wire_not_in_graph")
             else:
                 d_arcs.add((ia["raw"], ib["raw"]))
                 kind = C.garcs.get((ia["raw"], ib["raw"]))
@@ -629,7 +668,8 @@ def compare_target(target, targets_dir, out_root):
                     else:
                         v, why = "ORACLE_ONLY", "fixed_outside_lift_dsu"
                 else:
-                    v, why = "ORACLE_ONLY", "arc_not_in_graph"
+                    gw = gkey_pair(ia, ib, a, b)
+                    v, why = ("MATCH", gw) if gw else ("ORACLE_ONLY", "arc_not_in_graph")
             res["pips"][v] += 1
             res["pip_detail"][f"{v}:{why}"][cls] += 1
             if v != "MATCH":

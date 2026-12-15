@@ -77,3 +77,18 @@ def test_branch_hpbx_cols_1_to_4_share_the_interior_carrier(L):
     # R1C2_JCLK1, clk5 R4C4/R4C5); the port's col-2 search keys cols 1-2 on the edge column 0
     keys = {L.gkey(4, c, "BRANCH_HPBX0100") for c in (1, 2, 3, 4)}
     assert keys == {(2, 4, "BRANCH_HPBX0100")}
+
+
+def test_clock_pairs_record_dcc_buffer_and_dcc_outputs(L):
+    # oracle scorer matches Diamond clock pips against these directed (source, sink) links (#109)
+    d = _dsu(L, [])
+    L.apply_clock_fixed_conns(d)
+    ki, ko = L.gkey(6, 12, "G_CLKI0_DCC"), L.gkey(6, 12, "G_CLKO0_DCC")
+    assert (ki, ko) in L.clock_pairs
+    assert any(a[2].startswith("G_CLKO") and b[2].startswith(("D_VPTX", "U_VPTX"))
+               for a, b in L.clock_pairs)
+
+
+def test_hsbx_tap_and_group_wire_share_one_node(L):
+    # Diamond R3C14_HSBX0000 -> R3C15_HSBX0001 is one lift node (scored global_gkey_same_node)
+    assert L.gkey(3, 13, "G_HSBX0000") == L.gkey(3, 14, "G_HSBX0001")
