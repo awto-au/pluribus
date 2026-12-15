@@ -403,7 +403,7 @@ class MachXO2Lift:
     _HSB_TRACK = {"0001": ("0000", 3), "0201": ("0000", 1), "0101": ("0000", 0), "0301": ("0000", 2),
                   "0401": ("0400", 3), "0601": ("0400", 1), "0501": ("0400", 0), "0701": ("0400", 2)}
     _HSB = re.compile(r"G_HSBX(\d{4})")
-    _KEEP = re.compile(r"^(?:NORTH|SOUTH|EAST|WEST)KEEP$")
+    _KEEP = re.compile(r"^(?:[NSEW]\d_)?(?:NORTH|SOUTH|EAST|WEST)KEEP$")
     _PAD_WIRE = re.compile(r"JPADD[IO][A-D]_PIO$")
 
     def _global_family_key(self, row, col, name):
@@ -524,56 +524,24 @@ class MachXO2Lift:
             if wire[0] == 'W' and col - hops < 0:
                 return None
 
-            # Vertical span whose hop runs off the top/bottom edge.
-            #
-            # The generic walk-back below assumes "the canonical key is the same
-            # for every valid origin of the same wire".  For a vertical span that
-            # is FALSE: moving the origin moves the destination too, so walking
-            # back one row silently returns the NEIGHBOURING wire -- a key two
-            # rows from the truth, carrying the wrong direction letter.  One
-            # physical span then gets two keys and the net splits.
-            #
-            # A V-span's N and S names at one tile are the two ends of the same
-            # physical wire.  When the hop leaves the die, the wire is simply the
-            # one named locally in the opposite direction, at the ORIGINAL tile.
-            # Verified on two independent cases at opposite edges: the ident mux
-            # select stranded at the top edge (N3_V06N0003 -> V06S0003) and the
-            # bottom-edge output pads of pins 45/85/86 (S3_V06N0303 -> V06S0303).
-            # This only runs where globalise_net already failed, so it cannot
-            # disturb spans that resolve normally.
+            # Vertical span whose hop runs off the top/bottom edge: reflects at the edge
+            # into the opposite-letter span (rule below).  Generic walk-back would return
+            # a neighbouring wire with the wrong letter, so this runs first.
             mvs = re.match(r'^[NS]\d+_V(\d+)([NS])(\d+)$', name)
             if mvs and ((is_north and row - hops < 0)
                         or (not is_north and wire[0] == 'S'
                             and row + hops > max_row)):
-                # ...but ONLY when the hop overshoots the die by exactly one
-                # row.  That is the truncated-at-the-edge case this rule exists
-                # for: the span's last on-die segment really is the mate at this
-                # tile.  Overshoot two or more and the wire being reached for
-                # does not exist at all, so redirecting onto the mate seizes an
-                # UNRELATED wire -- which is how an EFB Wishbone data-out came
-                # to share a net with an address-in on the full-chip design.
-                #
-                # The split is structural, not a fit to the two cases that
-                # motivated it: across V02/V4/V07 every off-die vertical-span
-                # reference overshoots by exactly 1 (264 refs) or exactly 2
-                # (202 refs), with nothing else.  The graph also lists V##N and
-                # V##S as SEPARATE wires at these tiles, so they are not aliases
-                # and the redirect must stay this narrow.
-                #
-                # Declining leaves the span unmerged: an under-connect, the safe
-                # direction.
+                # Overshoot 1 or 2 only (corpus: nothing else occurs); more would seize an
+                # unrelated wire (an EFB data-out once fused with an address-in).
                 overshoot = (hops - row) if is_north else (row + hops - max_row)
                 flip = "S" if mvs.group(2) == "N" else "N"
                 bare = f"V{mvs.group(1)}{flip}{mvs.group(3)}"
-                gv = self.rg.globalise_net(row, col, bare)
-                if overshoot == 1 and gv.loc.x >= 0 and gv.loc.y >= 0:
-                    return (gv.loc.x, gv.loc.y, gv.id)
-                if overshoot == 2:
+                if overshoot in (1, 2):
                     # Diamond turnaround (docs/lattice/machxo2/machxo2-diamond-oracle.md, #105):
-                    # the wire reflects at the die edge and continues as the
-                    # opposite-letter span, same index+segment, 2 rows inward.
-                    prow = row + 2 if is_north else row - 2
-                    gp = self.rg.globalise_net(prow, col, bare)
+                    # tap row T mirrors to 1-T (top) / 2*max_row-1-T (bottom), opposite letter.
+                    tap = row - hops if is_north else row + hops
+                    mrow = 1 - tap if is_north else 2 * max_row - 1 - tap
+                    gp = self.rg.globalise_net(mrow, col, bare)
                     if gp.loc.x >= 0 and gp.loc.y >= 0:
                         return self._v02_alias(gp.loc.x, gp.loc.y, gp.id)
 
@@ -1549,9 +1517,32 @@ class MachXO2Lift:
             if ko is not None:
                 dsu.union(ki, ko)
                 applied += 1
+        # Chains (ECLKI0 -> ECLKI0_ECLKSYNC -> JECLKO0_ECLKSYNC -> JQ4) pass through
+        # wires no arc touches: close the conns over a scratch graph, then union
+        # only the members that already are DSU nodes (no new nodes).
+        adj = defaultdict(set)
         for ks, kd in local:
-            if ks in dsu.p and kd in dsu.p:
-                dsu.union(ks, kd)
+            adj[ks].add(kd)
+            adj[kd].add(ks)
+        seen = set()
+        self.fixed_comp = {}        # key -> component id, for oracle pip scoring
+        for start in adj:
+            if start in seen:
+                continue
+            comp, stack = [], [start]
+            seen.add(start)
+            while stack:
+                k = stack.pop()
+                comp.append(k)
+                for nb in adj[k]:
+                    if nb not in seen:
+                        seen.add(nb)
+                        stack.append(nb)
+            live = [k for k in comp if k in dsu.p]
+            if len(live) > 1:       # the chain joined >= 2 modelled nodes
+                self.fixed_comp.update((k, start) for k in comp)
+            for k in live[1:]:
+                dsu.union(live[0], k)
                 applied += 1
         return applied
 

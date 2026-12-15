@@ -4,7 +4,7 @@
 Targets what corpus coverage leaves untouched (issue #105): corner tiles, H06/V06 spans across the die,
 edge stubs (first/last PLC columns), pad-relative placement at fixed offsets, and IO-logic (IDDRXE/ODDRXE)
 on each edge so PIC_*0 IOLOGIC muxes are routed.  Placement forcing only (LOCATE), no route constraints.
-Profiles: corner span_h6 span_h12 span_v6 stub radial ddr_in ddr_out.  Deterministic per seed.
+Profiles: corner span_h6 span_h12 span_v6 stub radial ddr_in ddr_out; --profile turn adds coverage3 (turn_v*/turn_h*).  Deterministic per seed.
 Usage: python3.15t scripts/machxo2_coverage_specimens.py [--out DIR]
 Log:   tmp/logs/machxo2_coverage_specimens.log
 """
@@ -219,9 +219,36 @@ def profile_ddr(out, log):
     return names
 
 
+def profile_turn(out, log):
+    """Minimal pairs for the die-edge turnaround rules (#105): FF pairs `span` apart whose near end sits 1 or 2
+    tiles from an edge, spans 2/4/5/7 (not the 6/12 of span_*), so every overshoot/tap offset is exercised."""
+    names = []
+    for axis in "vh":
+        for k, span in enumerate((2, 4, 5, 7)):
+            rng = random.Random(6000 + 10 * span + (0 if axis == "h" else 500))
+            lo, hi = (MINC, MAXC_) if axis == "h" else (MINR, MAXR_)
+            cand = []
+            for r, c in PLC:
+                for sgn in (1, -1):
+                    r2, c2 = (r, c + sgn * span) if axis == "h" else (r + sgn * span, c)
+                    near_edge = min(abs((c if axis == "h" else r) - e) for e in (lo, hi)) <= 1
+                    if (r2, c2) in PLCSET and near_edge:
+                        cand.append(((r, c), (r2, c2)))
+            pairs = take(cand, rng, 14)
+            ins_pool = on_edge("L" if k % 2 == 0 else "R")
+            outs_pool = on_edge("R" if k % 2 == 0 else "L") if axis == "h" else on_edge("B" if k % 2 == 0 else "T")
+            rng.shuffle(ins_pool)
+            rng.shuffle(outs_pool)
+            lanes = ff_lanes(ins_pool, outs_pool, [site(p[0], rng) for p in pairs], [site(p[1], rng) for p in pairs])
+            names.append(emit(out, f"turn_{axis}{span}", f"turn_{axis}", 6000 + k, lanes))
+    return names
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--out", default=os.path.join(REPO, "corpus", "machxo2", "coverage2"))
+    ap.add_argument("--profile", choices=("coverage2", "turn"), default="coverage2",
+                    help="turn -> coverage3 specimens (use --out corpus/machxo2/coverage3)")
     a = ap.parse_args()
     os.makedirs(os.path.join(REPO, "tmp", "logs"), exist_ok=True)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", handlers=[
@@ -229,6 +256,9 @@ def main():
         logging.StreamHandler(sys.stdout)])
     log = logging.getLogger("cov2")
     os.makedirs(a.out, exist_ok=True)
+    if a.profile == "turn":
+        log.info("%d specimens in %s", len(profile_turn(a.out, log)), a.out)
+        return
     names = (profile_corner(a.out, log) + profile_span(a.out, log, 6, "h", "h6")
              + profile_span(a.out, log, 12, "h", "h12") + profile_span(a.out, log, 6, "v", "v6")
              + profile_stub(a.out, log) + profile_radial(a.out, log) + profile_ddr(a.out, log))
