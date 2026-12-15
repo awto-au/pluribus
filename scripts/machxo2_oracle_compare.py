@@ -960,6 +960,15 @@ def main():
                                    "rate_pct": round(100.0 * ok / tot, 1) if tot else None}
         log(f"[compare] HEADLINE {label}: {ok}/{tot} = {100.0 * ok / tot:.1f}%  "
             f"faults (every non-MATCH) = {tot - ok}")
+    for cls in XF.CLASSES:
+        c = Counter()
+        for k, v in sf.items():
+            if k.startswith(cls):
+                c[k.rsplit(":", 1)[1]] += v
+        tot, ok = sum(c.values()), c.get("MATCH", 0)
+        summ["headline"][cls] = {"match": ok, "total": tot, "faults": tot - ok, "verdicts": dict(c),
+                                 "rate_pct": round(100.0 * ok / tot, 1) if tot else None}
+        log(f"[compare] HEADLINE {cls}* {ok}/{tot} {dict(c)}")
     with open(os.path.join(args.out, "_compare_summary.json"), "w") as fh:
         json.dump(summ, fh, indent=1)
 

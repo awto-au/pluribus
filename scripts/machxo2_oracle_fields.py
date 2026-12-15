@@ -203,6 +203,8 @@ def slice_extra(comp, f, r, c, sl, design, dnet_to_lift, luts, ccu_by_name):
             if x:
                 out.append(x)
             for k in (0, 1):
+                if f.get(f"F{k}", _OFF) == _OFF:
+                    continue
                 x = net_rec("CCU2.pin", f"F{k}", pins.get(f"F{k}"), cc[f"s{k}"], dnet_to_lift)
                 if x:
                     out.append(x)
@@ -347,11 +349,17 @@ def pio_fields(comp, dbroot, pc, rc, ghostfix):
         if k in ib:
             out.append(enum_rec(dbroot, tt, tenum, f"PIO.{k}", pre + k, ib[k]))
         elif k == "OPENDRAIN":
-            out.append(enum_rec(dbroot, tt, tenum, "PIO.OPENDRAIN", pre + k, "OFF"))
+            x = enum_rec(dbroot, tt, tenum, "PIO.OPENDRAIN", pre + k, "OFF")
+            # BASE_TYPE/DRIVE/PULLMODE share OFF's bits, so OFF never decodes; ON would
+            if x["verdict"] == "LIFT_MISSING":
+                x = rec("PIO.OPENDRAIN", "MATCH", "OFF", "(no ON option decoded)", "decode")
+            out.append(x)
     if ib.get("HYSTERESIS", "NA") != "NA":
         out.append(enum_rec(dbroot, tt, tenum, "PIO.HYSTERESIS", pre + "HYSTERESIS", ib["HYSTERESIS"]))
     if "CLAMP" in ib:
-        out.append(enum_rec(dbroot, tt, tenum, "PIO.CLAMP", pre + "CLAMP", {"ON": "OFF"}.get(ib["CLAMP"], ib["CLAMP"])))
+        out.append(enum_rec(dbroot, tt, tenum, "PIO.CLAMP", pre + "CLAMP",
+                                "PCI" if ib["CLAMP"] == "ON" and "ON" not in tile_enums(dbroot, tt)[pre + "CLAMP"][1]
+                                else ib["CLAMP"]))
     has_in = f.get("PADDI", _OFF) != _OFF
     has_out = f.get("DATAMUX", _OFF) != _OFF
     ours_bt = tenum.get(pre + "BASE_TYPE")
@@ -360,8 +368,10 @@ def pio_fields(comp, dbroot, pc, rc, ghostfix):
         if ours_bt is None:
             out.append(rec("PIO.IO_TYPE", "LIFT_MISSING", want, None, "decode"))
         else:
-            out.append(rec("PIO.IO_TYPE", "MATCH" if ours_bt.split("_", 1)[-1] == want else "MISMATCH",
-                           want, ours_bt, "decode"))
+            opts = tile_enums(dbroot, tt)[pre + "BASE_TYPE"][1]
+            full = ours_bt.split("_", 1)[0] + "_" + want      # LVCMOS33 and LVTTL33 share bits
+            same = full == ours_bt or (full in opts and opts[full] == opts[ours_bt])
+            out.append(rec("PIO.IO_TYPE", "MATCH" if same else "MISMATCH", want, ours_bt, "decode"))
     if has_in or has_out:
         want = "BIDIR" if has_in and has_out else "INPUT" if has_in else "OUTPUT"
         if ours_bt is None:
