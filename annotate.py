@@ -32,6 +32,7 @@ import json
 import os
 import sys
 import tomllib
+from boardpath import resolve_board_path
 
 from sqlalchemy import delete, insert, select
 
@@ -133,7 +134,7 @@ def layer_paths(board):
     out = {}
     for fname, key in _FILES_KEY.items():
         if files.get(key):
-            path = os.path.normpath(os.path.join(board, files[key]))
+            path = str(resolve_board_path(board, files[key]))
             if not os.path.exists(path):
                 die(f"board.toml [files] {key} not found: {path}")
             out[fname] = path
