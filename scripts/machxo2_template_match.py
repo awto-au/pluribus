@@ -19,7 +19,7 @@ SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(SCRIPTS)
 sys.path.insert(0, REPO)
 sys.path.insert(0, SCRIPTS)
-from lifters import machxo2_template as T  # noqa: E402
+from lifters import template_match as T  # noqa: E402
 
 LIB = os.path.join(REPO, "reference", "machxo2_template_library.json")
 OUT = os.path.join(REPO, "tmp", "logs")
