@@ -112,6 +112,8 @@ def main():
     ap.add_argument("--label", required=True)
     ap.add_argument("--skip-lift", action="store_true", help="reuse the DB left by a previous run")
     ap.add_argument("--rebuild", action="store_true", help="run the board's [loop] rebuild script")
+    ap.add_argument("--prim", action="store_true",
+                    help="with --rebuild: rebuild the primitive-level netlist (rebuild script's --prim; work dir <label>_prim)")
     ap.add_argument("--workers", type=int, default=0, help="reach workers (default: pipeline's)")
     a = ap.parse_args()
 
@@ -166,8 +168,9 @@ def main():
         else:
             bs = toml["bitstreams"][a.label]
             cfg = str((board / bs["config"]).resolve())
-            rc = sh("rebuild", [PY, rb, "--board", str(board), "--label", a.label, "--config", cfg], env, logfile)
-            res = REPO / "tmp" / "rt" / a.label / "result.json"
+            extra = ["--prim", "--work", f"{a.label}_prim"] if a.prim else []
+            rc = sh("rebuild", [PY, rb, "--board", str(board), "--label", a.label, "--config", cfg] + extra, env, logfile)
+            res = REPO / "tmp" / "rt" / (f"{a.label}_prim" if a.prim else a.label) / "result.json"
             summary["rebuild"] = {"rc": rc}
             if res.exists():
                 summary["rebuild"]["stages"] = json.loads(res.read_text()).get("stages", {})

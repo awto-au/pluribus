@@ -48,7 +48,7 @@ ffs = Table("ffs", metadata,
     Column("d",    Text),
     Column("q",    Text),
     Column("lsr",  Text),
-    # Family-specific storage-element kind (NULL for MachXO2).  GOWIN records the
+    # Family-specific storage-element kind (MachXO2: REGSET value, ';ASYNC' when LSR is async).  GOWIN records the
     # apycula dff/latch kind (DFF/DFFR/DL/DLC/…) so the Verilog emitter can tell a
     # level-sensitive latch (DL*) from an edge-triggered flop.
     Column("dtype", Text),

@@ -1396,6 +1396,10 @@ class MachXO2Lift:
                             f"LSR{'ABCD'.index(sl)}.SRMODE",
                             enum_def[f"LSR{'ABCD'.index(sl)}.SRMODE"]),
                     })
+                    # ffs.dtype: REGSET value (default SET = reset-to-1), ';ASYNC' when LSR is async
+                    _ff = d.ffs[-1]
+                    _ff["dtype"] = _ff["regset"] + (
+                        ";ASYNC" if _ff["srmode"] == "ASYNC" and _ff["lsr"] != "1'b0" else "")
 
         # Force net names for all arc endpoints, including pad nodes that only
         # connect to hard IP (EBR write ports, SPI config port) or drive
