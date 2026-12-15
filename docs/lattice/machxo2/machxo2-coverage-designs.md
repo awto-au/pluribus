@@ -173,3 +173,14 @@ Lane = input pad -> `FD1S3AX` (LOCATEd slice) -> `FD1S3AX` (LOCATEd slice) -> ou
 | rl | 4 | 2763 | 1143 | 244 | 48 |
 | rowline | 8 | 2264 | 964 | 200 | 53 |
 | tb | 4 | 1923 | 801 | 172 | 19 |
+
+## coverage6 (`scripts/machxo2_coverage6_specimens.py`, 87 designs, #204)
+
+- Targets: DQSDLL_L/R, PIC_B0 (untested), ULC0/URC0/LLC0/LRC0, CIB_EBR0_END0, CIB_EBR_DUMMY (lowest).
+- Groups: `dll_*` 15 (DQSDLLC+DLLDELC params; CLK from ECLKSYNC), `delay_*` 18 (DELAYE all PIO letters; DELAYD before IDDRX2E), `eclk_*` 8 (IDDRX2E/X4B/X71A, two ECLKSYNCs = ECLK0+ECLK1), `ebr_*` 16 + `ebrx_*` 6 (DP8KC per EBR site; pairs across C13), `cnr_*` 24 (corner-hugging FF lanes, 6 variants x 4 corners).
+- Pad constraints found by par: DLLDELC `CLKI` pad cannot be LOCATEd (left to Diamond); bottom pads take gearing inputs only (ODDR* unplaceable); `DELAYD` only before IDDRX2/X4; ECLKSYNC source must be a PCLK pad (34 / 38 bottom); true pads (A/C) only for gearing; C pads are BSIOLOGIC (X2 only).
+- Coverage (LCMXO2-1200, main + coverage6 vs main): connections 5655 -> 6954 of 61693 (9.2 -> 11.3 %); distinct (dest,src) 2741 -> 3018 of 4672 (58.7 -> 64.6 %); tile types exercised 36 -> 39 of 39.
+- Per type, exercised connections before -> after: DQSDLL_L 0 -> 3 / 4, DQSDLL_R 0 -> 1 / 4, PIC_B0 0 -> 6 / 21, CIB_EBR0_END0 14 -> 33, CIB_EBR_DUMMY 30 -> 65, ULC0 10 -> 12, URC0 11 -> 12, LLC0 13 -> 17, LRC0 24 -> 24.
+- Corner tiles: no logic sites; only wire-turn arcs (H06/V06/H02/V02) are reachable, slice-pin muxes (JA/JB/JF/JQ sinks, ~2300 of the connections) cannot be exercised by any design.
+- PIC_B0 remainder: `ECLKx <- G_BECLK0`, `JDIx <- JPADDIx` have no bits (never printed); `DIx_IOLOGIC <- JDIx` and `N1_JQx <- JDIx` share the `JDIx <- INDDx` bit (see db_overrides `_JDI_SRC`).
+- Gate (coverage6 only, merged main 3854b7074): pips 25641 / 25748, nets 3082 / 3107, regs/LUT/EBR/IOL/PIO 100 %, IOLP 216 / 252, HIP 77 / 107. Faults are all DQSDLL/DLLDEL (hard IP not lifted) and `IOLP.pin` INDD/PADDI of delayed inputs; filed on #204 / #205.
