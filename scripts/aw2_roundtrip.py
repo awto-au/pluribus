@@ -165,6 +165,8 @@ def main():
     ap.add_argument("--prim", action="store_true",
                     help="rebuild a primitive-level netlist (verilog.py --prim-netlist): LUT4/PFUMX/FD1* "
                          "instances, so LSE cannot restructure and every difference is a lift fault")
+    ap.add_argument("--rtl-opt", default="keep,set,mux,preserve",
+                    help="RTL flow: regenerate with verilog.py --rtl-opt <list> (#135); 'none' rebuilds out/<label>.v as is")
     ap.add_argument("--ghosts-as-inputs", action="store_true",
                     help="EXPERIMENT: undriven wires become input ports; synthesis + map only")
     a = ap.parse_args()
@@ -179,11 +181,14 @@ def main():
         (work / "result.json").write_text(json.dumps(result, indent=1, sort_keys=True, default=str))
         log.info("[%s] %s", stage, kw)
 
-    if a.prim:
+    if a.rtl_opt == "none":
+        a.rtl_opt = ""
+    if a.prim or a.rtl_opt:
         import subprocess
-        pv_path = work / "lifted_prim.v"
+        pv_path = work / ("lifted_prim.v" if a.prim else "lifted_rtl.v")
         cmd = [sys.executable, str(REPO / "verilog.py"), "--bitstream", a.label, "--top", cfg["board"]["top"],
-               "--prim-netlist", "--out", str(pv_path)]
+               "--out", str(pv_path)]
+        cmd += ["--prim-netlist"] if a.prim else ["--rtl-opt", a.rtl_opt]
         if cfg.get("pll", {}).get("fin_mhz"):
             cmd += ["--pll-fin", str(cfg["pll"]["fin_mhz"])]
         r = subprocess.run(cmd, cwd=REPO, capture_output=True, text=True, timeout=300)

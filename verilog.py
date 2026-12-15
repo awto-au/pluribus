@@ -1382,7 +1382,16 @@ def emit_luts(data: dict) -> list[str]:
         e_expr = rn(pe) if pe is not None else None
         f_expr = rn(pf) if pf is not None else None
 
-        if fn is None or fn.startswith("COMBO"):
+        rtl_opt = data.get("rtl_opt", ())
+        if "mux" in rtl_opt and cell.startswith(("ofx0_", "ofx1_")):
+            # Wide mux halves as hand-instantiated primitives (LSE re-infers them differently, #135).
+            a4, b4, c4 = (("1'b0" if x in (None, "NC") else x) for x in (a_expr, b_expr, c_expr))
+            nm = "u_" + _sanitise(cell)
+            if cell.startswith("ofx0_"):
+                blk = [f"    PFUMX {nm} (.ALUT({b4}), .BLUT({a4}), .C0({c4}), .Z({z_name}));"]
+            else:
+                blk = [f"    L6MUX21 {nm} (.D0({a4}), .D1({b4}), .SD({c4}), .Z({z_name}));"]
+        elif fn is None or fn.startswith("COMBO"):
             # Pass human name for localparam naming; empty → use z_name (avoids lut_lut_lut…)
             lp_key = _sanitise(cell_human) if cell_human else ""
             blk = _lut_init_to_case(init, z_name, a_expr, b_expr, c_expr, d_expr,
@@ -1533,6 +1542,14 @@ def emit_ffs(data: dict) -> list[str]:
     def rn(net):
         return resolve_net(net, net_name_map, const_net_map)
 
+    set_opt = "set" in data.get("rtl_opt", ())
+    # syn_preserve: LSE (RemoveDupRegs) must not merge duplicate lifted registers.
+    pres = " /* synthesis syn_preserve=1 */" if "preserve" in data.get("rtl_opt", ()) else ""
+
+    def rst_val(cell: str) -> str:
+        """LSR value: 1 for REGSET SET registers (--rtl-opt set), else 0."""
+        return "1'b1" if set_opt and str(ff_dtype_map.get(cell, "")).startswith("SET") else "1'b0"
+
     def rc(cell):
         return resolve_cell(cell, cell_name_map, cell_clkname_map)
 
@@ -1629,7 +1646,7 @@ def emit_ffs(data: dict) -> list[str]:
             _declared_regs.add(base)
             hi, lo = _vec_bases[base]
             _n_vec += 1
-            lines.append(f"    reg [{hi}:{lo}] {base} = 0;  // {hi - lo + 1}-bit reg  clk={clk_name}")
+            lines.append(f"    reg [{hi}:{lo}] {base} = 0{pres};  // {hi - lo + 1}-bit reg  clk={clk_name}")
             continue
         if cell_ident in _declared_regs:
             continue
@@ -1641,7 +1658,7 @@ def emit_ffs(data: dict) -> list[str]:
         else:
             ce_part = f"  CE={ce_name}" if ce_name != "1'b1" else ""
             comment = f"  // clk={clk_name}{ce_part}"
-        lines.append(f"    reg {cell_ident} = 1'b0;{comment}")
+        lines.append(f"    reg {cell_ident} = {rst_val(cell)}{pres};{comment}")
     if _n_vec:
         lines.append(f"    // ({_n_vec} multi-bit registers vectorised into buses)")
     lines.append("")
@@ -1749,7 +1766,7 @@ def emit_ffs(data: dict) -> list[str]:
             lsr_expr = rn(lsr) if lsr else None
             lsr_key  = lsr_expr if (lsr_expr and lsr_expr not in ("1'b0", "NC")) else None
             act_groups[(clk_expr, ce_expr, lsr_key)].append(
-                (reg_ref(cell), d_expr, cell_name_map.get(cell, "")))
+                (reg_ref(cell), d_expr, cell_name_map.get(cell, ""), rst_val(cell)))
 
         for (clk_expr, ce_expr, lsr_key), members in sorted(
                 act_groups.items(), key=lambda kv: (kv[0][0], kv[0][1], kv[0][2] or "")):
@@ -1767,20 +1784,20 @@ def emit_ffs(data: dict) -> list[str]:
                 # expression is reported in a comment, not fabricated into
                 # an always block it does not belong in.
                 lines.append(f"    // {len(members)} FFs — {ctl} -- clock unresolved, left undriven")
-                for reg_ident, d_expr, human in members:
+                for reg_ident, d_expr, human, _rv in members:
                     hc = f"  // {human}" if human else ""
                     lines.append(f"    // {reg_ident}: D={d_expr}{hc}")
                 lines.append("")
                 continue
             lines.append(f"    // {len(members)} FFs — {ctl}")
             lines.append(f"    always @(posedge {clk_expr}) begin")
-            for reg_ident, d_expr, human in members:
+            for reg_ident, d_expr, human, rv in members:
                 hc = f"  // {human}" if human else ""
                 if lsr_key and ce_expr != "1'b1":
-                    lines.append(f"        if ({lsr_key})       {reg_ident} <= 1'b0;")
+                    lines.append(f"        if ({lsr_key})       {reg_ident} <= {rv};")
                     lines.append(f"        else if ({ce_expr})  {reg_ident} <= {d_expr};{hc}")
                 elif lsr_key:
-                    lines.append(f"        if ({lsr_key}) {reg_ident} <= 1'b0;")
+                    lines.append(f"        if ({lsr_key}) {reg_ident} <= {rv};")
                     lines.append(f"        else          {reg_ident} <= {d_expr};{hc}")
                 elif ce_expr != "1'b1":
                     lines.append(f"        if ({ce_expr}) {reg_ident} <= {d_expr};{hc}")
@@ -3391,6 +3408,16 @@ def emit_footer() -> list[str]:
 # Main
 # ---------------------------------------------------------------------------
 
+def _apply_syn_keep(output: str, lut_lines: list[str]) -> str:
+    """syn_keep on every LUT output wire so LSE cannot merge/re-decompose lifted LUTs (#135)."""
+    txt = "\n".join(lut_lines)
+    names = set(re.findall(r"^    assign (\w+) = ", txt, re.M))
+    return re.sub(r"^    wire (\w+);",
+                  lambda m: (f"    wire {m.group(1)} /* synthesis syn_keep=1 */;"
+                             if m.group(1) in names else m.group(0)),
+                  output, flags=re.M)
+
+
 def main():
     ap = argparse.ArgumentParser(
         description=__doc__,
@@ -3412,6 +3439,9 @@ def main():
     ap.add_argument("--prim-netlist", action="store_true",
                     help="LUT4/PFUMX/L6MUX21/FD1* primitive instances instead of RTL (Diamond "
                          "round-trip without LSE restructuring; see scripts/aw2_roundtrip.py --prim)")
+    ap.add_argument("--rtl-opt", default="",
+                    help="comma list of RTL-flow Diamond round-trip aids (#135): keep = syn_keep on LUT "
+                         "output wires; preserve = syn_preserve on registers; mux = PFUMX/L6MUX21 prims for wide muxes; set = REGSET SET registers init/preset 1")
     ap.add_argument("--sim-ebr-sweep", action="store_true",
                     help="In the testbench, force a clean incrementing address "
                          "onto each EBR's routed read-address nets so the "
@@ -3433,6 +3463,7 @@ def main():
             encoding="utf-8").splitlines()
     data["sim_ebr_sweep"] = args.sim_ebr_sweep
     data["pll_fin"] = args.pll_fin
+    data["rtl_opt"] = {o for o in args.rtl_opt.split(",") if o}
 
     # Assemble all sections
     sections = [
@@ -3476,6 +3507,8 @@ def main():
         lines.extend(section)
 
     output = "\n".join(lines)
+    if "keep" in data["rtl_opt"]:
+        output = _apply_syn_keep(output, sections[5])
 
     if args.out is None:
         args.out = f"tmp/{args.bitstream}.v"
