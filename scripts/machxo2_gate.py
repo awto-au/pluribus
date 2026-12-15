@@ -93,6 +93,12 @@ def record(tag):
     schema.init()
     with db.engine().begin() as conn:
         E.ensure_family(conn, "machxo2")
+        for n in S:   # a new DIRS set is a member from its first gate run
+            rel = DIRS[n][1]
+            C.ensure_member(conn, "machxo2", n, "oracle-build", E.git_head(REPO), device=DEVICE, source_ref=rel,
+                            gate_script="scripts/machxo2_gate.py", required=True,
+                            expected={"headline": 100, "wrong": 0,
+                                      "designs": sum(1 for p in glob.glob(os.path.join(REPO, rel, "*")) if os.path.isdir(p))})
         return C.record_gate_run(conn, "machxo2", "scripts/machxo2_gate.py", E.git_head(REPO), gate_results(S),
                                  params={"tag": tag}, summary={"note": "per-set aggregate; per-design results in corpus/machxo2/*/_compare_summary.json"})
 
