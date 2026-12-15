@@ -1424,6 +1424,9 @@ class MachXO2Lift:
                 k = self.gkey(r, c, name)
                 if k is not None and k in dsu.p:
                     net_of(k)
+        for port in d.efb_resolved:     # enabled I2C1 pad->EFB: no arc names it, so the pad net is otherwise unnamed
+            if port in EFB_PAD_INPUT_BLOCK and efb_port_owned(port, pc.efb_blocks) and port in dsu.p:
+                net_of(port)
         for k in (*getattr(self, "eclk_default_keys", ()), *getattr(self, "pllcs_keys", ())):
             net_of(k)    # gearing ECLK pins on the default mux state; PLLREFCS output nets
 
