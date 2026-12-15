@@ -2,6 +2,7 @@
 
 Records {name, prim, params, pins, not_lifted} for TSALL, START, DCCA, DCMA, ECLKSYNCA,
 ECLKBRIDGECS, PLLREFCS, CLKFBBUFA.  "Used" = a decoded config bit/arc only the cell can set.
+DCMA: a routed arc into G_VPRXCLKI<6|7><0|1> (the DCM CLK0/CLK1 input, fixed conn, no other sink) marks it.
 Cases whose config is bit-identical to the cell's absence are listed by `undecidable()`;
 no record is made for them (evidence: docs/lattice/machxo2/machxo2-diamond-oracle.md, "Round 3").
 """
@@ -65,6 +66,30 @@ def _eclksync_in_tile(en, tenums, tarcs):
     return out
 
 
+def pin_wires(pc, resolve, dbroot=None, family="MachXO2"):
+    """{(row, col, wire): net} of Diamond pin wires a fixed conn ties to a decoded cell:
+    - JSTOP<n>_ECLKSYNC <- CIB wire, for an ECLKSYNCA with its MODE bit set (STOP=1);
+    - CLKI<n>_CLKDIV <- JECLKO<n>_ECLKSYNC, for a CLKDIVC with its DIV field decoded: the ECLK<n> bus net."""
+    arcs = _arcs_by_tile(pc)
+    out = {}
+    for (r, c), ttype in pc.tile_type.items():
+        en = pc.enums.get((r, c), {})
+        tenums, fixed = _tile_db(dbroot, family, ttype)
+        for side, n, mode, _s in _eclksync_in_tile(en, tenums, arcs.get((r, c), [])):
+            pair = next(((d, s) for d, s in fixed if d.endswith(f"JSTOP{n}_ECLKSYNC")), None)
+            if mode and pair:
+                dd, dcc, w = _loc(pair[0])
+                sr, sc, sw = _loc(pair[1])
+                out[(r + dd, c + dcc, w)] = _res(resolve, r + sr, c + sc, sw)
+        for side in "TB":
+            for n in "01":
+                d = next((d for d, _s in fixed if d.endswith(f"CLKI{n}_CLKDIV")), None)
+                if d and en.get(f"{side}CLKDIV{n}.DIV") is not None:
+                    dd, dcc, w = _loc(d)
+                    out[(r + dd, c + dcc, w)] = _res(resolve, r, c, f"G_{side}ECLK{n}")
+    return out
+
+
 def eclk_bus_users(pc, dbroot, family="MachXO2"):
     """{(side, n)} of the edge-clock buses a gearing IOLOGIC ECLK pin reads (decoded ECLK mux arc, else its default)."""
     from lifters import machxo2_ioddr
@@ -123,6 +148,8 @@ def mux_default(dbroot, family, ttype, sink):
 def cells(pc, resolve=None, dbroot=None, family="MachXO2", plls=()):
     """All clock-primitive records of the decoded design; `resolve(r, c, wire)` -> net or None."""
     res = []
+    dcm_seen = {int(k[3]) for en in pc.enums.values() for k, v in en.items()
+                if re.fullmatch(r"DCM\d\.MODE", k) and v == "DCMA"}
     arcs = _arcs_by_tile(pc)
     for (r, c), ttype in sorted(pc.tile_type.items()):
         en = pc.enums.get((r, c), {})
@@ -160,11 +187,18 @@ def cells(pc, resolve=None, dbroot=None, family="MachXO2", plls=()):
                             "CE": {"dir": "in", "net": None}}
                     nl = ["CE net: the DCC CE pin has no fixed conn in the device DB"]
                 else:
-                    pins = {p: {"dir": "in", "net": None} for p in ("CLK0", "CLK1", "SEL")}
-                    pins["DCMOUT"] = {"dir": "out", "net": None}
-                    nl = ["pin nets not lifted; no specimen sets DCM MODE (db enum only)"]
+                    pins = _dcm_pins(resolve, r, c, n)
+                    nl = ["SEL not lifted (no CIB route to the SEL pin)"]
                 res.append({"name": f"DC{m.group(1)}{n}", "prim": v, "params": {}, "pins": pins,
                             "not_lifted": nl})
+        # DCM: G_VPRXCLKI<6|7><0|1> is fixed-wired to the DCM CLK0/CLK1 pin and feeds nothing else (CENTER_EBR_CIB)
+        for sk, _s in tarcs:
+            m = re.fullmatch(r"G_VPRXCLKI([67])[01]", sk)
+            if m and int(m.group(1)) not in dcm_seen:
+                n = int(m.group(1))
+                dcm_seen.add(n)
+                res.append({"name": f"DCM{n}", "prim": "DCMA", "params": {}, "pins": _dcm_pins(resolve, r, c, n),
+                            "not_lifted": ["SEL not lifted (no CIB route to the SEL pin)"]})
         # ECLKSYNC: MODE bit (STOP driven) or an ECLK consumer wired to the cell's output
         for side, n, mode, eisrc in _eclksync_in_tile(en, tenums, tarcs):
             gw = f"G_{side}ECLK{n}"
@@ -179,6 +213,13 @@ def cells(pc, resolve=None, dbroot=None, family="MachXO2", plls=()):
     res += _central(pc, resolve, arcs)
     res += _pll_side(pc, resolve, arcs, dbroot, family, plls)
     return res
+
+
+def _dcm_pins(resolve, r, c, n):
+    pins = {f"CLK{k}": {"dir": "in", "net": _res(resolve, r, c, f"G_VPRXCLKI{n}{k}")} for k in (0, 1)}
+    pins["SEL"] = {"dir": "in", "net": None}
+    pins["DCMOUT"] = {"dir": "out", "net": _res(resolve, r, c, f"G_DCMOUT{n}_DCM")}
+    return pins
 
 
 def _central(pc, resolve, arcs):
@@ -223,7 +264,9 @@ def _pll_side(pc, resolve, arcs, dbroot, family, plls):
         for sk, s in tarcs:
             m = re.search(r"CLKFBBUF(\d)$", s)
             if m and "PLLCLKFB" in sk:
+                dr, dc, _w = _loc(s)     # cell pin wires sit where the hop-prefixed source names them
                 res.append({"name": f"CLKFBBUF{m.group(1)}", "prim": "CLKFBBUFA", "params": {},
+                            "loc": (r + dr, c + dc),
                             "pins": {"A": {"dir": "in", "net": next(
                                          (p["pins"]["CLKOP"]["net"] for p in plls
                                           if p["pins"].get("CLKOP")), None)},
@@ -240,8 +283,6 @@ def undecidable(comp_type, config, pc, recs):
         return "TSALL tied 0: TSALL.MODE stays NONE (F5B10 clear), same bits as no cell"
     if comp_type == "DCC" and "CE=1" in config:
         return "DCCA CE=1: DCC<n>.MODE stays NONE, same bits as a promoted global clock with no cell"
-    if comp_type == "DCM" and "SEL=0" in config:
-        return "DCMA SEL=0: DCM<n>.MODE stays NONE, same bits as the CLK0 net alone"
     if comp_type == "ECLKSYNC" and "ECLKSYNCA" not in prims and "STOP=0" in config:
         return "ECLKSYNCA fed by ECLKBRIDGECS, STOP=0: no MODE bit, no ECLKI mux arc; ecs_sync == eclkbridgecs bit-for-bit"
     return None

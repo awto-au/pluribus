@@ -243,7 +243,8 @@ Decisions (config that marks the cell used):
   - ECLKSYNCA cell cut (MODE bit set, or its `G_<T|B>ECLK<n>` bus read by a gearing IOLOGIC): the `JECLKO<n>_ECLKSYNC <- ECLKI<n>_ECLKSYNC` fixed conn is skipped; `G_BECLK<n>` joins the center families (as `G_TECLK<n>`). A pad-fed ECLKI reaching only fabric (`eclksynca`, STOP=0) is bit-identical to the router pass-through (`dp8kc_vnd_9`, `bt_0`, `clkdivc_*`): stays fused, undecidable. Bridge-fed STOP=0 likewise.
   - Gearing IOLOGIC `ECLK<L>` mux at its bit-less default (`G_xECLK0`): unioned as a fixed link, so the ECLK pin and `ECLKA_<T|B>IOLOGIC` land on the ECLKSYNC output net.
   - PLLREFCS in use (REFCLK1 routed): `PLLCSOUT_PLLREFCS`~`CLKI_PLL` is its own net; PLL CLKI pin takes it. `REFCLK<n> <- JREFCLK0` fixed conns (default mux input) are skipped where a decoded arc sets the mux.
-  - `OUTDIVIDER_MUXA2=REFCLK` arc `CLKI_PLL -> JCLKOP_PLL` is inside the PLL bel: not unioned (still a LIFT_ONLY pip).
+  - `OUTDIVIDER_MUX<A-D>2=REFCLK` arc `CLKI_PLL -> JCLKO*_PLL` is inside the PLL bel: not unioned; scored MATCH (`pll_outdivider_refclk_param`) only when the Diamond PLL comp config carries the same `OUTDIVIDER_MUX<n>2=REFCLK`.
+  - PLL outputs with no routed global (`G_J<L|R>PLLCLK<n>`) take the net of the `JF<n>` fixed conn; `CLKFBBUFA` pin wires `JA<n>_CLKFBBUF` / `Z<n>_CLKFBBUF` are indexed from the lifted cell (#204).
   - Pad <-> `*_EFB` port fixed conns (SPI/I2C pads) are not unioned without EFB config; one EFB port hubbed pad O and T of an unrelated bidir pad (`both_B`).
   - Scoring: gearing `TXD/RXD/ECLK` pin wires, `ECLKI<n>_ECLKSYNC` and `JGSR_GSR` are registered in `cell_pin_index` (fixed pips vs the lifted pin net).
 - `UNDECIDABLE` is its own verdict column, not MATCH and not a fault count rise; a LIFT_MISSING for the same cell would hide a real gap.
@@ -421,3 +422,10 @@ Serial run of the compare over old (2,779), constructs (208), coverage (54), glo
 - Not covered: MachXO2 devices other than the 1200 (no corpus), ECP5 `.nmc` (204 targets skipped), timing.
 
 - #204 PIO pairs: `corpus/machxo2/coverage5` (`machxo2_pio_pair_specimens.py`): LVCMOS33 NONE d8 on each re_edgehs_SSTL25_I window, pad 36 + partner 37 (NONE out / NONE in), low-voltage DRIVE 2/6/24, OPENDRAIN=ON DRIVE=16 at 3.3 V. Same-slot pairs are bit-identical to SSTL25_I / MIPI: scored BIT_IDENTICAL via `tests/baselines/machxo2_pio_identity.json`. Diamond reports DRIVE=8 for LVCMOS15/18/25/33 DRIVE=2/6 (default; no new bits); only LVCMOS12 keeps 2/6 (d2 bits = LVCMOS18 d4, BIT_IDENTICAL); LVCMOS33 DRIVE=24 has its own bits (MATCH); LVCMOS25 DRIVE=24 is emitted as OPENDRAIN=ON.
+
+## Left-edge PCLK pad + secondary taps (coverage4 ifsce_L, #109 #205)
+
+- `G_VSRX0100` mux: `G_JPCLKT31` and `G_JPCLKT40` share bit `F25B0` (CENTER6); decode took the later one. LCMXO2-1200 has no side-4 pad, so `MachXO2Lift.resolve_pclk_ties` picks the tied source whose PCLKT pad has `PIO<x>.BASE_TYPE` set (JPCLKT31 -> pad PCLKT3_1, Diamond `JINCK1 -> JPCLKT31 -> VSRX0100`).
+- Left-edge PIC_L0 taps: `VSTX1000` (spine 1) -> `HSBX0200` -> group wire `0101`; `VSTX1100` (spine 5) -> `HSBX0600` -> `0501`, alongside the existing 0600/0700 -> 0100/0500 -> `0201`/`0601`. Keyed in `_VSTX_EDGE` / `_HSB_EDGE_TAP0`.
+- Gate coverage4 `batch15-20261215` -> this change: pips ORACLE_ONLY 22 -> 12, net MISMATCH 1 -> 0, FF clk ORACLE_ONLY 4 -> 0, IOLP MISMATCH 4 -> 0, `global_drop` DISAGREE 5 / INCONCLUSIVE 7 -> 0.
+- Open: `JC<n> -> JPADDT<x> -> PADDT<x>_PIO` pad-tristate hops at the off-grid pad column (both_L, both_R; 4 pips); lift does not model the pad T path.

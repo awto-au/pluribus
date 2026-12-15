@@ -8,7 +8,7 @@ never guessed.
 import re
 from pathlib import Path
 
-_FLAG_PINS = {"AE", "AF", "EF", "FF"}      # FIFO8KB flag outputs: FIFO mode is not lifted
+_FLAG_PINS = {"AE", "AF", "EF", "FF"}      # FIFO8KB flag outputs (pins only; FIFO params not lifted)
 _OFF = {"": 0, "E1_": 1, "E2_": 2}
 _WIRE = re.compile(r"^(E1_|E2_)?(J\w+)$")
 _INV_MUX = {"RSTA": "EBR.RSTAMUX", "RSTB": "EBR.RSTBMUX", "WEA": "EBR.WEAMUX", "WEB": "EBR.WEBMUX"}
@@ -30,14 +30,13 @@ def pin_table(dbroot, family, tiletype):
         dst, src = line.split()[1:3]
         if dst.endswith("_EBR"):                       # primitive input pin <- CIB wire
             pin = dst[1:-4]
-            if pin in _FLAG_PINS:
-                continue
             m = _WIRE.match(src)
+            if pin in _FLAG_PINS:       # db lists flag outputs as dst=pin: the CIB wire is still the sink
+                outs[pin] = (_OFF[m.group(1) or ""], m.group(2))
+                continue
             ins[pin] = (_OFF[m.group(1) or ""], m.group(2))
         elif src.endswith("_EBR"):                     # CIB wire <- primitive output pin
             pin = src[1:-4]
-            if pin in _FLAG_PINS:
-                continue
             m = _WIRE.match(dst)
             outs[pin] = (_OFF[m.group(1) or ""], m.group(2))
     _cache[key] = (ins, outs)
@@ -136,6 +135,8 @@ def blocks(pc, lift, resolve, dbroot, family="MachXO2"):
                     inv = True
             pins[pin] = {"dir": "in", "net": net, "inv": inv, "const": const}
         for pin, (off, wire) in outs.items():
+            if pin in _FLAG_PINS and kind != "FIFO8KB":     # flags exist only in FIFO mode
+                continue
             pins[pin] = {"dir": "out", "net": resolve(r, c0 + off, wire), "inv": False, "const": None}
         wid_s = wd1.get("EBR.WID")
         out.append({"block": f"R{r}C{c1}", "wid": int(wid_s, 2) if wid_s else 0, "prim": kind,

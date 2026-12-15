@@ -10,7 +10,24 @@ Vendor oracle: Diamond 3.14, `scripts/efb_oracle.py` (build, report, compare). O
 | 0x4a | EFB_I2C2 | 5 | `efb_i2c2` target |
 | 0x54 | EFB_SPI | 10 | this doc |
 | 0x5e | EFB_TC | 18 | payload varies with timer config; not decoded |
-| none | EFB_UFM, EFB_WB_CLK_FREQ | | Not in the bitstream: pairs differing only in the attribute are byte-identical bar the build-date string (re_efb_00000_S vs 00001_S for UFM; efb_oracle spi_default vs spi_wbclk_50 for WB_CLK_FREQ, 2026-12-15, #204). Scored NOT_IN_BITSTREAM |
+| none | EFB_UFM, EFB_WB_CLK_FREQ | | Not in the bitstream, proven below. Scored NOT_IN_BITSTREAM |
+
+## UFM / WB_CLK_FREQ: whole-.bit proof (#204, 2026-12-16, Diamond 3.14, `efb_oracle.py bitdiff`)
+
+- Pairs differing in one attribute, whole `.bit` compared; prescaler-bearing peripherals enabled so a clock-derived divisor would show.
+- Every pair is byte-identical once the header `Date: ...` string (offsets 207..237; hh:mm:ss at 224..231) is removed (config frames and CRC included).
+
+| pair | attribute | peripherals | differing offsets (all inside Date) |
+|---|---|---|---|
+| i2c1_wb100 / i2c1_wb50 | WB_CLK_FREQ 100 vs 50 | I2C1 | 231 |
+| tc_wb100 / tc_wb50 | WB_CLK_FREQ 100 vs 50 | TC (0x5e) | 213-215, 222, 224-225, 227-228, 230-231 (weekday, day, hh:mm:ss: builds 5 min apart across midnight) |
+| all_wb100 / all_wb50 | WB_CLK_FREQ 100 vs 50 | I2C1, I2C2, SPI, TC, UFM | 227, 228, 230, 231 |
+| all_wb100 / all_wb12 | WB_CLK_FREQ 100 vs 12.5 | all | 227, 228, 230, 231 |
+| all_wb100 / all_ufm_off | EFB_UFM on vs off | all | 227, 228, 230, 231 |
+
+- Payloads identical across each pair: I2C1/I2C2 `80 04 00 00 00`, SPI slave default, TC `88 55 ff ff ff 7f 00...`.
+- Decision: neither EFB_UFM nor EFB_WB_CLK_FREQ is derivable from the bitstream, with or without I2C/TC enabled. The WB clock rate is a design/timing property; I2C/TC prescalers are runtime registers written over Wishbone. No lifter change; SPI decode untouched.
+- I2C-enabled variants need the pins on the dedicated pads (TQFP100 I2C1 SCL 86 / SDA 85, I2C2 SCL 84 / SDA 83), else par fails with "I2C port ... tied to low but the I2C is enabled"; `efb_oracle.py` drives them from pins.
 
 ## SPI block (sel 0x54) = registers 0x54..0x5D, byte i = register 0x54+i
 
