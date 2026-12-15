@@ -869,6 +869,7 @@ class MachXO2Lift:
         d.clock_fc_applied = self.apply_clock_fixed_conns(dsu)
         d.pclk_pad_applied = self.apply_pclk_pad_conns(dsu, pc)
         d.pad_fc_applied = self.apply_pad_fixed_conns(dsu, pc)
+        self.apply_device_links(dsu)
 
         d.used_roots = {dsu.find(k) for k in src_keys}
 
@@ -1728,6 +1729,20 @@ class MachXO2Lift:
 
     clock_pairs = frozenset()   # replaced per apply_clock_fixed_conns call
 
+    def apply_device_links(self, dsu):
+        """db_overrides.DEVICE_LINKS whose two ends are both live DSU nodes.  Run again after the pad
+        fixed conns: a pad that only feeds a PLL joins the DSU there (#109)."""
+        import db_overrides
+        if not isinstance(self.clock_pairs, set):
+            self.clock_pairs = set()
+        n = 0
+        for a, b in db_overrides.DEVICE_LINKS.get(self.device, []):
+            if tuple(a) in dsu.p and tuple(b) in dsu.p:
+                dsu.union(tuple(a), tuple(b))
+                self.clock_pairs.add((tuple(a), tuple(b)))
+                n += 1
+        return n
+
     _PLLREFCS_FC = re.compile(r"^(.*)CLK0_PLLREFCS$")
 
     def apply_clock_bridges(self, dsu, nat):
@@ -1738,15 +1753,9 @@ class MachXO2Lift:
         Not bridged: ECLKSYNC ECLKI -> JQ; a ECLKSYNCA cell and the router's pass-through decode
         bit-identically (globals2/ecs_sync vs eclkbridgecs), so either choice fuses or splits one of them."""
         from native_trellis import tiledb
-        import db_overrides
-        n = 0
         if not isinstance(self.clock_pairs, set):
             self.clock_pairs = set()
-        for a, b in db_overrides.DEVICE_LINKS.get(self.device, []):
-            if tuple(a) in dsu.p and tuple(b) in dsu.p:
-                dsu.union(tuple(a), tuple(b))
-                self.clock_pairs.add((tuple(a), tuple(b)))
-                n += 1
+        n = self.apply_device_links(dsu)
         for tname, (row, col) in nat.geom.tile_rc.items():
             if nat.geom.tile_type[tname] not in ("GPLL_L0", "GPLL_R0"):
                 continue
@@ -1770,7 +1779,8 @@ class MachXO2Lift:
         Pad -> JPADDI<k> -> JINCK<k> is the default (bit-less) mux state on off-grid
         IO-ring wires, so no .config arc reaches the pad; the center fixed conns
         already tie JPCLKT<side><k> to JINCK<k>.  Skipped where a JINCK mux takes a
-        non-pad source.  Returns unions applied."""
+        non-pad source.  The tile's JPADDI<k>/JINCK<k> nodes join the same class (#109).
+        Returns unions applied (one per pad)."""
         try:
             iodb = load_iodb(self.device)
         except OSError:
@@ -1792,7 +1802,19 @@ class MachXO2Lift:
                 continue
             dsu.union(kc, kp)
             applied += 1
+            for kw in self._pclk_mux_keys(int(f.group(1)), int(f.group(2))):
+                dsu.union(kc, kw)       # JPADDI<k> / JINCK<k>: bit-less hops of the same connection
         return applied
+
+    def _pclk_mux_keys(self, side, k):
+        """Keys of JPADDI<k> and JINCK<k> in the clock-mux tile of PCLK side 0 top / 1 right /
+        2 bottom / 3 left (the one edge tile carrying both wires)."""
+        mr, mc = self.chip.get_max_row(), self.chip.get_max_col()
+        for r, c in {0: [(0, c) for c in range(mc + 1)], 1: [(r, mc) for r in range(mr + 1)],
+                     2: [(mr, c) for c in range(mc + 1)], 3: [(r, 0) for r in range(mr + 1)]}[side]:
+            if self.wname_id(c, r, f"JPADDI{k}") is not None and self.wname_id(c, r, f"JINCK{k}") is not None:
+                return [self.gkey(r, c, f"JPADDI{k}"), self.gkey(r, c, f"JINCK{k}")]
+        return []
 
     # Pad <-> IOLOGIC wiring inside an edge PIC tile (#105).  Names carry the DB's hop prefix.
     _PADFAM = re.compile(

@@ -288,6 +288,12 @@ _GL = re.compile(r"^(HPBX|VPRX|HPSX|VPTX)\d+$")
 _PAD_INTERNAL = re.compile(r"^(JPADD[IO][A-D](_PIO)?|PADD[IO][A-D]_PIO|JDI[A-D]|JPADDI\d)$")
 # IOLOGIC/PIO bel pin wires: Diamond places them in the pad column/row (R9C0_DIB_IOLOGIC)
 _PAD_BEL = re.compile(r"^[A-Z0-9]*_[A-Z]*(IOLOGIC|PIO)$")
+# bit-less pad clock-mux wire: Diamond names it in the pad column/row (R6C0_JINCK0), prjtrellis in the edge tile
+_PAD_CLKMUX = re.compile(r"^JINCK\d$")
+# bit-less pad -> clock hops: scored MATCH when the lift joins both ends into one DSU class
+_PAD_CLK_HOP = (re.compile(r"^JDI[A-D]$"), re.compile(r"^(JPADDI\d|JREFCLK\d)$")), \
+    (re.compile(r"^JPADDI\d$"), re.compile(r"^JINCK\d$")), (re.compile(r"^JINCK\d$"), re.compile(r"^JPCLKT\d\d$"))
+_PCNTR_HOP = {("JCIBCLK", "PCNTRCLK"), ("PCNTRCLK", "CLK_PCNTR")}
 _tls = threading.local()
 
 
@@ -520,7 +526,7 @@ def compare_target(target, targets_dir, out_root):
         r, c, nm = dwire(w)
         info = {"exists": False, "raw": None, "dsu": None}
         ongrid = 0 <= r <= C.max_row and 0 <= c <= C.max_col
-        if (_PAD_INTERNAL.match(nm) or _PAD_BEL.match(nm)) and not (ongrid and L.wname_id(c, r, nm) is not None):
+        if (_PAD_INTERNAL.match(nm) or _PAD_BEL.match(nm) or _PAD_CLKMUX.match(nm)) and not (ongrid and L.wname_id(c, r, nm) is not None):
             # Diamond puts edge-PIO bel wires in the pad column/row; prjtrellis has them in the edge PIC tile
             for dc in (1, -1):
                 if 0 <= c + dc <= C.max_col and L.wname_id(c + dc, r, nm) is not None:
@@ -646,9 +652,14 @@ def compare_target(target, targets_dir, out_root):
         (db_overrides.DEVICE_LINKS names that node)."""
         ka, kb = ia["dsu"], ib["dsu"]
         na, nb = P.split_wire(a)[2], P.split_wire(b)[2]
-        if ka is None and re.match(r"^JDI[A-D]$", na):
+        if re.match(r"^JDI[A-D]$", na):
+            # pad JDI<x>: the fabric node is JQ<x> of its tile (the graph tile, not Diamond's pad column)
             ra, ca, _ = dwire(a)
-            ka = L.pad_fabric_node(ra, ca, na[-1], "in")
+            if ia["raw"] is not None:
+                ca, ra = ia["raw"][0], ia["raw"][1]
+            kp = L.pad_fabric_node(ra, ca, na[-1], "in")
+            if kp is not None and (ka is None or (kp, kb) in clock_pairs):
+                ka = kp
         if ka is None or kb is None:
             return None
         if ka == kb:     # the lift folds both names into one node (HSBX tap -> group wire)
@@ -659,6 +670,9 @@ def compare_target(target, targets_dir, out_root):
             return "global_gkey_arc"
         if (ka, kb) in clock_pairs:
             return "global_gkey_fixed"
+        if any(x.match(na) and y.match(nb) for x, y in _PAD_CLK_HOP) and ka in dsu.p and kb in dsu.p \
+                and dsu.find(ka) == dsu.find(kb):
+            return "pad_clock_hop_same_dsu"      # the lift joins pad and clock node end-to-end
         return None
 
     def edge_turnaround(ia, ib, a, b):
@@ -723,6 +737,19 @@ def compare_target(target, targets_dir, out_root):
             want = pll["pins"].get({"CLKOP": "CLKOP", "USERCLOCK": "CLKFB"}.get(fb, ""), {}).get("net")
             return want is not None and want == lnet(ia)
         return False
+    def pcntr_hop(a, b, ia, ib, n):
+        """PCNTR clock chain JCLK# -> JCIBCLK -> PCNTRCLK -> CLK_PCNTR (bit-less, no graph wire for
+        JCIBCLK/PCNTRCLK): MATCH iff the lift's PCNTR cell has a CLK pin net and that net is the one
+        on the Diamond net (first hop: the net of the JCLK# wire itself)."""
+        ra, ca, na = dwire(a)
+        rb, cb, nb = dwire(b)
+        pin = cpin.get((rb, cb, "CLK_PCNTR"))
+        if pin is None:
+            return False
+        if (na, nb) in _PCNTR_HOP and (ra, ca) == (rb, cb):
+            return any(wmap(w)["dsu"] in dsu.p and design.net_name.get(dsu.find(wmap(w)["dsu"])) == pin
+                       for w in n["wires"])
+        return bool(re.match(r"^JCLK\d$", na)) and nb == "JCIBCLK" and ia["dsu"] in dsu.p and lnet(ia) == pin
     d_arcs = set()
     cfg_by_sink = {(r, c, sink): (src, ks_kd) for (ks_kd, (r, c, sink, src)) in cfg_raw.items()}
     g_used = set()
@@ -732,7 +759,9 @@ def compare_target(target, targets_dir, out_root):
             cls = (re.sub(r"\d", "#", P.split_wire(a)[2]) + ">"
                    + re.sub(r"\d", "#", P.split_wire(b)[2]))
             ga = None if (ia["exists"] and ib["exists"]) else global_alias(a, b, ia, ib)
-            if ga is not None:
+            if pcntr_hop(a, b, ia, ib, n):
+                v, why = "MATCH", "pcntr_clock_chain"
+            elif ga is not None:
                 d_arcs.add(ga)
                 v, why = "MATCH", "global_alias_pair"
             elif edge_turnaround(ia, ib, a, b) is not None:
