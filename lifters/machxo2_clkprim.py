@@ -106,6 +106,16 @@ def eclk_bus_users(pc, dbroot, family="MachXO2"):
             m = re.match(r"^G_([TB])ECLK(\d)$", src or "")
             if m:
                 out.add((m.group(1), int(m.group(2))))
+    # other ECLK bus readers: a DQSDLLC CLK mux arc, a CLKDIV with a decoded DIV (fixed from JECLKO<n>) (#212)
+    for (r, c, sk, s) in pc.arcs:
+        m = re.search(r"DQSDLLCLK$", sk) and re.match(r"^G_([TB])ECLK(\d)$", s)
+        if m:
+            out.add((m.group(1), int(m.group(2))))
+    for en in pc.enums.values():
+        for k, v in en.items():
+            m = re.match(r"^([TB])CLKDIV(\d)\.DIV$", k)
+            if m:
+                out.add((m.group(1), int(m.group(2))))
     return out
 
 

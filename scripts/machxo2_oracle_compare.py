@@ -382,8 +382,8 @@ def _io_cells(O, pc, design, resolve, dbroot, pads):
             n = ML.pad_net(design, ctx().L, rr, cc, lt, d)
             return n if n is not None or d != "in" or (rr, cc, lt) not in pin_of else f"pad_{pin_of[(rr, cc, lt)]}"
         for cl in machxo2_ioddr.cells(
-                pc, resolve, lambda *_a: None, _pad_net, dbroot):
-            m = re.match(r"^R(\d+)C(\d+)_IOLOGIC([A-D])(?:_IN)?$", cl["name"])
+                pc, resolve, lambda rr, cc, lt: pin_of.get((rr, cc, lt)), _pad_net, dbroot):
+            m = re.match(r"^R(\d+)C(\d+)_IOLOGIC([A-D])(?:_IN|_DELAY)?$", cl["name"])
             io_cells.setdefault((int(m.group(1)), int(m.group(2)), m.group(3)), []).append(cl)
     return io_cells
 
@@ -397,6 +397,13 @@ def extra_site_fields(C, O, pc, design, dnet_to_lift, res):
         return design.net_name.get(design.dsu.find(k)) if k is not None and k in design.dsu.p else None
 
     from lifters import machxo2_ebr, machxo2_pll
+
+    pin_of_pad = {v: k for k, v in pad_sites(O["package"]).items()}
+
+    def pad_net(pr, pcol, letter):
+        k = L.pad_fabric_node(pr, pcol, letter, "in")
+        n = design.net_name.get(design.dsu.find(k)) if k is not None and k in design.dsu.p else None
+        return n or (f"pad_{pin_of_pad[(pr, pcol, letter)]}" if (pr, pcol, letter) in pin_of_pad else None)
     pads = pad_sites(O["package"])
     pio_of = {}          # (diamond tile, letter) -> (row, col, letter)
     for comp in O["comps"]:
@@ -440,7 +447,7 @@ def extra_site_fields(C, O, pc, design, dnet_to_lift, res):
             elif t == "EFB":
                 fl = XF.efb_fields(comp, pc)
             else:
-                fl = XF.hip_fields(comp, pc, dbroot, resolve, dnet_to_lift)
+                fl = XF.hip_fields(comp, pc, dbroot, resolve, d2l if t in ("DQSDLL", "DLLDEL") else dnet_to_lift, pad_net)
         except Exception as e:  # noqa: BLE001 -- one bad comp must not hide the rest; recorded as a verdict
             fl = [XF.rec(f"{t}.extract_error", "ORACLE_ONLY", comp["site"], f"{type(e).__name__}: {e}", "lift")]
         res["sites"].append({"comp": comp["name"], "site": comp["site"], "type": t, "fields": fl})
@@ -524,6 +531,19 @@ def cell_pin_index(C, O, pc, design):
                     for nm in names:
                         for dc in (0, 1, -1):
                             idx.setdefault((r, c + dc, nm), v["net"])
+    if {"DQSDLL", "DLLDEL"} & types:     # DQSDEL fixed pair, CLK / control pins, DLLDEL clock pad (#212)
+        from lifters import machxo2_dll
+
+        pin_of = {v: k for k, v in pad_sites(O["package"]).items()}
+
+        def pad_net(pr, pcol, letter):
+            k = L.pad_fabric_node(pr, pcol, letter, "in")
+            n = design.net_name.get(design.dsu.find(k)) if k is not None and k in design.dsu.p else None
+            # an input pad feeding only a hard IP has no fabric node: load.py gives it the boundary net pad_<pin>
+            return n or (f"pad_{pin_of[(pr, pcol, letter)]}" if (pr, pcol, letter) in pin_of else None)
+        pw, clki = machxo2_dll.pin_wires(pc, resolve, dbroot, DEVICE, "MachXO2", pad_net)
+        idx.update(pw)
+        idx[("clki",)] = clki
     if "ECLKSYNC" in types:       # ECLKI mux output -> the cell's ECLKI pin
         for (r, c, n) in machxo2_clkprim.eclksync_sites(pc, dbroot):
             sk, src = next(((sk_, s_) for (rr, cc, sk_, s_) in pc.arcs
@@ -817,6 +837,14 @@ def compare_target(target, targets_dir, out_root):
             return any(wmap(w)["dsu"] in dsu.p and design.net_name.get(dsu.find(wmap(w)["dsu"])) == pin
                        for w in n["wires"])
         return bool(re.match(r"^JCLK\d$", na)) and nb == "JCIBCLK" and ia["dsu"] in dsu.p and lnet(ia) == pin
+    def dll_clki(a, b):
+        """Pad -> DLLDEL clock pin (JDI<x> > JCLKI<n>_DLLDEL): hard-wired, no graph wire.  MATCH iff the lift's
+        DLLDEL record names this very pad and the pad carries a lifted net (#212)."""
+        ra, ca, na = dwire(a)
+        rb, cb, nb = dwire(b)
+        hit = cpin.get(("clki",), {}).get((rb, cb, nb))
+        m = re.match(r"^JDI([A-D])$", na)
+        return bool(hit and m and hit[3] is not None and hit[:3] == (ra, ca, m.group(1)))
     d_arcs = set()
     cfg_by_sink = {(r, c, sink): (src, ks_kd) for (ks_kd, (r, c, sink, src)) in cfg_raw.items()}
     g_used = set()
@@ -836,6 +864,8 @@ def compare_target(target, targets_dir, out_root):
             elif not (ia["exists"] and ib["exists"]):
                 gw = gkey_pair(ia, ib, a, b)
                 v, why = ("MATCH", gw) if gw else ("ORACLE_ONLY", "wire_not_in_graph")
+                if not gw and dll_clki(a, b):
+                    v, why = "MATCH", "dlldel_clki_pad"
             else:
                 d_arcs.add((ia["raw"], ib["raw"]))
                 kind = C.garcs.get((ia["raw"], ib["raw"]))
@@ -878,8 +908,9 @@ def compare_target(target, targets_dir, out_root):
                     gw = gkey_pair(ia, ib, a, b)
                     if gw:
                         v, why = "MATCH", gw
-                    elif re.match(r"^J(?:AE|AF|EF|FF)_EBR$", P.split_wire(a)[2]) and cell_pin_pip(a, b, ia, ib, n):
-                        # FIFO flag: db lists the fixed conn dst=pin, so the graph has no pin->CIB arc
+                    elif (re.match(r"^J(?:AE|AF|EF|FF)_EBR$", P.split_wire(a)[2])
+                          or P.split_wire(b)[2] == "JDQSDLLSCLK") and cell_pin_pip(a, b, ia, ib, n):
+                        # db lists the fixed conn dst=CIB wire (FIFO flag pin, DQSDLL SCLK), so the graph has no such arc
                         v, why = "MATCH", "fixed_cell_pin_flag"
                     else:
                         v, why = "ORACLE_ONLY", "arc_not_in_graph"
