@@ -533,6 +533,20 @@ def cell_pin_index(C, O, pc, design):
         cfg0 = machxo2_cfgprims.tile_loc(pc, "CIB_CFG0")
         if cfg0:
             idx[(*cfg0, "JGSR_GSR")] = design.net_name.get(design.dsu.find("GSR_IN"))
+        g = design.gsr
+        if g.get("clk_key") is not None and g["clk_key"] in design.dsu.p:
+            dr, dc, w = machxo2_clkprim._loc(g["clk_pin"][2])      # SYNC GSR: CLK pin wire in the CFG0 hop tile
+            idx[(g["clk_pin"][0] + dr, g["clk_pin"][1] + dc, w)] = design.net_name.get(design.dsu.find(g["clk_key"]))
+    if "START" in types and cfg0:
+        for rec in machxo2_clkprim.cells(pc, resolve, dbroot):
+            if rec["prim"] == "START":
+                idx[(*cfg0, "JSTARTCLK_START")] = rec["pins"]["STARTCLK"]["net"]
+    if any(t_ == "SLICE" for t_ in types):      # distributed RAM: CLK2 -> WCK0/WCK1 of the DPRAM slices
+        from lifters import machxo2_dpram
+        for rec in machxo2_dpram.cells(pc, resolve):
+            rr, cc = (int(x) for x in re.match(r"^R(\d+)C(\d+)_DPRAM$", rec["name"]).groups())
+            for k_ in (0, 1):
+                idx[(rr, cc, f"WCK{k_}_SLICE")] = rec["pins"]["WCK"]["net"]
     return idx, plls, refcs
 
 
@@ -858,7 +872,13 @@ def compare_target(target, targets_dir, out_root):
                         v, why = "ORACLE_ONLY", "fixed_outside_lift_dsu"
                 else:
                     gw = gkey_pair(ia, ib, a, b)
-                    v, why = ("MATCH", gw) if gw else ("ORACLE_ONLY", "arc_not_in_graph")
+                    if gw:
+                        v, why = "MATCH", gw
+                    elif re.match(r"^J(?:AE|AF|EF|FF)_EBR$", P.split_wire(a)[2]) and cell_pin_pip(a, b, ia, ib, n):
+                        # FIFO flag: db lists the fixed conn dst=pin, so the graph has no pin->CIB arc
+                        v, why = "MATCH", "fixed_cell_pin_flag"
+                    else:
+                        v, why = "ORACLE_ONLY", "arc_not_in_graph"
             res["pips"][v] += 1
             res["pip_detail"][f"{v}:{why}"][cls] += 1
             if v != "MATCH":
