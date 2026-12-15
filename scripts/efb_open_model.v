@@ -11,7 +11,7 @@
 //       enables: SCK/MOSI EN=1 (input), MISO EN=0 (lift convention BB.T=EN).
 //     * Any other address: plain byte store.
 // - Not modelled: I2C, timer/counter, UFM, PLL port (outputs 0), interrupts.
-// SR bits: TIP 7, BUSY 6, TRDY 4, RRDY 3, TOE 2, ROE 1, MDF 0.
+// SPISR bits (TN1246 / FPGA-TN-02163 Table 9.8): TIP 7, TRDY 4, RRDY 3, ROE 1, MDF 0; 6,5,2 reserved=0.
 `timescale 1ns/1ps
 
 module EFB #(
@@ -45,6 +45,7 @@ module EFB #(
     output wire WBDATO4, WBDATO5, WBDATO6, WBDATO7,
     input  wire SPISCSN,
     input  wire SPISCKI, SPIMOSII, SPIMISOI,
+    output wire SPIIRQO,
     output wire SPISCKO, SPISCKEN, SPIMISOO, SPIMISOEN, SPIMOSIO, SPIMOSIEN,
     output wire PLLCLKO, PLLRSTO, PLL0STBO, PLLWEO,
     output wire PLLADRO0, PLLADRO1, PLLADRO2, PLLADRO3, PLLADRO4,
@@ -59,6 +60,7 @@ module EFB #(
     wire [7:0] dati = {WBDATI7, WBDATI6, WBDATI5, WBDATI4,
                        WBDATI3, WBDATI2, WBDATI1, WBDATI0};
 
+    localparam A_IRQ = 8'h5C, A_IRQEN = 8'h5D;
     localparam A_CR1 = 8'h55, A_CSR = 8'h58, A_TXDR = 8'h59, A_SR = 8'h5A,
                A_RXDR = 8'h5B;
 
@@ -81,12 +83,16 @@ module EFB #(
         regs[A_CSR] = 8'hFF;
     end
 
-    wire [7:0] sr = {tip, tip, 1'b0, trdy, rrdy, toe, roe, 1'b0};
+    // SPIIRQ bits 4/3/1/0 = TRDY/RRDY/ROE/MDF, W1C; SPIIRQO = |(SPIIRQ & SPIIRQEN) (TN-02163 Tables 9.10-9.11).
+    reg [7:0] irq = 8'h00;
+    assign SPIIRQO = |(irq & regs[A_IRQEN]);
+    wire [7:0] sr = {tip, 2'b00, trdy, rrdy, 1'b0, roe, 1'b0};
 
     function [7:0] rd(input [7:0] a);
         case (a)
             A_SR:    rd = sr;
             A_RXDR:  rd = rxdr;
+            A_IRQ:   rd = irq;
             A_TXDR:  rd = txdr;
             default: rd = regs[a];
         endcase
@@ -103,6 +109,7 @@ module EFB #(
                 case (adr)
                     A_TXDR:       begin txdr <= dati; trdy <= 1'b0; end
                     A_SR, A_RXDR: ;
+                    A_IRQ:        irq <= irq & ~dati;
                     default:      regs[adr] <= dati;
                 endcase
                 if (trace) $display("WB t=%0t WR a=%h d=%h", $time, adr, dati);
@@ -143,10 +150,10 @@ module EFB #(
     always @(posedge SPISCKI) if (SPISCSN === 1'b0) begin
         rx_sh = {rx_sh[6:0], SPIMOSII};
         if (bitcnt == 3'd7) begin
-            if (rrdy) roe = 1'b1;
+            if (rrdy) begin roe = 1'b1; irq[1] = 1'b1; end
             rxdr = rx_sh;
-            rrdy = 1'b1;
-            if (trdy) toe = 1'b1; else trdy = 1'b1;
+            rrdy = 1'b1; irq[3] = 1'b1;
+            if (trdy) toe = 1'b1; else begin trdy = 1'b1; irq[4] = 1'b1; end
             spi_bytes = spi_bytes + 1;
             txb = trdy ? 8'h00 : txdr;
         end

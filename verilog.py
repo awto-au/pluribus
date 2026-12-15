@@ -1596,6 +1596,10 @@ def emit_ffs(data: dict) -> list[str]:
         for _i in _bits:
             _vec_ref[f"{_base}{_i}"] = f"{_base}[{_i}]"
 
+    def is_set(cell: str) -> bool:
+        # ffs.dtype REGSET token (machxo2_lift): SET = resets/powers up to 1.
+        return str(ff_dtype_map.get(cell) or "").split(";")[0] == "SET"
+
     def reg_ref(cell: str) -> str:
         """Reg identifier for a WRITE/READ — the vectorised bit when grouped."""
         rid = reg_id(cell)
@@ -1621,7 +1625,9 @@ def emit_ffs(data: dict) -> list[str]:
             continue
         ce_resolved = rn(ce) if ce is not None else "1'b1"
         d_resolved  = rn(d)  if d  is not None else "NC"
-        if d_resolved == "1'b0" and ce_resolved == "1'b1":
+        if is_set(cell):
+            active_ffs.append(row)   # REGSET=SET: LSR/power-up value is 1, not the d=0 shortcut
+        elif d_resolved == "1'b0" and ce_resolved == "1'b1":
             stuck_ffs.append(row)
         elif d_resolved == "1'b0":
             ce_clear_ffs.append(row)
@@ -1666,6 +1672,12 @@ def emit_ffs(data: dict) -> list[str]:
         lines.append(f"    reg {cell_ident} = 1'b0;{comment}")
     if _n_vec:
         lines.append(f"    // ({_n_vec} multi-bit registers vectorised into buses)")
+    set_cells = [c for c, *_ in ffs if is_set(c) and not is_latch(c)]
+    if set_cells:
+        lines.append(f"    // {len(set_cells)} REGSET=SET FFs power up to 1")
+        lines.append("    initial begin")
+        lines += [f"        {reg_ref(c)} = 1'b1;" for c in set_cells]
+        lines.append("    end")
     lines.append("")
 
     # ── Stuck-at-reset FFs — collapsed by (clk, lsr) group ─────────────────
@@ -1771,7 +1783,7 @@ def emit_ffs(data: dict) -> list[str]:
             lsr_expr = rn(lsr) if lsr else None
             lsr_key  = lsr_expr if (lsr_expr and lsr_expr not in ("1'b0", "NC")) else None
             act_groups[(clk_expr, ce_expr, lsr_key)].append(
-                (reg_ref(cell), d_expr, cell_name_map.get(cell, "")))
+                (reg_ref(cell), d_expr, cell_name_map.get(cell, ""), "1'b1" if is_set(cell) else "1'b0"))
 
         for (clk_expr, ce_expr, lsr_key), members in sorted(
                 act_groups.items(), key=lambda kv: (kv[0][0], kv[0][1], kv[0][2] or "")):
@@ -1789,20 +1801,20 @@ def emit_ffs(data: dict) -> list[str]:
                 # expression is reported in a comment, not fabricated into
                 # an always block it does not belong in.
                 lines.append(f"    // {len(members)} FFs — {ctl} -- clock unresolved, left undriven")
-                for reg_ident, d_expr, human in members:
+                for reg_ident, d_expr, human, _rv in members:
                     hc = f"  // {human}" if human else ""
                     lines.append(f"    // {reg_ident}: D={d_expr}{hc}")
                 lines.append("")
                 continue
             lines.append(f"    // {len(members)} FFs — {ctl}")
             lines.append(f"    always @(posedge {clk_expr}) begin")
-            for reg_ident, d_expr, human in members:
+            for reg_ident, d_expr, human, rv in members:
                 hc = f"  // {human}" if human else ""
                 if lsr_key and ce_expr != "1'b1":
-                    lines.append(f"        if ({lsr_key})       {reg_ident} <= 1'b0;")
+                    lines.append(f"        if ({lsr_key})       {reg_ident} <= {rv};")
                     lines.append(f"        else if ({ce_expr})  {reg_ident} <= {d_expr};{hc}")
                 elif lsr_key:
-                    lines.append(f"        if ({lsr_key}) {reg_ident} <= 1'b0;")
+                    lines.append(f"        if ({lsr_key}) {reg_ident} <= {rv};")
                     lines.append(f"        else          {reg_ident} <= {d_expr};{hc}")
                 elif ce_expr != "1'b1":
                     lines.append(f"        if ({ce_expr}) {reg_ident} <= {d_expr};{hc}")
