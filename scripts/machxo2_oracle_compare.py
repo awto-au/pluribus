@@ -429,8 +429,8 @@ def extra_site_fields(C, O, pc, design, dnet_to_lift, res):
                     continue
                 prc = pads[comp["site"]]
                 fl = XF.pio_fields(comp, dbroot, pc, prc, lambda en: ML._correct_pio_iostandard(
-                    en, ML.bank_vccio(pc.enums, pc.tile_type, prc[0], prc[1])),
-                    lambda pc_, r_, c_: ML.bank_vccio(pc_.enums, pc_.tile_type, r_, c_))
+                    en, ML.bank_vccio_exact(pc.enums, pc.tile_type, prc[0], prc[1])),
+                    lambda pc_, r_, c_: ML.bank_vccio_exact(pc_.enums, pc_.tile_type, r_, c_))
             elif t.endswith("IOLOGIC"):
                 rc = pio_of.get((comp["tile"], comp["site"][-1]))
                 if rc is None:
@@ -477,6 +477,10 @@ def cell_pin_index(C, O, pc, design):
                     if v is not None and pin not in ("CLKI", "CLKFB", "CLKOP", "CLKOS", "CLKOS2", "CLKOS3"):
                         idx[(r + dr, c + dc, f"J{pin}_PLL")] = v["net"]
         for rec in machxo2_clkprim.cells(pc, resolve, dbroot, plls=list(plls.values())):
+            if rec["prim"] == "CLKFBBUFA":      # fixed pips JCLKOP_PLL > JA<n>_CLKFBBUF, Z<n> > CLKFBBUF<n>
+                n_, (lr, lc) = rec["name"][-1], rec["loc"]
+                idx[(lr, lc, f"JA{n_}_CLKFBBUF")] = rec["pins"]["A"]["net"]
+                idx[(lr, lc, f"Z{n_}_CLKFBBUF")] = rec["pins"]["Z"]["net"]
             m = re.match(r"^R(\d+)C(\d+)_PLLREFCS$", rec["name"])
             if m:
                 for (pr, pc_), cl in plls.items():
@@ -885,8 +889,18 @@ def compare_target(target, targets_dir, out_root):
                 smp = res["pip_samples"][f"{v}:{why}"]
                 if len(smp) < 3000:
                     smp.append([a, b])
+    # PLL bypass arcs sit inside the bel (no Diamond pip); the vendor comp config states the same selection
+    pll_refclk = {k for cp in O["comps"] if cp.get("type") == "PLL"
+                  for k in re.findall(r"OUTDIVIDER_MUX([ABCD])2=REFCLK", cp.get("config") or "")}
+    _byp = {"JCLKOP_PLL": "A", "JCLKOS_PLL": "B", "JCLKOS2_PLL": "C", "JCLKOS3_PLL": "D"}
     for (ks, kd), arc in cfg_raw.items():
         if (ks, kd) not in d_arcs:
+            mb = re.match(r"^(?:S\d+)?(?:E\d+)?_?(J?CLKO[PS]\d?_PLL)$", arc[2])
+            if mb and re.search(r"CLKI_PLL$", arc[3]) and _byp.get(mb.group(1)) in pll_refclk:
+                res["pips"]["MATCH"] += 1
+                res["pip_detail"]["MATCH:pll_outdivider_refclk_param"][
+                    re.sub(r"\d", "#", arc[3]) + ">" + re.sub(r"\d", "#", arc[2])] += 1
+                continue
             res["pips"]["LIFT_ONLY"] += 1
             glb = re.match(r"^(G|BRANCH|L|R)_", arc[3]) or re.match(r"^(G|BRANCH|L|R)_", arc[2])
             res["pip_detail"]["LIFT_ONLY:" + ("global_clock_name" if glb else "fabric")][

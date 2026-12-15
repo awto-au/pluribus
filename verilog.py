@@ -1552,6 +1552,13 @@ def emit_ffs(data: dict) -> list[str]:
     def is_latch(cell: str) -> bool:
         return ff_dtype_map.get(cell) in _LATCH_KINDS
 
+    def is_preset(cell: str) -> bool:
+        # MachXO2 REGSET=SET: power-up (GSR) and LSR value is 1 (#208).
+        return not data.get("is_cyclonev") and (ff_dtype_map.get(cell) or "").split(";")[0] == "SET"
+
+    def rv(cell: str) -> str:
+        return "1'b1" if is_preset(cell) else "1'b0"
+
     def rn(net):
         return resolve_net(net, net_name_map, const_net_map)
 
@@ -1596,10 +1603,6 @@ def emit_ffs(data: dict) -> list[str]:
         for _i in _bits:
             _vec_ref[f"{_base}{_i}"] = f"{_base}[{_i}]"
 
-    def is_set(cell: str) -> bool:
-        # ffs.dtype REGSET token (machxo2_lift): SET = resets/powers up to 1.
-        return str(ff_dtype_map.get(cell) or "").split(";")[0] == "SET"
-
     def reg_ref(cell: str) -> str:
         """Reg identifier for a WRITE/READ — the vectorised bit when grouped."""
         rid = reg_id(cell)
@@ -1625,8 +1628,8 @@ def emit_ffs(data: dict) -> list[str]:
             continue
         ce_resolved = rn(ce) if ce is not None else "1'b1"
         d_resolved  = rn(d)  if d  is not None else "NC"
-        if is_set(cell):
-            active_ffs.append(row)   # REGSET=SET: LSR/power-up value is 1, not the d=0 shortcut
+        if is_preset(cell):
+            active_ffs.append(row)
         elif d_resolved == "1'b0" and ce_resolved == "1'b1":
             stuck_ffs.append(row)
         elif d_resolved == "1'b0":
@@ -1646,13 +1649,6 @@ def emit_ffs(data: dict) -> list[str]:
     # only once.  All associated always blocks still write to the shared reg.
     _declared_regs: set[str] = set()
     _n_vec = 0
-    # REGSET=SET FFs power up to 1: declaration initialiser (an `initial` would conflict in yosys).
-    _vec_init: dict[str, int] = {}
-    for _c, *_r in ffs:
-        _rid = reg_id(_c)
-        if is_set(_c) and _rid in _vec_ref:
-            _b, _i = _split_idx(_rid)
-            _vec_init[_b] = _vec_init.get(_b, 0) | (1 << (_i - _vec_bases[_b][1]))
     for cell, clk, ce, d, q, lsr in ffs:
         cell_ident  = reg_id(cell)
         base, _idx  = _split_idx(cell_ident)
@@ -1664,9 +1660,11 @@ def emit_ffs(data: dict) -> list[str]:
             _declared_regs.add(base)
             hi, lo = _vec_bases[base]
             _n_vec += 1
-            _w = hi - lo + 1
-            _iv = f"{_w}'h{_vec_init[base]:x}" if base in _vec_init else "0"
-            lines.append(f"    reg [{hi}:{lo}] {base} = {_iv};  // {_w}-bit reg  clk={clk_name}")
+            _ones = sum(1 << (_i - lo) for _c2, *_ in ffs
+                        for _b2, _i in [_split_idx(reg_id(_c2))]
+                        if _b2 == base and _i is not None and is_preset(_c2))
+            _init = "0" if not _ones else f"{hi - lo + 1}'h{_ones:x}"
+            lines.append(f"    reg [{hi}:{lo}] {base} = {_init};  // {hi - lo + 1}-bit reg  clk={clk_name}")
             continue
         if cell_ident in _declared_regs:
             continue
@@ -1678,7 +1676,7 @@ def emit_ffs(data: dict) -> list[str]:
         else:
             ce_part = f"  CE={ce_name}" if ce_name != "1'b1" else ""
             comment = f"  // clk={clk_name}{ce_part}"
-        lines.append(f"    reg {cell_ident} = {"1'b1" if is_set(cell) else "1'b0"};{comment}")
+        lines.append(f"    reg {cell_ident} = {rv(cell)};{comment}")
     if _n_vec:
         lines.append(f"    // ({_n_vec} multi-bit registers vectorised into buses)")
     lines.append("")
@@ -1786,11 +1784,11 @@ def emit_ffs(data: dict) -> list[str]:
             lsr_expr = rn(lsr) if lsr else None
             lsr_key  = lsr_expr if (lsr_expr and lsr_expr not in ("1'b0", "NC")) else None
             act_groups[(clk_expr, ce_expr, lsr_key)].append(
-                (reg_ref(cell), d_expr, cell_name_map.get(cell, ""), "1'b1" if is_set(cell) else "1'b0"))
+                (reg_ref(cell), d_expr, cell_name_map.get(cell, ""), rv(cell)))
 
         for (clk_expr, ce_expr, lsr_key), members in sorted(
                 act_groups.items(), key=lambda kv: (kv[0][0], kv[0][1], kv[0][2] or "")):
-            members.sort()  # tile/slice order (reg id encodes r{R}c{C}_{slice})
+            members.sort(key=lambda m: m[:3])  # tile/slice order (reg id encodes r{R}c{C}_{slice})
             ctl = "clk=" + clk_expr
             if ce_expr != "1'b1":
                 ctl += f"  CE={ce_expr}"
@@ -1811,13 +1809,13 @@ def emit_ffs(data: dict) -> list[str]:
                 continue
             lines.append(f"    // {len(members)} FFs — {ctl}")
             lines.append(f"    always @(posedge {clk_expr}) begin")
-            for reg_ident, d_expr, human, rv in members:
+            for reg_ident, d_expr, human, rval in members:
                 hc = f"  // {human}" if human else ""
                 if lsr_key and ce_expr != "1'b1":
-                    lines.append(f"        if ({lsr_key})       {reg_ident} <= {rv};")
+                    lines.append(f"        if ({lsr_key})       {reg_ident} <= {rval};")
                     lines.append(f"        else if ({ce_expr})  {reg_ident} <= {d_expr};{hc}")
                 elif lsr_key:
-                    lines.append(f"        if ({lsr_key}) {reg_ident} <= {rv};")
+                    lines.append(f"        if ({lsr_key}) {reg_ident} <= {rval};")
                     lines.append(f"        else          {reg_ident} <= {d_expr};{hc}")
                 elif ce_expr != "1'b1":
                     lines.append(f"        if ({ce_expr}) {reg_ident} <= {d_expr};{hc}")

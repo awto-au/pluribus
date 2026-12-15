@@ -243,7 +243,8 @@ Decisions (config that marks the cell used):
   - ECLKSYNCA cell cut (MODE bit set, or its `G_<T|B>ECLK<n>` bus read by a gearing IOLOGIC): the `JECLKO<n>_ECLKSYNC <- ECLKI<n>_ECLKSYNC` fixed conn is skipped; `G_BECLK<n>` joins the center families (as `G_TECLK<n>`). A pad-fed ECLKI reaching only fabric (`eclksynca`, STOP=0) is bit-identical to the router pass-through (`dp8kc_vnd_9`, `bt_0`, `clkdivc_*`): stays fused, undecidable. Bridge-fed STOP=0 likewise.
   - Gearing IOLOGIC `ECLK<L>` mux at its bit-less default (`G_xECLK0`): unioned as a fixed link, so the ECLK pin and `ECLKA_<T|B>IOLOGIC` land on the ECLKSYNC output net.
   - PLLREFCS in use (REFCLK1 routed): `PLLCSOUT_PLLREFCS`~`CLKI_PLL` is its own net; PLL CLKI pin takes it. `REFCLK<n> <- JREFCLK0` fixed conns (default mux input) are skipped where a decoded arc sets the mux.
-  - `OUTDIVIDER_MUXA2=REFCLK` arc `CLKI_PLL -> JCLKOP_PLL` is inside the PLL bel: not unioned (still a LIFT_ONLY pip).
+  - `OUTDIVIDER_MUX<A-D>2=REFCLK` arc `CLKI_PLL -> JCLKO*_PLL` is inside the PLL bel: not unioned; scored MATCH (`pll_outdivider_refclk_param`) only when the Diamond PLL comp config carries the same `OUTDIVIDER_MUX<n>2=REFCLK`.
+  - PLL outputs with no routed global (`G_J<L|R>PLLCLK<n>`) take the net of the `JF<n>` fixed conn; `CLKFBBUFA` pin wires `JA<n>_CLKFBBUF` / `Z<n>_CLKFBBUF` are indexed from the lifted cell (#204).
   - Pad <-> `*_EFB` port fixed conns (SPI/I2C pads) are not unioned without EFB config; one EFB port hubbed pad O and T of an unrelated bidir pad (`both_B`).
   - Scoring: gearing `TXD/RXD/ECLK` pin wires, `ECLKI<n>_ECLKSYNC` and `JGSR_GSR` are registered in `cell_pin_index` (fixed pips vs the lifted pin net).
 - `UNDECIDABLE` is its own verdict column, not MATCH and not a fault count rise; a LIFT_MISSING for the same cell would hide a real gap.
@@ -421,6 +422,15 @@ Serial run of the compare over old (2,779), constructs (208), coverage (54), glo
 - Not covered: MachXO2 devices other than the 1200 (no corpus), ECP5 `.nmc` (204 targets skipped), timing.
 
 - #204 PIO pairs: `corpus/machxo2/coverage5` (`machxo2_pio_pair_specimens.py`): LVCMOS33 NONE d8 on each re_edgehs_SSTL25_I window, pad 36 + partner 37 (NONE out / NONE in), low-voltage DRIVE 2/6/24, OPENDRAIN=ON DRIVE=16 at 3.3 V. Same-slot pairs are bit-identical to SSTL25_I / MIPI: scored BIT_IDENTICAL via `tests/baselines/machxo2_pio_identity.json`. Diamond reports DRIVE=8 for LVCMOS15/18/25/33 DRIVE=2/6 (default; no new bits); only LVCMOS12 keeps 2/6 (d2 bits = LVCMOS18 d4, BIT_IDENTICAL); LVCMOS33 DRIVE=24 has its own bits (MATCH); LVCMOS25 DRIVE=24 is emitted as OPENDRAIN=ON.
+- #204 bank-bit test of the BIT_IDENTICAL IO_TYPE faults (`machxo2_pio_bank_diff.py`, `machxo2_pio_bank_bits.py --pair A B`, `machxo2_pio_group_diff.py`; full-CRAM diff of same-design twins, all non-CIB tiles): the bank bits (BANK.VCCIO / VREF / INRD / DIFF_REF) were checked jointly with the pad bits.
+  - Only BANK.VCCIO differs between IO_TYPEs; VREF / INRD / DIFF_REF never do. The lift already reads VCCIO.
+  - 2.5 V vs 3.3 V is encoded only in the bottom bank tile (PIC_B_DUMMY_VREF F5B14); left/top/right/EBR-end bank tiles encode 2.5 == 3.3 == NONE in the vendor DB, and L/R twin pairs differ in no non-routing tile at all. A 3.3 V bottom bank sets no bits, so its tile is absent from the decoded config: `bank_vccio_exact` takes "3.3" from the pad's own PIC_B tile.
+  - Decidable and now lifted: OUTPUT_MLVDS25E at DRIVE 16 in a 3.3 V bank = LVCMOS33D (LVCMOS25D/LVCMOS33D differ only in F5B14).
+  - Proven bit-identical (whole CRAM, same design): LVCMOS33 = LVTTL33 = BLVDS25/LVPECL33/MLVDS25 (Diamond fallback) ; LVCMOS33 = PCI33 = LVTTL33 at DRIVE 16; SSTL25_I = LVCMOS25 (2.5 V, NONE, d8) and SSTL25_I = LVCMOS33 on L/R/T; LVCMOS12 = LVCMOS15 at d12/d16, LVCMOS15 = LVCMOS18 at d16; LVCMOS25D = LVDS25E = BLVDS25E at 2.5 V d16; HSTL18_I = SSTL18_I on pads B/D (DB option bits identical; the SSTL18_I extra bits of pads A/C are pad B/D's own base bits).
+- #204 CLAMP / DRIVE (coverage7, `machxo2_pio_clamp_specimens.py`, 19 Diamond builds):
+  - Output-pad CLAMP: ON / OFF / default are bit-identical for PCI33 and LVCMOS33 outputs (whole CRAM): output CLAMP is not in the bitstream (`PIO.CLAMP NOT_IN_BITSTREAM`, proof). Input CLAMP is `PIOD`-slot F5B41 (decoded: input pads MATCH).
+  - OPENDRAIN=ON carries DRIVE in (bank VCCIO bits, pad drive code): LVCMOS33 / LVCMOS18 OD at DRIVE 4 / 8 / 12 / 16 have four distinct bit sets; Diamond folds them into the 1.2 / 1.8 / 2.5 V bank codes. DRIVE 16 = bank 2.5 V + code `LV_H` (14 / 14 specimens), LVCMOS25 DRIVE 24 = no bank bits + code `LV_I` (1 / 1); both lifted (`_resolve_od_drive`, only with OPENDRAIN ON).
+  - Remaining DRIVE NOT_IN_BITSTREAM: 3 input pads with output enable clear (`bb_ts_high_*`), no drive bits exist.
 
 ## Left-edge PCLK pad + secondary taps (coverage4 ifsce_L, #109 #205)
 

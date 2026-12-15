@@ -2,8 +2,8 @@
 //
 // RECOVERED vs MODELLED
 // - Recovered from the bitstream: fabric port list, config (parameters, efb_decode.py).
-// - Modelled (MachXO2 EFB register map, TN1205; NOT checked against silicon or the
-//   vendor simulator, which is encrypted):
+// - Modelled (MachXO2 EFB SPI registers, FPGA-TN-02163 (TN1246) s.9 Tables 9.1-9.11; not
+//   checked against silicon or the encrypted vendor simulator):
 //     * WISHBONE classic slave, ACK one cycle after STB&CYC.
 //     * SPI registers 0x54..0x5D (CR0..CR2, BR, CSR, TXDR, SR, RXDR, IRQ, IRQEN).
 //     * Hardened SPI slave front end (mode 0, MSB first), driven from the lifted
