@@ -1,0 +1,1359 @@
+{
+ "family": "machxo2",
+ "device": "LCMXO2-1200",
+ "toolchain": "Diamond",
+ "n_raw": 121,
+ "no_template": [
+  "cmp_eq_w8",
+  "fsm_seq3",
+  "fsm_toggle",
+  "logic_w2_and1_or1",
+  "logic_w2_or1_or1",
+  "logic_w2_xor1_or1"
+ ],
+ "uncanonicalisable": [],
+ "n_templates": 92,
+ "templates": [
+  {
+   "n_leaves": 2,
+   "hops": 0,
+   "canon_hex": "1",
+   "tt_hex": "1",
+   "sources": [
+    {
+     "source": "logic_w2_and1_nor1",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    },
+    {
+     "source": "logic_w2_or1_nor1",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    },
+    {
+     "source": "logic_w2_xor1_nor1",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 2,
+   "hops": 0,
+   "canon_hex": "6",
+   "tt_hex": "6",
+   "sources": [
+    {
+     "source": "add_w4",
+     "kind": "arith",
+     "ff": "ff_r10c19_C0"
+    },
+    {
+     "source": "add_w8",
+     "kind": "arith",
+     "ff": "ff_r9c19_A0"
+    },
+    {
+     "source": "logic_w2_and1_xor1",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    },
+    {
+     "source": "logic_w2_or1_xor1",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    },
+    {
+     "source": "logic_w2_xor1_xor1",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    },
+    {
+     "source": "logic_w3_xor1_or2",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    },
+    {
+     "source": "sub_w4",
+     "kind": "arith",
+     "ff": "ff_r10c17_A0"
+    },
+    {
+     "source": "sub_w8",
+     "kind": "arith",
+     "ff": "ff_r9c19_A1"
+    }
+   ]
+  },
+  {
+   "n_leaves": 2,
+   "hops": 0,
+   "canon_hex": "7",
+   "tt_hex": "7",
+   "sources": [
+    {
+     "source": "logic_w2_and1_nand1",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    },
+    {
+     "source": "logic_w2_or1_nand1",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    },
+    {
+     "source": "logic_w2_xor1_nand1",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 2,
+   "hops": 0,
+   "canon_hex": "8",
+   "tt_hex": "8",
+   "sources": [
+    {
+     "source": "logic_w2_and1_and1",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    },
+    {
+     "source": "logic_w2_or1_and1",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    },
+    {
+     "source": "logic_w2_xor1_and1",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    },
+    {
+     "source": "logic_w3_and1_or2",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 2,
+   "hops": 0,
+   "canon_hex": "9",
+   "tt_hex": "9",
+   "sources": [
+    {
+     "source": "logic_w2_and1_xnor1",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    },
+    {
+     "source": "logic_w2_or1_xnor1",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    },
+    {
+     "source": "logic_w2_xor1_xnor1",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 2,
+   "hops": 0,
+   "canon_hex": "e",
+   "tt_hex": "e",
+   "sources": [
+    {
+     "source": "logic_w3_or1_or2",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 3,
+   "hops": 0,
+   "canon_hex": "1",
+   "tt_hex": "1",
+   "sources": [
+    {
+     "source": "logic_w3_or1_nor2",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    },
+    {
+     "source": "prio_enc_w6",
+     "kind": "prio_enc",
+     "ff": "ff_r5c1_A0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 3,
+   "hops": 0,
+   "canon_hex": "15",
+   "tt_hex": "15",
+   "sources": [
+    {
+     "source": "logic_w3_and1_nor2",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 3,
+   "hops": 0,
+   "canon_hex": "41",
+   "tt_hex": "41",
+   "sources": [
+    {
+     "source": "logic_w3_xor1_nor2",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 3,
+   "hops": 0,
+   "canon_hex": "56",
+   "tt_hex": "56",
+   "sources": [
+    {
+     "source": "logic_w3_or1_xor2",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 3,
+   "hops": 0,
+   "canon_hex": "57",
+   "tt_hex": "57",
+   "sources": [
+    {
+     "source": "logic_w3_or1_nand2",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 3,
+   "hops": 0,
+   "canon_hex": "60",
+   "tt_hex": "28",
+   "sources": [
+    {
+     "source": "logic_w3_xor1_and2",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 3,
+   "hops": 0,
+   "canon_hex": "69",
+   "tt_hex": "69",
+   "sources": [
+    {
+     "source": "logic_w3_xor1_xnor2",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 3,
+   "hops": 0,
+   "canon_hex": "78",
+   "tt_hex": "6a",
+   "sources": [
+    {
+     "source": "logic_w3_and1_xor2",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 3,
+   "hops": 0,
+   "canon_hex": "7f",
+   "tt_hex": "7f",
+   "sources": [
+    {
+     "source": "logic_w3_and1_nand2",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 3,
+   "hops": 0,
+   "canon_hex": "80",
+   "tt_hex": "80",
+   "sources": [
+    {
+     "source": "logic_w3_and1_and2",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 3,
+   "hops": 0,
+   "canon_hex": "95",
+   "tt_hex": "95",
+   "sources": [
+    {
+     "source": "logic_w3_and1_xnor2",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 3,
+   "hops": 0,
+   "canon_hex": "96",
+   "tt_hex": "96",
+   "sources": [
+    {
+     "source": "logic_w3_xor1_xor2",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 3,
+   "hops": 0,
+   "canon_hex": "d7",
+   "tt_hex": "d7",
+   "sources": [
+    {
+     "source": "logic_w3_xor1_nand2",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 3,
+   "hops": 0,
+   "canon_hex": "e0",
+   "tt_hex": "a8",
+   "sources": [
+    {
+     "source": "logic_w3_or1_and2",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 3,
+   "hops": 0,
+   "canon_hex": "e1",
+   "tt_hex": "a9",
+   "sources": [
+    {
+     "source": "logic_w3_or1_xnor2",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 3,
+   "hops": 0,
+   "canon_hex": "e4",
+   "tt_hex": "e4",
+   "sources": [
+    {
+     "source": "mux2_w1",
+     "kind": "mux",
+     "ff": "ff_r10c1_D0"
+    },
+    {
+     "source": "mux2_w4",
+     "kind": "mux",
+     "ff": "ff_r9c20_A0"
+    },
+    {
+     "source": "mux2_w4",
+     "kind": "mux",
+     "ff": "ff_r9c20_A1"
+    },
+    {
+     "source": "mux2_w4",
+     "kind": "mux",
+     "ff": "ff_r10c17_A0"
+    },
+    {
+     "source": "mux2_w4",
+     "kind": "mux",
+     "ff": "ff_r10c17_A1"
+    },
+    {
+     "source": "mux4_w1",
+     "kind": "mux",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 3,
+   "hops": 0,
+   "canon_hex": "f4",
+   "tt_hex": "ce",
+   "sources": [
+    {
+     "source": "prio_enc_w4",
+     "kind": "prio_enc",
+     "ff": "ff_r4c20_A0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 4,
+   "hops": 0,
+   "canon_hex": "1",
+   "tt_hex": "1",
+   "sources": [
+    {
+     "source": "logic_w4_or2_nor2",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 4,
+   "hops": 0,
+   "canon_hex": "356",
+   "tt_hex": "536",
+   "sources": [
+    {
+     "source": "logic_w4_or2_xor2",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 4,
+   "hops": 0,
+   "canon_hex": "357",
+   "tt_hex": "537",
+   "sources": [
+    {
+     "source": "logic_w4_or2_nand2",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 4,
+   "hops": 0,
+   "canon_hex": "660",
+   "tt_hex": "1248",
+   "sources": [
+    {
+     "source": "logic_w4_xor2_and2",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 4,
+   "hops": 0,
+   "canon_hex": "777",
+   "tt_hex": "135f",
+   "sources": [
+    {
+     "source": "logic_w4_and2_nor2",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 4,
+   "hops": 0,
+   "canon_hex": "1110",
+   "tt_hex": "32",
+   "sources": [
+    {
+     "source": "prio_enc_w4",
+     "kind": "prio_enc",
+     "ff": "ff_r4c20_B0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 4,
+   "hops": 0,
+   "canon_hex": "6696",
+   "tt_hex": "4bb4",
+   "sources": [
+    {
+     "source": "sub_w4",
+     "kind": "arith",
+     "ff": "ff_r10c17_A1"
+    },
+    {
+     "source": "sub_w8",
+     "kind": "arith",
+     "ff": "ff_r9c19_B0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 4,
+   "hops": 0,
+   "canon_hex": "6996",
+   "tt_hex": "6996",
+   "sources": [
+    {
+     "source": "logic_w4_xor2_xor2",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 4,
+   "hops": 0,
+   "canon_hex": "6ac0",
+   "tt_hex": "6ca0",
+   "sources": [
+    {
+     "source": "logic_w4_and2_xor2",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 4,
+   "hops": 0,
+   "canon_hex": "6ff6",
+   "tt_hex": "7bde",
+   "sources": [
+    {
+     "source": "logic_w4_xor2_or2",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 4,
+   "hops": 0,
+   "canon_hex": "7510",
+   "tt_hex": "8ce",
+   "sources": [
+    {
+     "source": "cmp_gt_w4",
+     "kind": "arith",
+     "ff": "ff_r4c20_B0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 4,
+   "hops": 0,
+   "canon_hex": "7fff",
+   "tt_hex": "7fff",
+   "sources": [
+    {
+     "source": "logic_w4_and2_nand2",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 4,
+   "hops": 0,
+   "canon_hex": "8000",
+   "tt_hex": "8000",
+   "sources": [
+    {
+     "source": "logic_w4_and2_and2",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 4,
+   "hops": 0,
+   "canon_hex": "8241",
+   "tt_hex": "8421",
+   "sources": [
+    {
+     "source": "logic_w4_xor2_nor2",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 4,
+   "hops": 0,
+   "canon_hex": "8777",
+   "tt_hex": "935f",
+   "sources": [
+    {
+     "source": "logic_w4_and2_xnor2",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 4,
+   "hops": 0,
+   "canon_hex": "9666",
+   "tt_hex": "8778",
+   "sources": [
+    {
+     "source": "add_w4",
+     "kind": "arith",
+     "ff": "ff_r10c19_C1"
+    },
+    {
+     "source": "add_w8",
+     "kind": "arith",
+     "ff": "ff_r8c19_A1"
+    }
+   ]
+  },
+  {
+   "n_leaves": 4,
+   "hops": 0,
+   "canon_hex": "9669",
+   "tt_hex": "9669",
+   "sources": [
+    {
+     "source": "logic_w4_xor2_xnor2",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 4,
+   "hops": 0,
+   "canon_hex": "eac0",
+   "tt_hex": "eca0",
+   "sources": [
+    {
+     "source": "logic_w4_and2_or2",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 4,
+   "hops": 0,
+   "canon_hex": "ebd7",
+   "tt_hex": "edb7",
+   "sources": [
+    {
+     "source": "logic_w4_xor2_nand2",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 4,
+   "hops": 0,
+   "canon_hex": "eee0",
+   "tt_hex": "fac8",
+   "sources": [
+    {
+     "source": "logic_w4_or2_and2",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 4,
+   "hops": 0,
+   "canon_hex": "eee1",
+   "tt_hex": "fac9",
+   "sources": [
+    {
+     "source": "logic_w4_or2_xnor2",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 4,
+   "hops": 0,
+   "canon_hex": "f751",
+   "tt_hex": "8cef",
+   "sources": [
+    {
+     "source": "cmp_ge_w4",
+     "kind": "arith",
+     "ff": "ff_r4c20_B0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 4,
+   "hops": 0,
+   "canon_hex": "fff1",
+   "tt_hex": "ffab",
+   "sources": [
+    {
+     "source": "prio_enc_w6",
+     "kind": "prio_enc",
+     "ff": "ff_r5c1_C0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 4,
+   "hops": 0,
+   "canon_hex": "fffe",
+   "tt_hex": "fffe",
+   "sources": [
+    {
+     "source": "logic_w4_or2_or2",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 5,
+   "hops": 0,
+   "canon_hex": "1",
+   "tt_hex": "1",
+   "sources": [
+    {
+     "source": "logic_w5_or2_nor3",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 5,
+   "hops": 0,
+   "canon_hex": "7777777",
+   "tt_hex": "135f5f5f",
+   "sources": [
+    {
+     "source": "logic_w5_and2_nor3",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 5,
+   "hops": 0,
+   "canon_hex": "1111111e",
+   "tt_hex": "5050536",
+   "sources": [
+    {
+     "source": "logic_w5_or2_xor3",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 5,
+   "hops": 0,
+   "canon_hex": "1111111f",
+   "tt_hex": "5050537",
+   "sources": [
+    {
+     "source": "logic_w5_or2_nand3",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 5,
+   "hops": 0,
+   "canon_hex": "60060660",
+   "tt_hex": "48121248",
+   "sources": [
+    {
+     "source": "logic_w5_xor2_and3",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 5,
+   "hops": 0,
+   "canon_hex": "69000069",
+   "tt_hex": "21848421",
+   "sources": [
+    {
+     "source": "logic_w5_xor2_nor3",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 5,
+   "hops": 0,
+   "canon_hex": "69969669",
+   "tt_hex": "69969669",
+   "sources": [
+    {
+     "source": "logic_w5_xor2_xnor3",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 5,
+   "hops": 0,
+   "canon_hex": "7f808080",
+   "tt_hex": "6ca0a0a0",
+   "sources": [
+    {
+     "source": "logic_w5_and2_xor3",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 5,
+   "hops": 0,
+   "canon_hex": "7fffffff",
+   "tt_hex": "7fffffff",
+   "sources": [
+    {
+     "source": "logic_w5_and2_nand3",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 5,
+   "hops": 0,
+   "canon_hex": "80000000",
+   "tt_hex": "80000000",
+   "sources": [
+    {
+     "source": "logic_w5_and2_and3",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 5,
+   "hops": 0,
+   "canon_hex": "87777777",
+   "tt_hex": "935f5f5f",
+   "sources": [
+    {
+     "source": "logic_w5_and2_xnor3",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 5,
+   "hops": 0,
+   "canon_hex": "96696996",
+   "tt_hex": "96696996",
+   "sources": [
+    {
+     "source": "logic_w5_xor2_xor3",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 5,
+   "hops": 0,
+   "canon_hex": "f66f6ff6",
+   "tt_hex": "de7b7bde",
+   "sources": [
+    {
+     "source": "logic_w5_xor2_or3",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 5,
+   "hops": 0,
+   "canon_hex": "f7755110",
+   "tt_hex": "d400ffd4",
+   "sources": [
+    {
+     "source": "cmp_ge_w8",
+     "kind": "arith",
+     "ff": "ff_r8c20_A0"
+    },
+    {
+     "source": "cmp_gt_w8",
+     "kind": "arith",
+     "ff": "ff_r4c20_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 5,
+   "hops": 0,
+   "canon_hex": "fefefe00",
+   "tt_hex": "fafafac8",
+   "sources": [
+    {
+     "source": "logic_w5_or2_and3",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 5,
+   "hops": 0,
+   "canon_hex": "fefefe01",
+   "tt_hex": "fafafac9",
+   "sources": [
+    {
+     "source": "logic_w5_or2_xnor3",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 5,
+   "hops": 0,
+   "canon_hex": "ff6969ff",
+   "tt_hex": "b7ededb7",
+   "sources": [
+    {
+     "source": "logic_w5_xor2_nand3",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 5,
+   "hops": 0,
+   "canon_hex": "ff808080",
+   "tt_hex": "eca0a0a0",
+   "sources": [
+    {
+     "source": "logic_w5_and2_or3",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 5,
+   "hops": 0,
+   "canon_hex": "ffff5510",
+   "tt_hex": "ddddccdc",
+   "sources": [
+    {
+     "source": "prio_enc_w6",
+     "kind": "prio_enc",
+     "ff": "ff_r5c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 5,
+   "hops": 0,
+   "canon_hex": "fffffffe",
+   "tt_hex": "fffffffe",
+   "sources": [
+    {
+     "source": "logic_w5_or2_or3",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 6,
+   "hops": 0,
+   "canon_hex": "1",
+   "tt_hex": "1",
+   "sources": [
+    {
+     "source": "logic_w6_or3_nor3",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 6,
+   "hops": 0,
+   "canon_hex": "f1111111e",
+   "tt_hex": "1010101010101fe",
+   "sources": [
+    {
+     "source": "logic_w6_or3_xor3",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 6,
+   "hops": 0,
+   "canon_hex": "f1111111f",
+   "tt_hex": "1010101010101ff",
+   "sources": [
+    {
+     "source": "logic_w6_or3_nand3",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 6,
+   "hops": 0,
+   "canon_hex": "69690069000069",
+   "tt_hex": "69690069000069",
+   "sources": [
+    {
+     "source": "logic_w6_xor3_nor3",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 6,
+   "hops": 0,
+   "canon_hex": "7f7f7f7f7f7f7f",
+   "tt_hex": "7f7f7f7f7f7f7f",
+   "sources": [
+    {
+     "source": "logic_w6_and3_nor3",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 6,
+   "hops": 0,
+   "canon_hex": "6666966696969996",
+   "tt_hex": "65aa55659a55aa9a",
+   "sources": [
+    {
+     "source": "sub_w4",
+     "kind": "arith",
+     "ff": "ff_r9c20_B0"
+    },
+    {
+     "source": "sub_w8",
+     "kind": "arith",
+     "ff": "ff_r9c19_B1"
+    }
+   ]
+  },
+  {
+   "n_leaves": 6,
+   "hops": 0,
+   "canon_hex": "6996966996696996",
+   "tt_hex": "6996966996696996",
+   "sources": [
+    {
+     "source": "logic_w6_xor3_xor3",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 6,
+   "hops": 0,
+   "canon_hex": "69ffff69ff6969ff",
+   "tt_hex": "69ffff69ff6969ff",
+   "sources": [
+    {
+     "source": "logic_w6_xor3_nand3",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 6,
+   "hops": 0,
+   "canon_hex": "6aaac000c000c000",
+   "tt_hex": "7f80808080808080",
+   "sources": [
+    {
+     "source": "logic_w6_and3_xor3",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 6,
+   "hops": 0,
+   "canon_hex": "7fffffffffffffff",
+   "tt_hex": "7fffffffffffffff",
+   "sources": [
+    {
+     "source": "logic_w6_and3_nand3",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 6,
+   "hops": 0,
+   "canon_hex": "8000000000000000",
+   "tt_hex": "8000000000000000",
+   "sources": [
+    {
+     "source": "logic_w6_and3_and3",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 6,
+   "hops": 0,
+   "canon_hex": "807f7f7f7f7f7f7f",
+   "tt_hex": "807f7f7f7f7f7f7f",
+   "sources": [
+    {
+     "source": "logic_w6_and3_xnor3",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 6,
+   "hops": 0,
+   "canon_hex": "8228411441148228",
+   "tt_hex": "9600009600969600",
+   "sources": [
+    {
+     "source": "logic_w6_xor3_and3",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 6,
+   "hops": 0,
+   "canon_hex": "9669699669969669",
+   "tt_hex": "9669699669969669",
+   "sources": [
+    {
+     "source": "logic_w6_xor3_xnor3",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 6,
+   "hops": 0,
+   "canon_hex": "9996966696669666",
+   "tt_hex": "aa959555556a6aaa",
+   "sources": [
+    {
+     "source": "add_w4",
+     "kind": "arith",
+     "ff": "ff_r9c20_C0"
+    },
+    {
+     "source": "add_w8",
+     "kind": "arith",
+     "ff": "ff_r8c19_B0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 6,
+   "hops": 0,
+   "canon_hex": "eaaac000c000c000",
+   "tt_hex": "ff80808080808080",
+   "sources": [
+    {
+     "source": "logic_w6_and3_or3",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 6,
+   "hops": 0,
+   "canon_hex": "ebbed77dd77debbe",
+   "tt_hex": "ff9696ff96ffff96",
+   "sources": [
+    {
+     "source": "logic_w6_xor3_or3",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 6,
+   "hops": 0,
+   "canon_hex": "fefefefefefefe00",
+   "tt_hex": "fefefefefefefe00",
+   "sources": [
+    {
+     "source": "logic_w6_or3_and3",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 6,
+   "hops": 0,
+   "canon_hex": "fefefefefefefe01",
+   "tt_hex": "fefefefefefefe01",
+   "sources": [
+    {
+     "source": "logic_w6_or3_xnor3",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 6,
+   "hops": 0,
+   "canon_hex": "fffffffffffffffe",
+   "tt_hex": "fffffffffffffffe",
+   "sources": [
+    {
+     "source": "logic_w6_or3_or3",
+     "kind": "logic",
+     "ff": "ff_r10c1_D0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 8,
+   "hops": 0,
+   "canon_hex": "6666666696666666966696669696966696969696999696969996999699999996",
+   "tt_hex": "69c36969c3c3c3c36969696969c369693c693c3c696969693c3c3c3c3c693c3c",
+   "sources": [
+    {
+     "source": "sub_w4",
+     "kind": "arith",
+     "ff": "ff_r9c20_B1"
+    },
+    {
+     "source": "sub_w8",
+     "kind": "arith",
+     "ff": "ff_r9c19_C0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 8,
+   "hops": 0,
+   "canon_hex": "7fff7f7f777f7777577757575557555515551515111511110111010100010000",
+   "tt_hex": "71f37171f3f3f3f37171717171f3717130713030717171713030303030713030",
+   "sources": [
+    {
+     "source": "sub_w4",
+     "kind": "arith",
+     "ff": "ff_r9c20_C0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 8,
+   "hops": 0,
+   "canon_hex": "8000008008000008200000200200000240000040040000041000001001000001",
+   "tt_hex": "8008000000008008400400000000400420020000000020021001000000001001",
+   "sources": [
+    {
+     "source": "cmp_eq_w4",
+     "kind": "arith",
+     "ff": "ff_r4c20_B0"
+    }
+   ]
+  },
+  {
+   "n_leaves": 8,
+   "hops": 0,
+   "canon_hex": "9996999699969666999696669666966699969666966696669996966696669666",
+   "tt_hex": "c3c3c3c3c3969696c39696969696969696969696963c3c3c963c3c3c3c3c3c3c",
+   "sources": [
+    {
+     "source": "add_w4",
+     "kind": "arith",
+     "ff": "ff_r9c20_C1"
+    },
+    {
+     "source": "add_w8",
+     "kind": "arith",
+     "ff": "ff_r8c19_B1"
+    }
+   ]
+  },
+  {
+   "n_leaves": 8,
+   "hops": 0,
+   "canon_hex": "fffffffffffffffffffff880f8800000fffff880f88000000000000000000000",
+   "tt_hex": "fcfcfcfcfce8e8e8fce8e8e8e8e8e8e8e8e8e8e8e8c0c0c0e8c0c0c0c0c0c0c0",
+   "sources": [
+    {
+     "source": "add_w4",
+     "kind": "arith",
+     "ff": "ff_r9c20_D0"
+    }
+   ]
+  }
+ ]
+}

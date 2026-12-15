@@ -1,5 +1,5 @@
 top = "top"
-purpose = "#210 template library: prio_enc_w6"
+purpose = "#203 template library: prio_enc_w6"
 construct = "prio_enc"
 variant = "tlib"
 lang = "verilog-2001"

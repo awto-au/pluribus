@@ -1,5 +1,5 @@
 top = "top"
-purpose = "#210 template library: fsm_toggle"
+purpose = "#203 template library: fsm_toggle"
 construct = "fsm"
 variant = "tlib"
 lang = "verilog-2001"

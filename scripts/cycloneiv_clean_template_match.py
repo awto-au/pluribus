@@ -25,6 +25,7 @@ Default --nl: tmp/image_sim_dji_push/nl.pkl (the current DJI m2001 lift).  Log t
 Writes tmp/logs/cycloneiv_clean_template_match_result.json.  Read-only on the netlist and the library.
 """
 import argparse
+import itertools
 import json
 import logging
 import os
@@ -39,7 +40,6 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO)
 sys.path.insert(0, os.path.join(REPO, "scripts"))
 from lifters.cycloneiv_clean import patterns as PT
-from lifters import template_match as TM
 log = logging.getLogger("template_match")
 LIB = Path(REPO) / "reference" / "template_library.json"
 DEFAULT_NL = Path(REPO) / "tmp" / "image_sim_dji_push" / "nl.pkl"
@@ -49,14 +49,40 @@ MAX_LEAVES_EXACT = 8        # 8! = 40,320 permutations per cone, still sub-secon
 
 
 def cone_has_cycle(D, sig):
-    """patterns.cone_tt has no cycle guard (hangs on a self-referencing LUT, #188); the DFS is the
-    family-generic lifters.template_match.has_cycle, only the child relation is Cyclone IV's."""
+    """patterns.cone_tt has NO cycle guard: it only memoizes fully-resolved values, so a LUT that reads
+    its own output, directly or through a chain (a genuine, documented artifact of this image -- 2
+    self-looped LEs in the AF3 engine, docs/altera/cycloneIV/cycloneiv-clean-af3-engine.md: "self pin
+    tied 0") makes it loop forever. Depth-first with an on-path set (not merely an all-ever-seen set --
+    a DAG can revisit a node via a second, non-cyclic path, which must NOT be flagged): a hit on a node
+    still on the current path is a genuine cycle. Found empirically (2026-10-31): cone_tt hung for >10s
+    on ff_6_90_5's 2-leaf D cone, which chains through lc_6_90_14, one of the two documented
+    self-referencing LEs."""
+    # Iterative DFS (not recursive): cones up to 651 leaves were observed in this design, deep enough
+    # that a recursive walk risks Python's default 1000-frame recursion limit.  Each stack frame is
+    # (node, iterator-over-its-remaining-children), built once when the node is pushed.
     def children_of(s):
         L = D.lut.get(s) if s.startswith("lc_") else None
         if L is None or L["mode"] == "cin":
-            return ()
-        return [p for p in L["pins"] if p not in PT.CONSTV]
-    return TM.has_cycle(children_of, sig)
+            return iter(())
+        return iter([p for p in L["pins"] if p not in PT.CONSTV])
+
+    done, on_path = set(), {sig}
+    stack = [(sig, children_of(sig))]
+    while stack:
+        s, children = stack[-1]
+        nxt = next(children, None)
+        if nxt is None:
+            on_path.discard(s)
+            done.add(s)
+            stack.pop()
+            continue
+        if nxt in done:
+            continue
+        if nxt in on_path:
+            return True
+        on_path.add(nxt)
+        stack.append((nxt, children_of(nxt)))
+    return False
 
 
 def load_library(lib_path=None):
@@ -73,7 +99,22 @@ def load_library(lib_path=None):
     return lib, by_leaves
 
 
-permutation_tts = TM.permutation_tts      # generic, lifters/template_match.py
+def permutation_tts(tt, k):
+    """All truth tables reachable from `tt` (over k leaves) by permuting leaf order -- the set a cone's
+    own truth table must intersect for a match independent of which physical signal landed in which
+    leaf slot."""
+    out = set()
+    for perm in itertools.permutations(range(k)):
+        pt = 0
+        for i in range(1 << k):
+            bits = [(i >> j) & 1 for j in range(k)]
+            src_i = 0
+            for j, p in enumerate(perm):
+                src_i |= bits[j] << p
+            if (tt >> src_i) & 1:
+                pt |= 1 << i
+        out.add(pt)
+    return out
 
 
 def main():

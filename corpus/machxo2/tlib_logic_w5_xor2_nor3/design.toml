@@ -1,5 +1,5 @@
 top = "top"
-purpose = "#210 template library: logic_w5_xor2_nor3"
+purpose = "#203 template library: logic_w5_xor2_nor3"
 construct = "logic"
 variant = "tlib"
 lang = "verilog-2001"

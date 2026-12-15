@@ -1,5 +1,5 @@
 top = "top"
-purpose = "#210 template library: mux2_w1"
+purpose = "#203 template library: mux2_w1"
 construct = "mux"
 variant = "tlib"
 lang = "verilog-2001"

@@ -4,7 +4,7 @@
   gen    write corpus/machxo2/tlib_<name>/{src/top.v,design.toml} (tracked sources)
   build  Diamond via scripts/machxo2_construct_build.py (single seat, heavy_guard lock inside it)
   strip  decode + lift each bitstream, strip the harness, write reference/machxo2_template_library.json
-Specimen definitions come from cycloneiv_clean_template_library_build.all_specimens() (one source).
+Specimen definitions: scripts/machxo2_tlib_specimens.py.
 Usage: python3.15t scripts/machxo2_template_lib.py {gen|build|strip|all} [--match SUBSTR]
 Log: tmp/logs/machxo2_template_lib.log
 """
@@ -26,7 +26,7 @@ log = logging.getLogger("machxo2_template_lib")
 
 
 def specimens():
-    import cycloneiv_clean_template_library_build as CB
+    import machxo2_tlib_specimens as CB
     return CB.all_specimens()
 
 
@@ -55,7 +55,7 @@ def build(match=None):
 
 
 def graph_from_design(design, classify=None):
-    from lifters import template_match as T
+    from lifters import machxo2_template as T
     return T.LutGraph(design.luts, design.ffs, classify=classify)
 
 
@@ -93,7 +93,7 @@ def specimen_graphs(match=None):
 
 
 def strip(match=None):
-    from lifters import template_match as T
+    from lifters import machxo2_template as T
     raw, skips, failed = [], {}, []
     for name, (kind, g) in specimen_graphs(match).items():
         r, sk = T.strip_specimen(g, name, kind)
