@@ -17,6 +17,7 @@ FAMILIES: dict[str, dict] = {
             "tests/test_efb_*.py",
             "tests/test_pll_*.py",
             "tests/test_aw2_sim_tools.py",
+            "tests/test_spi_reg_check.py",
             "tests/test_lut_convention.py",
             "tests/test_native_trellis_threads.py",
         ],

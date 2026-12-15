@@ -22,7 +22,8 @@ Source per layer, first hit wins: explicit path > board.toml [files] key
 default file name inside the board dir.  A [files] key naming a missing file dies.
 
 TSV formats (tab-separated, '#' comment lines and a header row ignored):
-    spi_registers.tsv   bank  address  name  description  bit_fields(JSON list)
+    spi_registers.tsv   bank  address  name  description  bit_fields(JSON list)  direction  width
+                        byte_order  frame  fw_writers  formula  v07_evidence  status  gaps  expect(JSON list)
     cell_names.tsv      cell  name  description  confidence
     open_questions.tsv  issue_num  title  description  status  related_nets(JSON) \
                         related_cells(JSON)  blocker
@@ -81,8 +82,13 @@ def _spi_registers(rows, bs_id):
         bank, addr, name = r[0], r[1], r[2]
         desc = r[3] if len(r) > 3 else None
         bits = _json(r[4], []) if len(r) > 4 else []
+        c = lambda i: (r[i].strip() or None) if len(r) > i else None   # noqa: E731
         out.append({"bitstream": bs_id, "bank": bank, "address": _int(addr),
-                    "name": name, "description": desc or None, "bit_fields": bits})
+                    "name": name, "description": desc or None, "bit_fields": bits,
+                    "direction": c(5), "width": c(6), "byte_order": c(7), "frame": c(8),
+                    "fw_writers": c(9), "formula": c(10), "v07_evidence": c(11),
+                    "status": c(12), "gaps": c(13),
+                    "expect": _json(r[14], []) if len(r) > 14 else []})
     return out
 
 

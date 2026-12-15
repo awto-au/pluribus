@@ -39,7 +39,7 @@ _BLACKBOX_RE = re.compile(
     r"\(\*\s*blackbox\s*\*\)\s*\n\s*module\s+EFB\b.*?\n\s*endmodule\s*\n", re.S)
 _TEMPLATE_RE = re.compile(r"module efb_spi_slave \(.*?\n\s*endmodule\s*\n", re.S)
 _PRIM_STUB_RE = re.compile(
-    r"(?://[^\n]*\n)?\(\*\s*blackbox\s*\*\)\s*\n\s*module\s+(?:DP8KC|PDPW8KC|DPR16X4C|CCU2D|EHXPLLJ|ODDRXE)\b.*?\n\s*endmodule\s*\n",
+    r"(?://[^\n]*\n)?\(\*\s*blackbox\s*\*\)\s*\n\s*module\s+(?:BB|DP8KC|PDPW8KC|DPR16X4C|CCU2D|EHXPLLJ|ODDRXE)\b.*?\n\s*endmodule\s*\n",
     re.S)
 _CLK_ALWAYS_RE = re.compile(r"^    always #[\d.]+ (\w+) = ~\1;.*\n", re.M)
 
@@ -127,7 +127,9 @@ def plan_clocks(board_cfg, board_dir, config_text, label, log):
 def spi_script(board_dir):
     """(label, bytes) SPI frames from spi_registers.tsv: board writes, then readbacks."""
     import efb_boot_gen as g
-    rows = g.read_map(Path(board_dir) / "spi_registers.tsv")
+    from boardpath import resolve_board_path
+    cfg = tomllib.loads((Path(board_dir) / "board.toml").read_text())
+    rows = g.read_map(resolve_board_path(board_dir, cfg["files"]["spi_registers"]))
     frames = []
     cmd = {"WRITE": 0xA8, "CTRL": 0xC8}
     for bank, addr, name, _d in rows:
@@ -140,10 +142,17 @@ def spi_script(board_dir):
     return frames
 
 
-def build_tb(tb, plan, frames, run_ns, ff_names, sck_half_ns, tie=None, undriven=()):
-    tb, n = re.subn(r"reg FPGA_nCS = 1'b0;", "reg FPGA_nCS = 1'b1;", tb)
+def build_tb(tb, plan, frames, run_ns, ff_names, sck_half_ns, tie=None, undriven=(),
+             extra_stim=None, monitors=""):
+    """extra_stim: stimulus lines run after the frames; monitors: module-level Verilog added."""
+    tb, n = re.subn(r"reg FPGA_nCS = 1'b0;",
+                    "reg FPGA_nCS = 1'b1;\n    reg spi_sck_d = 1'b0, spi_mosi_d = 1'b0;\n    wire spi_sck = spi_sck_d;\n    wire spi_mosi = spi_mosi_d;\n    wire spi_miso;", tb)
     if n != 1:
         sys.exit("testbench has no 'reg FPGA_nCS' line to idle")
+    tb, n = re.subn(r"(\.FPGA_nCS\(FPGA_nCS\),)",
+                    r"\1\n        .spi_sck(spi_sck),\n        .spi_mosi(spi_mosi),\n        .spi_miso(spi_miso),", tb)
+    if n != 1:
+        sys.exit("testbench dut has no '.FPGA_nCS(FPGA_nCS)' connection")
     if plan:
         found = set(_CLK_ALWAYS_RE.findall(tb))
         missing = set(plan["drive"]) - found
@@ -170,12 +179,17 @@ def build_tb(tb, plan, frames, run_ns, ff_names, sck_half_ns, tie=None, undriven
     tb = tb.replace("    // ADC data:", "    GSR GSR_INST (.GSR(1'b1));\n    PUR PUR_INST (.PUR(1'b1));\n\n"
                     "    // ADC data:", 1)
     helpers = f"""
-    // --- SPI master (MCU side): mode 0, MSB first, {sck_half_ns} ns SCK half period ---
+    // --- SPI master (MCU side) on the pads: mode 0, MSB first, {sck_half_ns} ns SCK half period ---
     reg [7:0] spi_rx;
-    task spi_begin; begin FPGA_nCS = 1'b0; dut.efb_inst.spi_cs(1'b0); end endtask
-    task spi_byte(input [7:0] b); begin dut.efb_inst.spi_xfer(b, spi_rx, {sck_half_ns}); end endtask
-    task spi_end; begin dut.efb_inst.spi_cs(1'b1); FPGA_nCS = 1'b1; #200; end endtask
-"""
+    integer spi_i;
+    task spi_begin; begin FPGA_nCS = 1'b0; #{sck_half_ns}; end endtask
+    task spi_byte(input [7:0] b); begin
+        for (spi_i = 7; spi_i >= 0; spi_i = spi_i - 1) begin
+            spi_mosi_d = b[spi_i]; #{sck_half_ns};
+            spi_rx[spi_i] = spi_miso; spi_sck_d = 1'b1; #{sck_half_ns}; spi_sck_d = 1'b0;
+        end end endtask
+    task spi_end; begin #{sck_half_ns}; FPGA_nCS = 1'b1; spi_mosi_d = 1'b0; #200; end endtask
+""" + monitors
     stim = []
     if tie is not None:
         stim.append(f"        // --- WHAT-IF: undriven wires tied to {tie} (NOT recovered behaviour) ---")
@@ -185,6 +199,7 @@ def build_tb(tb, plan, frames, run_ns, ff_names, sck_half_ns, tie=None, undriven
     for label, byts in frames:
         stim.append("        spi_begin; " + " ".join(f"spi_byte(8'h{b:02x});" for b in byts)
                     + f" spi_end;   // {label}")
+    stim += extra_stim or []
     stim.append(f"        #{run_ns};   // run-out")
     census = ["        // --- end-of-run FF census ---"]
     for nme in ff_names:
@@ -246,6 +261,58 @@ def vcd_activity(vcd, names):
     return seen, last
 
 
+def prepare(board_dir, label, config, work, log):
+    """Lift -> rtl.v (hard-IP stubs dropped) + generated tb.  Returns dict for build_tb/compile_sim."""
+    board_dir = Path(board_dir)
+    board_cfg = tomllib.loads((board_dir / "board.toml").read_text())
+    work.mkdir(parents=True, exist_ok=True)
+    r = subprocess.run(["python3.15t", "verilog.py", "--bitstream", label, "--out",
+                        str(work / "rtl_gen.v"), "--top", board_cfg["board"]["top"],
+                        "--header-note", str(board_dir / "verilog_header.txt"),
+                        "--tb-out", str(work / "tb_gen.v")], cwd=str(REPO),
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        sys.exit(f"verilog.py failed:\n{r.stderr[-2000:]}")
+    rtl = (work / "rtl_gen.v").read_text()
+    rtl, n = _BLACKBOX_RE.subn("// EFB blackbox stub removed: scripts/efb_open_model.v\n", rtl)
+    if n != 1:
+        log.warning("expected 1 EFB blackbox stub, removed %d", n)
+    rtl = _TEMPLATE_RE.sub("", rtl)
+    has_pll = "EHXPLLJ #(" in rtl
+    rtl = _PRIM_STUB_RE.sub("", rtl)
+    # iverilog needs declare-before-use: hoist the lift's late pll_wb_* wire decl above the EFB.
+    m = re.search(r"^    wire pll_wb_[^;]*;[^\n]*\n", rtl, re.M)
+    if m and m.start() > rtl.find("efb_inst ("):
+        rtl = rtl.replace(m.group(0), "", 1)
+        i = rtl.rfind("\n    EFB #(", 0, rtl.find("efb_inst ("))
+        rtl = rtl[:i + 1] + m.group(0) + rtl[i + 1:]
+        log.warning("hoisted late pll_wb_* wire declaration above the EFB instance")
+    (work / "rtl.v").write_text(rtl)
+    plan = None if has_pll else plan_clocks(
+        board_cfg, board_dir, Path(config).read_text(), label, log)
+    ff_names = re.findall(r"^    reg (\w+) = 1'b[01];\s*//.*clk=", rtl, re.M)
+    undriven = undriven_wires(work / "rtl_gen.v", board_cfg["board"]["top"])
+    log.info("%d FFs, %d undriven wires (yosys check)", len(ff_names), len(undriven))
+    return {"cfg": board_cfg, "rtl": rtl, "tb_gen": (work / "tb_gen.v").read_text(),
+            "plan": plan, "has_pll": has_pll, "ff_names": ff_names, "undriven": undriven}
+
+
+def compile_sim(work, log):
+    """iverilog rtl.v + hard-IP models + tb.v -> sim.vvp.  True on success."""
+    import toolchain
+    import heavy_guard
+    vlib = Path(toolchain.diamond_root()) / "cae_library" / "simulation" / "verilog" / "machxo2"
+    cmd = ["iverilog", "-g2012", "-y", str(vlib), "-Y", ".v", "-o", str(work / "sim.vvp"),
+           "-s", "aw2_tb", str(work / "rtl.v"),
+           str(REPO / "scripts/efb_open_model.v"), str(REPO / "scripts/pll_model.v"),
+           str(work / "tb.v")]
+    r = heavy_guard.guarded(cmd, "iverilog", log)  # #122
+    if r.returncode != 0:
+        log.error("COMPILE FAILED\n%s", (r.stderr or r.stdout)[-3000:])
+        return False
+    return True
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -260,52 +327,18 @@ def main():
     args = ap.parse_args()
     log = setup_logging()
     work = REPO / "tmp" / "sim" / args.label
-    work.mkdir(parents=True, exist_ok=True)
     board_dir = Path(args.board)
-    board_cfg = tomllib.loads((board_dir / "board.toml").read_text())
-
-    tb_gen = work / "tb_gen.v"
-    r = subprocess.run(["python3.15t", "verilog.py", "--bitstream", args.label, "--out",
-                        str(work / "rtl_gen.v"), "--top", board_cfg["board"]["top"],
-                        "--header-note", str(board_dir / "verilog_header.txt"),
-                        "--tb-out", str(tb_gen)], cwd=str(REPO), capture_output=True, text=True)
-    if r.returncode != 0:
-        sys.exit(f"verilog.py failed:\n{r.stderr[-2000:]}")
-    rtl = (work / "rtl_gen.v").read_text()
-    rtl, n = _BLACKBOX_RE.subn("// EFB blackbox stub removed: scripts/efb_open_model.v\n", rtl)
-    if n != 1:
-        log.warning("expected 1 EFB blackbox stub, removed %d", n)
-    rtl = _TEMPLATE_RE.sub("", rtl)
-    # Vendor primitives (DP8KC / PDPW8KC / EHXPLLJ / ODDRXE) simulate with Diamond's own plain
-    # Verilog models; the stubs are dropped and the models found through iverilog -y.
-    has_pll = "EHXPLLJ #(" in rtl
-    rtl = _PRIM_STUB_RE.sub("", rtl)
-    (work / "rtl.v").write_text(rtl)
-
-    # An EHXPLLJ in the netlist makes the PLL model redundant: the testbench drives its CLKI.
-    plan = None if has_pll else plan_clocks(
-        board_cfg, board_dir, Path(args.config).read_text(), args.label, log)
+    pr = prepare(board_dir, args.label, args.config, work, log)
+    plan, has_pll, ff_names, undriven, rtl = (pr[k] for k in
+                                              ("plan", "has_pll", "ff_names", "undriven", "rtl"))
     frames = spi_script(board_dir)
-    ff_names = re.findall(r"^    reg (\w+) = 1'b[01];\s*//.*clk=", rtl, re.M)
-    log.info("%d FFs, %d SPI frames", len(ff_names), len(frames))
-    undriven = undriven_wires(work / "rtl_gen.v", board_cfg["board"]["top"])
-    log.info("%d undriven wires (yosys check)", len(undriven))
-    tb = build_tb(tb_gen.read_text(), plan, frames, int(args.run_us * 1000), ff_names,
+    log.info("%d SPI frames", len(frames))
+    tb = build_tb(pr["tb_gen"], plan, frames, int(args.run_us * 1000), ff_names,
                   args.sck_half_ns, args.tie_undriven,
                   [w for w in undriven if re.fullmatch(r"\w+", w)])
     (work / "tb.v").write_text(tb)
-
     vvp = work / "sim.vvp"
-    import toolchain
-    vlib = Path(toolchain.diamond_root()) / "cae_library" / "simulation" / "verilog" / "machxo2"
-    cmd = ["iverilog", "-g2012", "-y", str(vlib), "-Y", ".v", "-o", str(vvp), "-s", "aw2_tb",
-           str(work / "rtl.v"),
-           str(REPO / "scripts/efb_open_model.v"), str(REPO / "scripts/pll_model.v"),
-           str(work / "tb.v")]
-    import heavy_guard
-    r = heavy_guard.guarded(cmd, "iverilog", log)  # #122
-    if r.returncode != 0:
-        log.error("COMPILE FAILED\n%s", (r.stderr or r.stdout)[-3000:])
+    if not compile_sim(work, log):
         return 1
     total_us = 5 + 2 * 8 * args.sck_half_ns * sum(len(b) for _l, b in frames) / 1000 + args.run_us
     out = run_vvp(vvp, work, total_us, log)
