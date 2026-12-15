@@ -285,7 +285,7 @@ class Ctx:
 
 # PIO-internal wires: the lifter's pad node is JQ/JA, so these never enter its DSU.
 _GL = re.compile(r"^(HPBX|VPRX|HPSX|VPTX)\d+$")
-_PAD_INTERNAL = re.compile(r"^(JPADD[IO][A-D](_PIO)?|PADD[IO][A-D]_PIO|JDI[A-D]|JPADDI\d)$")
+_PAD_INTERNAL = re.compile(r"^(JPADD[IOT][A-D](_PIO)?|PADD[IOT][A-D]_PIO|JDI[A-D]|JPADDI\d)$")
 # IOLOGIC/PIO bel pin wires: Diamond places them in the pad column/row (R9C0_DIB_IOLOGIC)
 _PAD_BEL = re.compile(r"^[A-Z0-9]*_[A-Z]*(IOLOGIC|PIO)$")
 # bit-less pad clock-mux wire: Diamond names it in the pad column/row (R6C0_JINCK0), prjtrellis in the edge tile
