@@ -980,6 +980,13 @@ def load(label, config_path, pins_tsv, device, package, nets_tsv=None, fuzz=Fals
                                 discovered[key] = net
                             break
 
+            # Pads no arc names (global-clock pads, #109): take their DSU net directly.
+            for key, net in mx.pad_nets_without_arcs(
+                    design, lift,
+                    [(r, c, p, iomap_io[pin][0]) for (r, c, p), pin in iomap_by_site.items()
+                     if not any((r, c, p, d) in discovered for d in ("in", "out"))]).items():
+                discovered.setdefault(key, net)
+
             from collections import defaultdict
             by_site = defaultdict(dict)  # (row,col,pio) -> {direction: net}
             for (row, col, pio, direction), net in discovered.items():

@@ -27,8 +27,8 @@
 
 ## Step 2: EFB config + inputs (#100)
 
-- Inputs were already lifted (21 in / 9 out, unchanged). New: oracle comparison of the input side (docs/efb-config.md): 20/(20+0+1+0) pins match Diamond; the 1 fault is WBCLKI (global spine, #109).
-- Board-design inputs with no driver in the lift: JWBCLKI (alias of the spine clock input, driven by testbench), JSPISCSN (on `G_HSBX0201`, #109).
+- Inputs were already lifted (21 in / 9 out, unchanged). New: oracle comparison of the input side (docs/efb-config.md): 20/(20+0+1+0) pins match Diamond; WBCLKI now matches too (21/21; pad discovery fix, docs/efb-config.md).
+- EFB inputs in the board design: `JWBCLKI` driven by PLL `JCLKOS2`; `JSPISCSN` (CFG3 `JCE0` <- `G_HSBX0201` <- VSRX0200) joins pad 27 `FPGA_nCS`.
 - EFB instance now carries decoded attributes (`EFB #(.EFB_SPI("ENABLED"), .SPI_MODE("SLAVE"), ...)`); config bits outside the oracle table print UNEXPLAINED (none in V07/V02).
 - Lifter regression: V07 and V02 summaries differ only in `v_bytes`/`v_sha256` (EFB parameter block).
 
