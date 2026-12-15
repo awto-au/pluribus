@@ -43,6 +43,7 @@ sys.path.insert(0, str(_HERE))
 
 from db import engine, die, EFB_JF, JF_RE, BACKEND
 import schema
+import net_anchor
 from boardpath import resolve_board_path
 from sqlalchemy import insert, delete, select, update, func, text, and_
 
@@ -698,7 +699,7 @@ def load_cyclonev(label, config_path, device, pins_tsv=None, package=None):
 # ── Main load ─────────────────────────────────────────────────────────────────
 
 def load(label, config_path, pins_tsv, device, package, nets_tsv=None, fuzz=False,
-         lifter="machxo2"):
+         lifter="machxo2", allow_unverified_net_ids=False):
     # Anlogic EG4 uses a dedicated structural load path (no routing layer yet).
     if lifter == "anlogic":
         print(f"Loading Anlogic EG4 netlist from {config_path}…")
@@ -1159,12 +1160,28 @@ def load(label, config_path, pins_tsv, device, package, nets_tsv=None, fuzz=Fals
         if nets_tsv:
             print(f"Reading net annotations from {nets_tsv}…")
             net_rows = parse_fpga_nets_tsv(nets_tsv)
-            inserted = skipped = 0
-            for (net, name, type_, confidence, freq, hpbx, ffc, notes) in net_rows:
+            _b = bs_id
+            ff_q = dict(conn.execute(select(schema.ffs.c.cell, schema.ffs.c.q).where(
+                schema.ffs.c.bitstream == _b, schema.ffs.c.q.is_not(None))).all())
+            lut_z = dict(conn.execute(select(schema.luts.c.cell, schema.luts.c.z).where(
+                schema.luts.c.bitstream == _b, schema.luts.c.z.is_not(None))).all())
+            pad_nets = {p: (ni or no) for p, ni, no in conn.execute(select(
+                schema.pad_map.c.pin, schema.pad_map.c.net_in, schema.pad_map.c.net_out).where(
+                schema.pad_map.c.bitstream == _b)).all()}
+            known = {r[0] for r in conn.execute(select(schema.nets.c.name).where(
+                schema.nets.c.bitstream == _b)).all()}
+            resolved = net_anchor.resolve_rows(
+                net_rows, ff_q, lut_z, pad_nets,
+                lambda rr, cc, w: resolve_net(design, lift, rr, cc, w), known,
+                allow_unverified_net_ids, die)
+            inserted = skipped = n_unv = 0
+            for (net, unverified, (_k, name, type_, confidence, freq, hpbx, ffc, notes)) in resolved:
+                n_unv += unverified
                 result = conn.execute(
                     _insert_or_ignore(schema.net_names).values(
                         bitstream=bs_id, net=net, name=name,
-                        description=notes or None, confidence=confidence,
+                        description=notes or None,
+                        confidence="unverified" if unverified else confidence,
                         source="fpga_nets_tsv", freq_mhz=freq,
                     )
                 )
@@ -1172,6 +1189,8 @@ def load(label, config_path, pins_tsv, device, package, nets_tsv=None, fuzz=Fals
                     inserted += 1
                 else:
                     skipped += 1
+            if n_unv:
+                print(f"  {n_unv} net names loaded from nNNNN IDs as confidence='unverified'")
             print(f"  {inserted} net names inserted  ({skipped} skipped — already named by pins TSV)")
 
         if lifter == "machxo2":
@@ -2184,6 +2203,8 @@ def main():
     ap.add_argument("--board",   help="path to board config directory containing board.toml")
     ap.add_argument("--pins",    help="path to pins TSV annotation file (overrides --board)")
     ap.add_argument("--nets",    help="path to nets annotation TSV (overrides --board)")
+    ap.add_argument("--allow-unverified-net-ids", action="store_true",
+                    help="load nets.tsv rows keyed by nNNNN as confidence=unverified; default rejects them (#210)")
     ap.add_argument("--device",  help="device string e.g. LCMXO2-1200 (overrides --board)")
     ap.add_argument("--package", help="package string e.g. TQFP100 (overrides --board)")
     ap.add_argument("--lifter",  help="lifter name: machxo2, ecp5, gowin, anlogic, or cyclonev (overrides --board)")
@@ -2221,7 +2242,8 @@ def main():
     if not pins and lifter != "anlogic":
         ap.error("--pins is required (or provide --board with pins_tsv in board.toml)")
     load(args.label, args.config, pins, device, package, nets,
-         fuzz=args.fuzz, lifter=lifter)
+         fuzz=args.fuzz, lifter=lifter,
+         allow_unverified_net_ids=args.allow_unverified_net_ids)
 
 
 if __name__ == "__main__":
