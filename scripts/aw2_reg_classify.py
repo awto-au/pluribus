@@ -13,12 +13,12 @@ import argparse
 import collections
 import json
 import re
-import subprocess
 import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "scripts"))
+import heavy_guard  # noqa: E402
 LOG = REPO / "tmp" / "logs" / "aw2_reg_classify.log"
 FF = re.compile(r"\$(a|s)?dff|\$dlatch")
 
@@ -29,7 +29,7 @@ def yosys_json(verilog, top, work):
     script = f"read_verilog -sv {verilog}\nhierarchy -top {top}\nproc\nflatten\nwrite_json {work/'j0.json'}\n" \
              f"opt_clean -purge\nwrite_json {work/'j1.json'}\nopt -full\nopt_clean -purge\nwrite_json {work/'j2.json'}\n"
     (work / "y.ys").write_text(script)
-    subprocess.run(["yosys", "-q", str(work / "y.ys")], check=True, timeout=300)
+    heavy_guard.guarded(["yosys", "-q", str(work / "y.ys")], "yosys reg classify")
     for k in ("j0", "j1", "j2"):
         out[k] = json.loads((work / f"{k}.json").read_text())["modules"][top]
     return out
