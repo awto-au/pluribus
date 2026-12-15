@@ -457,7 +457,8 @@ def cell_pin_index(C, O, pc, design):
                     if cl["name"] == f"R{m.group(1)}C{m.group(2)}":
                         refcs[(pr, pc_)] = rec
     # config-block prims + EFB: pin wires sit in the CIB_CFG0 tile (J<pin>_<PRIM>; PCNTR/SED also bare <pin>_<PRIM>)
-    cfg0 = next(((r, c) for (r, c), t in sorted(pc.tile_type.items()) if t == "CIB_CFG0"), None)
+    from lifters import machxo2_cfgprims
+    cfg0 = machxo2_cfgprims.tile_loc(pc, "CIB_CFG0")       # decode omits CIB_CFG0 when it has no set bit
     if cfg0 and {"OSC", "PCNTR", "SED", "JTAG"} & types:
         from lifters import machxo2_cfgprims
         for rec in machxo2_cfgprims.cells(pc, dbroot, resolve=resolve):

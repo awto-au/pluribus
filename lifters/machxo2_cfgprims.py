@@ -89,10 +89,22 @@ def fixed_pins(dbroot, ttype, suffix, family="MachXO2"):
     return out
 
 
+def tile_loc(pc, ttype):
+    """(row, col) of a CFG0-3 / CIB_CFG0-3 tile.  The decode lists only tiles with set bits, so an unlisted
+    one is placed from any listed sibling: CFG<n> at (0, k+n), CIB_CFG<n> at (1, k+n)."""
+    for (r, c), t in pc.tile_type.items():
+        m = re.fullmatch(r"(CIB_)?CFG(\d)", t)
+        if m:
+            k = c - int(m.group(2))
+            want = re.fullmatch(r"(CIB_)?CFG(\d)", ttype)
+            return (1 if want.group(1) else 0, k + int(want.group(2)))
+    return None
+
+
 def _pin_nets(prim, pc, resolve, dbroot, family):
     """({pin: {dir, net}}, [not_lifted]) for one primitive."""
     ttype, suffix, ins, outs = _PINS[prim]
-    loc = next((rc for rc, t in sorted(pc.tile_type.items()) if t == ttype), None)
+    loc = tile_loc(pc, ttype)
     fx = fixed_pins(dbroot, ttype, suffix, family)
     pins, nl = {}, []
     for port, d in [(p, "in") for p in ins] + [(p, "out") for p in outs]:
