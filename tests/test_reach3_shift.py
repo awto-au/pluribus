@@ -87,3 +87,49 @@ def test_unrelated_ffs_rejected():
         ("ff2", "clk", "ce", "c", "q2"),
     ])
     assert _chains(bs) == []
+
+
+def test_ring_with_one_gated_stage_found():
+    bs = _bitstream()
+    _ffs(bs, [
+        ("ff0", "clk", "ce", "q3", "q0"),
+        ("ff1", "clk", "ce", "q0", "q1"),
+        ("ff2", "clk", "ceB", "q1", "q2"),
+        ("ff3", "clk", "ce", "q2", "q3"),
+    ])
+    assert _chains(bs) == [["ff0", "ff1", "ff2", "ff3"]]
+    import db, schema
+    with db.engine().connect() as conn:
+        d = conn.execute(select(schema.netlist_patterns.c.detail)).scalar()
+    assert d["ring"] is True and d["ce_nets"] == ["ce", "ceB"] and d["length"] == 4
+
+
+def test_ring_across_clock_domains_rejected():
+    bs = _bitstream()
+    _ffs(bs, [
+        ("ff0", "clkA", "ce", "q2", "q0"),
+        ("ff1", "clkA", "ce", "q0", "q1"),
+        ("ff2", "clkB", "ce", "q1", "q2"),
+    ])
+    assert _chains(bs) == []
+
+
+def test_patterns_stage_keeps_shift_reg_rows(monkeypatch):
+    """patterns.py runs after reach3 in the pipeline and used to wipe its shift_reg rows."""
+    bs = _bitstream()
+    _ffs(bs, [
+        ("ff0", "clk", "ce", "din", "q0"),
+        ("ff1", "clk", "ce", "q0", "q1"),
+    ])
+    assert _chains(bs) == [["ff0", "ff1"]]
+    import patterns
+    monkeypatch.setattr(sys, "argv", ["patterns.py", "--bitstream", "t"])
+    patterns.main()
+    assert _chains_rows() == 1
+
+
+def _chains_rows():
+    import db, schema
+    with db.engine().connect() as conn:
+        return len(conn.execute(select(schema.netlist_patterns).where(
+            schema.netlist_patterns.c.pattern_type == "shift_reg")).fetchall())

@@ -43,6 +43,7 @@ sys.path.insert(0, str(_HERE))
 
 from db import engine, die, EFB_JF, JF_RE, BACKEND
 import schema
+from boardpath import resolve_board_path
 from sqlalchemy import insert, delete, select, update, func, text, and_
 
 # Utility functions (LUT truth-table parsing, pad resolution) live in machxo2_lift
@@ -99,12 +100,12 @@ def load_board_config(board_path):
             die(f"board.toml [bitstreams.{label}] missing config")
         bin_rel = spec.get("bin")
         bitstreams[label] = {
-            "config": str((board_dir / cfg_rel).resolve()),
-            "bin":    str((board_dir / bin_rel).resolve()) if bin_rel else None,
+            "config": str(resolve_board_path(board_dir, cfg_rel)),
+            "bin":    str(resolve_board_path(board_dir, bin_rel)) if bin_rel else None,
         }
     t = cfg.get("trellis") or {}
     trellis = {
-        env: str((board_dir / t[key]).resolve())
+        env: str(resolve_board_path(board_dir, t[key]))
         for key, env in (("build", "TRELLIS_BUILD"),
                          ("dbroot", "TRELLIS_DBROOT"))
         if t.get(key)
@@ -119,8 +120,8 @@ def load_board_config(board_path):
         "package":  b.get("package") or _no_package(board_dir),
         "lifter":   b.get("lifter", "machxo2"),
         "top":      b.get("top"),   # recovered-Verilog module name (optional)
-        "pins_tsv": str(board_dir / pins_rel) if pins_rel else None,
-        "nets_tsv": str(board_dir / nets_rel) if nets_rel else None,
+        "pins_tsv": str(resolve_board_path(board_dir, pins_rel)) if pins_rel else None,
+        "nets_tsv": str(resolve_board_path(board_dir, nets_rel)) if nets_rel else None,
         "bitstreams": bitstreams,
         "trellis": trellis,
     }
