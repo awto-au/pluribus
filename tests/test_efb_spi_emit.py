@@ -48,3 +48,10 @@ def test_wbrsti_spiirqo_explicit():
     mod = "\n".join(verilog.emit_efb_module(d))
     assert "input  wire WBRSTI" in mod and "output wire SPIIRQO" in mod
     assert verilog._efb_extra_conns(data(cfg=[])) == []
+
+
+def test_pll_wb_wires_declared_before_efb_instance():
+    d = data()
+    d["hard_ip"] = [("PLL0", "EHXPLLJ", {"PLL_USE_WB": "ENABLED"}, {})]
+    txt = "\n".join(verilog.emit_efb_comment(d))
+    assert txt.index("wire pll_wb_pllclko") < txt.index("EFB #(") < txt.index(".PLLCLKO(pll_wb_pllclko)")

@@ -1046,6 +1046,9 @@ def emit_efb_comment(data: dict) -> list[str]:
             conns.append((pn, resolve_net(net, net_name_map, const_net_map), d))
         conns += [(p, w, "in" if p.endswith("I") else "out") for p, w in spi]
         extra = _efb_extra_conns(data)
+        if _pll_wb_efb_conns(data):   # declared before the EFB instance uses them; the PLL block comes later
+            lines.insert(lines.index("    EFB #("), "    wire " + ", ".join(w for _p, w in _pll_wb_efb_conns(data))
+                         + ";   // PLL <-> EFB hard-wired interface")
         if any(w == "efb_spiirqo" for _p, w, _d in extra):
             lines.insert(lines.index("    EFB #("), "    wire efb_spiirqo;  // SPIIRQO: no fabric consumer in the bitstream")
         conns += extra
@@ -2572,9 +2575,6 @@ def emit_plls(data: dict) -> list[str]:
                  if k in _PLL_PARAMS and k not in ("FIN", "INT_LOCK_STICKY")]   # sim-model-only
         conns = []
         wb = params.get("PLL_USE_WB") == "ENABLED" and bool(data.get("efb_ports"))
-        if wb:
-            lines.append("    wire " + ", ".join(w for _p, w in _pll_wb_efb_conns(data)) + ";"
-                         "   // PLL <-> EFB hard-wired interface")
         for port in _PLL_IN:
             pin = pins.get(port)
             wbm = {"PLLCLK": "pll_wb_pllclko", "PLLRST": "pll_wb_pllrsto", "PLLSTB": "pll_wb_pll0stbo",
