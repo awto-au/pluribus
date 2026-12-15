@@ -6,12 +6,11 @@
 //   vendor simulator, which is encrypted):
 //     * WISHBONE classic slave, ACK one cycle after STB&CYC.
 //     * SPI registers 0x54..0x5D (CR0..CR2, BR, CSR, TXDR, SR, RXDR, IRQ, IRQEN).
-//     * Hardened SPI slave front end (mode 0, MSB first), driven by the testbench
-//       through spi_xfer(); the pins are dedicated on silicon, so they are
-//       model-internal here.
+//     * Hardened SPI slave front end (mode 0, MSB first), driven from the lifted
+//       SPISCKI/SPIMOSII/SPISCSN ports (the pad BB cells of the lift).  Pad
+//       enables: SCK/MOSI EN=1 (input), MISO EN=0 (lift convention BB.T=EN).
 //     * Any other address: plain byte store.
-// - Not modelled: I2C, timer/counter, UFM, PLL port, interrupts; SPISCSN is ignored
-//   (spi_csn_i is the chip select).
+// - Not modelled: I2C, timer/counter, UFM, PLL port (outputs 0), interrupts.
 // SR bits: TIP 7, BUSY 6, TRDY 4, RRDY 3, TOE 2, ROE 1, MDF 0.
 `timescale 1ns/1ps
 
@@ -44,7 +43,16 @@ module EFB #(
     output wire WBACKO,
     output wire WBDATO0, WBDATO1, WBDATO2, WBDATO3,
     output wire WBDATO4, WBDATO5, WBDATO6, WBDATO7,
-    input  wire SPISCSN
+    input  wire SPISCSN,
+    input  wire SPISCKI, SPIMOSII, SPIMISOI,
+    output wire SPISCKO, SPISCKEN, SPIMISOO, SPIMISOEN, SPIMOSIO, SPIMOSIEN,
+    output wire PLLCLKO, PLLRSTO, PLL0STBO, PLLWEO,
+    output wire PLLADRO0, PLLADRO1, PLLADRO2, PLLADRO3, PLLADRO4,
+    output wire PLLDATO0, PLLDATO1, PLLDATO2, PLLDATO3,
+    output wire PLLDATO4, PLLDATO5, PLLDATO6, PLLDATO7,
+    input  wire PLL0DATI0, PLL0DATI1, PLL0DATI2, PLL0DATI3,
+    input  wire PLL0DATI4, PLL0DATI5, PLL0DATI6, PLL0DATI7,
+    input  wire PLL0ACKI
 );
     wire [7:0] adr  = {WBADRI7, WBADRI6, WBADRI5, WBADRI4,
                        WBADRI3, WBADRI2, WBADRI1, WBADRI0};
@@ -60,9 +68,6 @@ module EFB #(
 
     reg [7:0] txdr = 8'h00, rxdr = 8'h00;
     reg       trdy = 1'b1, rrdy = 1'b0, toe = 1'b0, roe = 1'b0, tip = 1'b0;
-    // testbench-driven SPI pins (dedicated on silicon)
-    reg       spi_sck_i = 1'b0, spi_mosi_i = 1'b0, spi_csn_i = 1'b1;
-    reg       spi_miso_o = 1'b0;
 
     reg trace;                                  // +efb_trace prints every WB cycle
     integer wb_reads = 0, wb_writes = 0, spi_bytes = 0;
@@ -118,36 +123,35 @@ module EFB #(
             WBDATO3, WBDATO2, WBDATO1, WBDATO0} = dato;
     assign WBACKO = ack;
 
-    // One SPI byte, mode 0, MSB first, driven by the testbench.
-    // TX: TXDR if loaded (TRDY=0) else 0x00 (+TOE).  RX: RXDR <= byte, RRDY=1 (+ROE if
-    // the previous byte was never read).
-    task spi_xfer(input [7:0] mosi, output [7:0] miso, input integer sck_half_ns);
-        integer b;
-        reg [7:0] tx, rx;
-        begin
-            tx = trdy ? 8'h00 : txdr;
-            rx = 8'h00;
-            spi_csn_i = 1'b0;
-            tip = 1'b1;
-            for (b = 7; b >= 0; b = b - 1) begin
-                spi_mosi_i = mosi[b];
-                spi_miso_o = tx[b];
-                #(sck_half_ns) spi_sck_i = 1'b1;
-                rx[b] = spi_mosi_i;
-                #(sck_half_ns) spi_sck_i = 1'b0;
-            end
-            tip = 1'b0;
-            miso = tx;
+    // SPI slave, mode 0, MSB first.  TX byte = TXDR if loaded (TRDY=0) else 0x00 (+TOE);
+    // RX: RXDR <= byte, RRDY=1 (+ROE if the previous byte was never read).
+    reg [7:0] rx_sh = 8'h00, txb = 8'h00;
+    reg [2:0] bitcnt = 3'd0;
+    assign SPISCKO = 1'b0, SPISCKEN = 1'b1, SPIMOSIO = 1'b0, SPIMOSIEN = 1'b1;
+    assign SPIMISOO = SPISCSN ? 1'b0 : txb[7 - bitcnt], SPIMISOEN = 1'b0;
+    assign {PLLCLKO, PLLRSTO, PLL0STBO, PLLWEO} = 4'b0;
+    assign {PLLADRO4, PLLADRO3, PLLADRO2, PLLADRO1, PLLADRO0} = 5'b0;
+    assign {PLLDATO7, PLLDATO6, PLLDATO5, PLLDATO4,
+            PLLDATO3, PLLDATO2, PLLDATO1, PLLDATO0} = 8'b0;
+
+    always @(negedge SPISCSN) begin
+        bitcnt = 3'd0;
+        txb = trdy ? 8'h00 : txdr;
+        tip = 1'b1;
+    end
+    always @(posedge SPISCSN) begin tip = 1'b0; bitcnt = 3'd0; end
+    always @(posedge SPISCKI) if (SPISCSN === 1'b0) begin
+        rx_sh = {rx_sh[6:0], SPIMOSII};
+        if (bitcnt == 3'd7) begin
             if (rrdy) roe = 1'b1;
-            rxdr = rx;
+            rxdr = rx_sh;
             rrdy = 1'b1;
             if (trdy) toe = 1'b1; else trdy = 1'b1;
             spi_bytes = spi_bytes + 1;
+            txb = trdy ? 8'h00 : txdr;
         end
-    endtask
-    task spi_cs(input level);
-        begin spi_csn_i = level; end
-    endtask
+        bitcnt = bitcnt + 3'd1;
+    end
 
     task wb_poke(input [7:0] a, input [7:0] d);
         begin regs[a] = d; end

@@ -15,6 +15,7 @@ import argparse
 import json
 import logging
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -89,7 +90,7 @@ def naming(label, board_cfg):
         unresolved = {}
         if board_cfg.get("nets_tsv"):
             rows = load.parse_fpga_nets_tsv(board_cfg["nets_tsv"])
-            miss = [r[0] for r in rows if r[0] not in nets]
+            miss = [r[0] for r in rows if re.fullmatch(r"n\d+", r[0]) and r[0] not in nets]
             unresolved["nets_tsv_rows"] = len(rows)
             unresolved["nets_tsv_unresolved"] = len(miss)
             unresolved["nets_tsv_unresolved_sample"] = miss[:15]

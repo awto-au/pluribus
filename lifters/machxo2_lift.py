@@ -25,7 +25,13 @@ The three painful bridges, in ONE place so copies can't drift:
 import json
 import os
 import re
+import sys
 from collections import defaultdict
+
+# scripts/ (db_overrides, toolchain) must import for any caller, not only after trellis_dbroot() runs
+_SCRIPTS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts")
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
 
 _PLC_ENUM_DEFAULTS = {}
 
@@ -453,8 +459,10 @@ class MachXO2Lift:
     _VSTX = re.compile(r"G_VSTX0([23])00(?:_B2T)?")
     # The left-edge column also has VSTX0600 (spine 2) / VSTX0700 (spine 6) feeding taps HSBX0100 /
     # HSBX0500, which drive the 0201 / 0601 group wires anchored at Diamond column 2.
-    _VSTX_EDGE = {"G_VSTX0600": 2, "G_VSTX0700": 6}
+    # VSTX1000 (spine 1) / VSTX1100 (spine 5) feed taps HSBX0200 / HSBX0600 -> 0101 / 0501 (Diamond column 1).
+    _VSTX_EDGE = {"G_VSTX0600": 2, "G_VSTX0700": 6, "G_VSTX1000": 1, "G_VSTX1100": 5}
     _HSB_EDGE_TAP = {"0000": "0100", "0400": "0500"}
+    _HSB_EDGE_TAP0 = {"0000": "0200", "0400": "0600"}
     # track -> (driving tap wire, anchor residue mod 4 in Diamond columns).  A tile at Diamond
     # column C sees ONE wire of each track, anchored at A = 4*((C - a + 2)//4) + a (it covers
     # columns A-2..A+1) and driven by the HSBX0000/0400 tap at Diamond column A-1.
@@ -547,7 +555,7 @@ class MachXO2Lift:
         mh = self._HSB.fullmatch(name)
         if mh:
             t = mh.group(1)
-            if t in ("0000", "0400", "0100", "0500"):
+            if t in ("0000", "0400", "0100", "0500", "0200", "0600"):
                 return (col, row, name)
             tr = self._HSB_TRACK.get(t)
             if tr is None:
@@ -558,6 +566,8 @@ class MachXO2Lift:
             dc = anchor - 2                                  # tap column, graph numbering
             if dc < 0 and res == 1:                          # 0201 / 0601 at the left edge
                 return (0, row, f"G_HSBX{self._HSB_EDGE_TAP[base]}")
+            if dc < 0 and res == 0:                          # 0101 / 0501 at the left edge
+                return (0, row, f"G_HSBX{self._HSB_EDGE_TAP0[base]}")
             return (dc, row, f"G_HSBX{base}") if 0 <= dc <= self.chip.get_max_col() else None
         return None
 
@@ -883,6 +893,7 @@ class MachXO2Lift:
                 return self.pad_fabric_node(r, c, chr(ord('A') + int(m.group(1))), 'out')
             return None
 
+        self.resolve_pclk_ties(pc)
         self.prune_unloaded_clock_arcs(pc)
         for (r, c, sink, source) in pc.arcs:
             if self._PLL_BYPASS.search(sink) and source.endswith("_PLL"):
@@ -1418,6 +1429,9 @@ class MachXO2Lift:
                 k = self.gkey(r, c, name)
                 if k is not None and k in dsu.p:
                     net_of(k)
+        for port in d.efb_resolved:     # enabled I2C1 pad->EFB: no arc names it, so the pad net is otherwise unnamed
+            if port in EFB_PAD_INPUT_BLOCK and efb_port_owned(port, pc.efb_blocks) and port in dsu.p:
+                net_of(port)
         for k in (*getattr(self, "eclk_default_keys", ()), *getattr(self, "pllcs_keys", ())):
             net_of(k)    # gearing ECLK pins on the default mux state; PLLREFCS output nets
 
@@ -1625,15 +1639,22 @@ class MachXO2Lift:
                 continue
             path = os.path.join(db_root, "MachXO2", "tiledata", t, "bits.db")
             with open(path) as fh:
-                for line in fh:
-                    parts = line.split()
-                    if (len(parts) == 3 and parts[0] == ".fixed_conn"
-                            and parts[1].endswith("JGSR_GSR")):
-                        k = self.gkey(r, c, parts[2])
-                        if k is None:
-                            return None
-                        dsu.union(k, "GSR_IN")
-                        return {"key": k, "mode": mode}
+                lines = [ln.split() for ln in fh]
+            conns = [p for p in lines if len(p) == 3 and p[0] == ".fixed_conn"]
+            for parts in conns:
+                if parts[1].endswith("JGSR_GSR"):
+                    k = self.gkey(r, c, parts[2])
+                    if k is None:
+                        return None
+                    dsu.union(k, "GSR_IN")
+                    rec = {"key": k, "mode": mode}
+                    # SYNC mode: CLK pin = fixed conn JCLK_GSR <- CIB JCLK0 (pin only, no DSU union)
+                    if pc.enums.get((r, c), {}).get("GSR.SYNCMODE") == "SYNC":
+                        for p in conns:
+                            if p[1].endswith("JCLK_GSR"):
+                                rec["clk_key"] = self.gkey(r, c, p[2])
+                                rec["clk_pin"] = (r, c, p[1])
+                    return rec
         return None
 
     def load_plc_fixed_conns(self, dbroot=None):
@@ -1934,6 +1955,41 @@ class MachXO2Lift:
         return n
 
     _PCLK_FN = re.compile(r"^PCLKT(\d)_(\d)$")
+
+    _PCLK_TIE_SRC = re.compile(r"^G_JPCLKT(\d)(\d)$")
+
+    def resolve_pclk_ties(self, pc):
+        """VSRX/VPRX mux sources sharing identical option bits (e.g. G_VSRX0100: JPCLKT31 and
+        JPCLKT40 both F25B0) decode to the last alphabetical one.  Pick the alias whose PCLKT pad
+        is configured (PIO<x>.BASE_TYPE in the pad tile; a side with no pad on the device never
+        is); unchanged when zero or several are."""
+        from native_tile_decode import get_tile_type
+        try:
+            iodb = load_iodb(self.device)
+        except OSError:
+            return 0
+        pad = {}
+        for m in iodb.get("pio_metadata", []):
+            f = self._PCLK_FN.match(m.get("function") or "")
+            if f:
+                pad[f"G_JPCLKT{f.group(1)}{f.group(2)}"] = (m["row"], m["col"], m["pio"])
+        nat = self.chip._native
+        swapped = 0
+        for i, (r, c, sink, src) in enumerate(pc.arcs):
+            if not self._PCLK_TIE_SRC.match(src) or not self._CENTER_FAMILIES["VSRX"].fullmatch(sink):
+                continue
+            opts = dict(get_tile_type(pc.tile_type[(r, c)], nat.db_root, nat.family).muxes.get(sink, ()))
+            bits = opts.get(src)
+            if bits is None:
+                continue
+            tied = [o for o, b in opts.items() if b == bits]
+            used = [o for o in tied if o in pad
+                    and f"PIO{pad[o][2]}.BASE_TYPE" in pc.enums.get((pad[o][0], pad[o][1]), {})]
+            if len(tied) > 1 and len(used) == 1 and used[0] != src:
+                pc.arcs[i] = (r, c, sink, used[0])
+                swapped += 1
+        return swapped
+
 
     def apply_pclk_pad_conns(self, dsu, pc):
         """Union each PCLKT pad's fabric input node with its G_JPCLKT<side><k> node.
