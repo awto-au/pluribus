@@ -139,7 +139,9 @@ def build_one(d, env, do_oracle):
     with open(os.path.join(d, "run.tcl"), "w") as fh:
         fh.write(tcl_text(d))
     heavy_guard.wait_available(_Log, name)
-    st, secs, why = run_flow(d, env)
+    # one build at a time per process, but beside other agents' builds: lease, not the whole-box lock (#211)
+    with heavy_guard.shared_lock("diamond_build", _Log, heavy_guard.JOB_GB["diamond_build"]):
+        st, secs, why = run_flow(d, env)
     res = {"name": name, "flow_status": st, "flow_seconds": round(secs, 1),
            "schema": 1, "built": datetime.now(timezone.utc).isoformat(timespec="seconds")}
     ncd = os.path.join(d, "impl1", "fuzz_impl1.ncd")
@@ -198,7 +200,6 @@ def up_to_date(d):
     return json.load(open(bj)).get("src_sha256") == src_hash(d)
 
 
-@heavy_guard.locked("machxo2_construct_build")
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--dir", default=DEFAULT_DIR)

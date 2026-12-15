@@ -97,6 +97,8 @@ JOB_GB = {
     "native_corpus_parity": 0.05,    # per worker thread: 8 threads peak 0.10 GB PSS total (#149)
     "cyc4_clean_gate_base": 2.6,     # static edge table + routing + resolver + asmdb walk; peak 3.4-4.05 GB at 3 workers, 5.12 GB at 4 workers (2026-10-30, tmp/logs/lease_telemetry.jsonl)
     "cyc4_clean_gate_worker": 0.65,  # per concurrent design (plane + fire temporaries + RCF)
+    "machxo2_oracle_compare": 0.5,   # 4 threads, old set (2779 designs): tree RSS 0.33 GB, 3.6 cores busy (#211)
+    "diamond_build": 0.5,            # one diamondc flow (efb_oracle spi_default, 6 s): peak tree RSS growth 0.33 GB (#211)
     "bench_reach_sql": 3.0,          # scripts/bench_reach_sql.py: reach + reach2 children on one DB copy
 }
 BATCH_FILL = 0.8   # fraction of BATCH_MAX_GB planned for workers; the rest is headroom for peaks
@@ -331,23 +333,68 @@ def isolate_in_scope():
     os.execvp(cmd[0], cmd)
 
 
+QUEUE_POLL_S = 1.0   # ticket-queue re-check: listdir of a few files, no CPU; was 5 s flock retry (barging, #211)
+
+
+def _queue_dir():
+    return LOCK_PATH + ".q"
+
+
+def _enqueue(short):
+    """FIFO ticket: short lane sorts before long, then arrival time.  Name = lane + ns + pid."""
+    d = _queue_dir()
+    os.makedirs(d, exist_ok=True)
+    t = f"{0 if short else 1}{time.time_ns():020d}-{os.getpid()}"
+    open(os.path.join(d, t), "w").close()
+    return t
+
+
+def _is_head(ticket):
+    """True when no live ticket sorts before ours; tickets of dead pids are removed."""
+    d = _queue_dir()
+    for t in sorted(os.listdir(d)):
+        if t == ticket:
+            return True
+        if _alive(int(t.rsplit("-", 1)[1])):
+            return False
+        try:
+            os.unlink(os.path.join(d, t))
+        except OSError:
+            pass
+    return True
+
+
 @contextlib.contextmanager
-def heavy_lock(name, log):
+def heavy_lock(name, log, short=False):
+    """Exclusive whole-box batch lock, FIFO by ticket (flock alone lets a re-taker starve everyone, #211).
+
+    short=True is the short-job lane for sub-minute jobs (one Diamond build): it sorts ahead of
+    queued long batches, never ahead of the current holder.
+    """
     isolate_in_scope()
     if os.environ.get(HELD_ENV):  # a parent batch already holds the lock; child stages must not deadlock on it
         yield
         return
     os.makedirs(os.path.dirname(LOCK_PATH), exist_ok=True)
     fh = open(LOCK_PATH, "a+")
+    ticket = _enqueue(short)
 
     def try_lock():
+        if not _is_head(ticket):
+            return False
         try:
             fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
             return True
         except OSError:
             return False
 
-    _wait(try_lock, f"{name}: another heavy batch holds {LOCK_PATH}", log)
+    try:
+        _wait(try_lock, f"{name}: queued behind another heavy batch for {LOCK_PATH}", log, poll=QUEUE_POLL_S)
+    finally:
+        try:
+            os.unlink(os.path.join(_queue_dir(), ticket))
+        except OSError:
+            pass
     fh.seek(0)
     fh.truncate()
     fh.write(f"{name} pid={os.getpid()}\n")
@@ -358,6 +405,47 @@ def heavy_lock(name, log):
     finally:
         os.environ.pop(HELD_ENV, None)
         fcntl.flock(fh, fcntl.LOCK_UN)
+        fh.close()
+
+
+def _ex_waiting():
+    """True while a live exclusive-batch ticket is queued (shared takers yield to it: writer preference)."""
+    try:
+        return any(_alive(int(t.rsplit("-", 1)[1])) for t in os.listdir(_queue_dir()))
+    except OSError:
+        return False
+
+
+@contextlib.contextmanager
+def shared_lock(name, log, gb, max_same_name=None):
+    """Run beside other shared jobs, apart from whole-box exclusive batches (heavy_lock).
+
+    For jobs whose measured footprint is small (one oracle compare, one Diamond build): they hold a
+    lease of `gb` (RAM budget + optional per-name concurrency cap = CPU) instead of the whole box.
+    Waits while an exclusive batch runs or is queued; an exclusive waiter waits only for the
+    current shared jobs to finish.  Inside a batch that already holds the lock: no wait.
+    """
+    if os.environ.get(HELD_ENV):
+        yield
+        return
+    isolate_in_scope()
+    os.makedirs(os.path.dirname(LOCK_PATH), exist_ok=True)
+    fh = open(LOCK_PATH, "a+")
+
+    def try_share():
+        if _ex_waiting():
+            return False
+        try:
+            fcntl.flock(fh, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            return True
+        except OSError:
+            return False
+
+    try:
+        _wait(try_share, f"{name}: waiting for an exclusive batch on {LOCK_PATH}", log, poll=QUEUE_POLL_S)
+        with lease(gb, name, log, max_same_name=max_same_name):
+            yield
+    finally:
         fh.close()
 
 
@@ -380,14 +468,14 @@ OVERALL_S = {
 }
 
 
-def locked(name):
+def locked(name, short=False):
     """Decorator: run fn (a batch main) under heavy_lock; re-entrant across child processes."""
     import functools
 
     def deco(fn):
         @functools.wraps(fn)
         def wrapper(*a, **k):
-            with heavy_lock(name, stdout_log()):
+            with heavy_lock(name, stdout_log(), short=short):
                 return fn(*a, **k)
         return wrapper
     return deco
