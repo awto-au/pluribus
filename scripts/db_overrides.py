@@ -17,6 +17,8 @@ ADDS the option when it does not. Only the named options are touched; every
 other option, word, and mux in the tile is left exactly as the base DB has it.
 """
 
+import re
+
 # family -> tiletype -> {"enum_options": {enum: {option: bit-token string}}}
 OVERRIDES = {
     "MachXO2": {
@@ -62,6 +64,23 @@ OVERRIDES = {
 }
 
 
+# Single-source muxes fed by a pad-input JDI wire (JQ#, DIx_*IOLOGIC, pad->PLL feedback):
+# the DB hangs them on the `JDIx <- INDDx` select bit, but Diamond routes JDIx>JQ# and
+# JDIx>DIx_*IOLOGIC with that bit clear (0 of 296 corpus designs set it): fixed wiring (#105).
+_JDI_SRC = re.compile(r"^(?:[EWNS]1_)?JDI[A-D]$")
+
+
+def fixed_from_muxes(muxes):
+    """{sink: [source|(source, bits)]} -> [(sink, source)] of the single-source JDI muxes."""
+    out = []
+    for sink, srcs in muxes.items():
+        if len(srcs) == 1:
+            src = srcs[0][0] if isinstance(srcs[0], tuple) else srcs[0]
+            if _JDI_SRC.match(src):
+                out.append((sink, src))
+    return out
+
+
 def apply_overrides(tt, family, tiletype, bitgroup):
     """Mutate a freshly-parsed TileType in place with the #29 corrections.
 
@@ -69,6 +88,9 @@ def apply_overrides(tt, family, tiletype, bitgroup):
     cbits), passed in to reuse the exact base parser and avoid a circular import.
     A no-op for any tile type without an override.
     """
+    if family == "MachXO2":
+        for sink, _src in fixed_from_muxes(tt.muxes):
+            del tt.muxes[sink]
     ov = OVERRIDES.get(family, {}).get(tiletype)
     if not ov:
         return

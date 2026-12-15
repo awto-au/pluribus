@@ -12,6 +12,9 @@ Log:   tmp/logs/machxo2_oracle_coverage.log
 """
 import argparse, collections, glob, logging, os, sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import db_overrides
+
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
@@ -22,6 +25,7 @@ def load_db(dbroot):
         if not os.path.exists(f):
             continue
         dst = None
+        cur = collections.defaultdict(list)
         for line in open(f):
             s = line.strip()
             if s.startswith(".mux "):
@@ -30,6 +34,9 @@ def load_db(dbroot):
                 dst = None
             elif dst and s:
                 db[os.path.basename(d)].add((dst, s.split()[0]))
+                cur[dst].append(s.split()[0])
+        for sink, src in db_overrides.fixed_from_muxes(cur):    # fixed pad wiring, not a mux (#105)
+            db[os.path.basename(d)].discard((sink, src))
     return db
 
 
@@ -39,6 +46,7 @@ def main():
                     help="dirs holding <design>/decoded.config (several allowed)")
     ap.add_argument("--device", help="restrict to tile types present in this device's tilegrid (e.g. LCMXO2-1200)")
     ap.add_argument("--dbroot", default=os.path.join(REPO, "device-db", "MachXO2"))
+    ap.add_argument("--per-type", action="store_true", help="list every tile type, not just the top 12")
     a = ap.parse_args()
     os.makedirs(os.path.join(REPO, "tmp", "logs"), exist_ok=True)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", handlers=[
@@ -78,7 +86,7 @@ def main():
     log.info("tile types with routing: %d; never exercised: %d", len(typed),
              sum(1 for t in typed if not used[t]))
     log.info("never-exercised types: %s", " ".join(sorted(t for t in typed if not used[t])))
-    for n, h, t in sorted(((len(db[t]), len(used[t]), t) for t in typed), reverse=True)[:12]:
+    for n, h, t in sorted(((len(db[t]), len(used[t]), t) for t in typed), reverse=True)[:None if a.per_type else 12]:
         log.info("  %-22s defined %5d  exercised %5d  %5.1f%%", t, n, h, 100 * h / n)
 
 

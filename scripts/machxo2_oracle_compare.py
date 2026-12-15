@@ -31,6 +31,7 @@ sys.path.insert(0, os.path.dirname(SCRIPTS))
 import heavy_guard  # noqa: E402
 import toolchain  # noqa: E402
 import diamond_oracle_parse as P  # noqa: E402
+import db_overrides  # noqa: E402
 from machxo2_diamond_oracle import REPO, _Log  # noqa: E402
 import heavy_guard  # noqa: E402
 
@@ -100,6 +101,9 @@ def load_mux_bits(dbroot, ttype):
                 cur = None
             elif cur is not None:
                 muxes[cur].append((t[0], tuple(b for b in t[1:] if b != "-")))
+    for sink, src in db_overrides.fixed_from_muxes(muxes):    # pad JDI wiring is fixed (#105)
+        del muxes[sink]
+        fixed.append((sink, src))
     with _MUX_LOCK:
         _MUX_CACHE[ttype] = (muxes, fixed)
     return muxes, fixed
@@ -266,6 +270,8 @@ class Ctx:
 
 # PIO-internal wires: the lifter's pad node is JQ/JA, so these never enter its DSU.
 _PAD_INTERNAL = re.compile(r"^(JPADD[IO][A-D](_PIO)?|PADD[IO][A-D]_PIO|JDI[A-D]|JPADDI\d)$")
+# IOLOGIC/PIO bel pin wires: Diamond places them in the pad column/row (R9C0_DIB_IOLOGIC)
+_PAD_BEL = re.compile(r"^[A-Z0-9]*_[A-Z]*(IOLOGIC|PIO)$")
 _tls = threading.local()
 
 
@@ -346,6 +352,13 @@ def compare_target(target, targets_dir, out_root):
         r, c, nm = dwire(w)
         info = {"exists": False, "raw": None, "dsu": None}
         ongrid = 0 <= r <= C.max_row and 0 <= c <= C.max_col
+        if (_PAD_INTERNAL.match(nm) or _PAD_BEL.match(nm)) and not (ongrid and L.wname_id(c, r, nm) is not None):
+            # Diamond puts edge-PIO bel wires in the pad column/row; prjtrellis has them in the edge PIC tile
+            for dc in (1, -1):
+                if 0 <= c + dc <= C.max_col and L.wname_id(c + dc, r, nm) is not None:
+                    c, ongrid = c + dc, True
+                    norm["pad_wire_to_edge_tile"] += 1
+                    break
         if ongrid and L.wname_id(c, r, nm) is None:
             for pfx in ("G_", "BRANCH_", "D_"):   # prjtrellis global-net prefixes
                 if L.wname_id(c, r, pfx + nm) is not None:
