@@ -802,6 +802,7 @@ def load(label, config_path, pins_tsv, device, package, nets_tsv=None, fuzz=Fals
             schema.net_names,
             schema.cell_names,
             schema.pad_map,
+            schema.pad_tristate,
             schema.ffs,
             schema.luts,
             schema.alu_cells,
@@ -1061,6 +1062,15 @@ def load(label, config_path, pins_tsv, device, package, nets_tsv=None, fuzz=Fals
 
             if pad_map_insert_rows:
                 conn.execute(insert(schema.pad_map), pad_map_insert_rows)
+            ts_rows = []
+            for r_ in pad_rows_out:
+                ts_net, tsmux, drv_const = mx.pad_tristate(design, lift, pc, r_[1], r_[2], r_[3])
+                if ts_net is not None:
+                    ts_rows.append({"bitstream": bs_id, "pin": r_[0], "ts_net": ts_net, "tsmux": tsmux,
+                                    "drv_const": drv_const})
+            if ts_rows:
+                conn.execute(insert(schema.pad_tristate), ts_rows)
+                print(f"  pad_tristate: {len(ts_rows)} pads with a routed TS")
             if net_names_insert_rows:
                 conn.execute(_insert_or_ignore(schema.net_names), net_names_insert_rows)
 
@@ -1519,6 +1529,13 @@ def load(label, config_path, pins_tsv, device, package, nets_tsv=None, fuzz=Fals
                         schema.pad_map.c.bitstream == bs_id, schema.pad_map.c.row == rr,
                         schema.pad_map.c.col == cc, schema.pad_map.c.pio == letter)).scalar()
 
+                def _out_pad_bnet(pin):
+                    # Output pad whose IOLOGIC input path is used: a bidir pad; its input is the pad
+                    # itself = the boundary net the output side gets in the IOLOGIC pass below (#208)
+                    bnet = f"pad_{pin}"
+                    conn.execute(_insert_or_ignore(schema.nets), [{"bitstream": bs_id, "name": bnet}])
+                    return bnet
+
                 def _pad_net(rr, cc, letter, direction):
                     # net on the pad's joint node: JA<n> (out) = ODDR D0, JQ<n> (in) = IDDR D
                     key = lift.pad_fabric_node(rr, cc, letter, direction)
@@ -1528,11 +1545,13 @@ def load(label, config_path, pins_tsv, device, package, nets_tsv=None, fuzz=Fals
                         # Input pad feeding only an IOLOGIC (no JQ arc): give it a boundary net so the
                         # recovered Verilog declares the port (IDDR D)
                         pm = schema.pad_map
-                        row = conn.execute(select(pm.c.pin, pm.c.net_in).where(
+                        row = conn.execute(select(pm.c.pin, pm.c.net_in, pm.c.direction).where(
                             pm.c.bitstream == bs_id, pm.c.row == rr, pm.c.col == cc,
                             pm.c.pio == letter)).first()
                         if row is None:
                             return None
+                        if row.direction == "out":
+                            return _out_pad_bnet(row.pin)
                         if row.net_in is None:
                             bnet = f"pad_{row.pin}"
                             conn.execute(_insert_or_ignore(schema.nets), [{"bitstream": bs_id, "name": bnet}])
@@ -1540,7 +1559,15 @@ def load(label, config_path, pins_tsv, device, package, nets_tsv=None, fuzz=Fals
                                          .values(net_in=bnet))
                             return bnet
                         return row.net_in
-                    return _const_or_net(key)
+                    net = _const_or_net(key)
+                    if net is None and direction == "in":
+                        pm = schema.pad_map
+                        row = conn.execute(select(pm.c.pin, pm.c.direction).where(
+                            pm.c.bitstream == bs_id, pm.c.row == rr, pm.c.col == cc,
+                            pm.c.pio == letter)).first()
+                        if row is not None and row.direction == "out":
+                            return _out_pad_bnet(row.pin)
+                    return net
 
                 def _const_or_net(key):
                     # F output of a constant LUT / absent-INIT slice: literal, not an undriven net (#208)

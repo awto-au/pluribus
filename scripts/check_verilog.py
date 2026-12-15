@@ -36,6 +36,7 @@ sys.path.insert(0, str(_HERE))
 #   - Pad loopback conflicts where a LUT output feeds the same net as a pad
 _EXPECTED_PATTERNS = [
     re.compile(r"Wire .+\b(is used but has no driver)\b"),
+    re.compile(r"Yosys has only limited support for tri-state logic"),   # TS pads: `? d : 1'bz` (#208)
 ]
 
 # Conflict warnings on pad nets are expected due to pad loopback arcs

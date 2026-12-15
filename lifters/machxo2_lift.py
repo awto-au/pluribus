@@ -2464,6 +2464,28 @@ def efb_port_owned(port, efb_blocks):
     return need is None or need in efb_blocks
 
 
+def pad_tristate(design, lift, pc, row, col, pio):
+    """(ts_net, tsmux, drv_const) for a PIO pad, read from bits (#208).
+
+    ts_net  = net (or constant literal) on the pad's JPADDT<x> node, None when TS is not routed.
+    tsmux   = IOLOGIC<x>.TSMUX enum, "INV" or "TS" (bits.db default).  The PIO T pin is tristate-high:
+              TSMUX INV -> pad drives when ts_net = 1; TSMUX TS -> pad drives when ts_net = 0.
+    drv_const = literal when the pad's JA<x> data input is a constant LUT output, else None.
+    """
+    tsmux = pc.enums.get((row, col), {}).get(f"IOLOGIC{pio}.TSMUX", "TS")
+    cmap = getattr(design, "const_by_root", {})
+
+    def _at(key):
+        if key is None or key not in design.dsu.p:
+            return None, None
+        root = design.dsu.find(key)
+        return cmap.get(root), design.net_name.get(root)
+
+    c, n = _at(lift.gkey(row, col, f"JPADDT{pio}"))
+    drv_const, _n = _at(lift.pad_fabric_node(row, col, pio, "out"))
+    return c or n, tsmux, drv_const
+
+
 def pad_nets_without_arcs(design, lift, pads):
     """{(row, col, pio, dir): net} for configured pads that no .config arc names but whose JQ/JA
     joint node is a named DSU net: global-clock pads reach the fabric through the bit-less

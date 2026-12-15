@@ -148,6 +148,18 @@ hard_cells = Table("hard_cells", metadata,
 # EFB, R{row}C{col} for an EBR/BSRAM block).  `direction` is AS OBSERVED IN THE ROUTING,
 # not the datasheet's: "out" = the block wire is the arc SOURCE (block drives the fabric).
 # `role` = write / read / ctrl for memory blocks (NULL for the EFB).
+# Pad tristate (MachXO2, #208): TS net routed to a PIO's T pin and the IOLOGIC TSMUX polarity.
+# tsmux INV: pad drives when ts_net = 1; TS: pad drives when ts_net = 0.
+pad_tristate = Table("pad_tristate", metadata,
+    Column("id",        Integer, primary_key=True, autoincrement=True),
+    Column("bitstream", Integer, ForeignKey("bitstreams.id", ondelete="CASCADE"), nullable=False),
+    Column("pin",       Integer, nullable=False),
+    Column("ts_net",    Text),
+    Column("tsmux",     Text, nullable=False),
+    Column("drv_const", Text),     # literal when the pad's data input is a constant LUT output
+    UniqueConstraint("bitstream", "pin"),
+)
+
 hard_cell_ports = Table("hard_cell_ports", metadata,
     Column("id",        Integer, primary_key=True, autoincrement=True),
     Column("bitstream", Integer, ForeignKey("bitstreams.id", ondelete="CASCADE"), nullable=False),
