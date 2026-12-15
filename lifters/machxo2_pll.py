@@ -14,12 +14,13 @@ _DIV = ("CLKI_DIV", "CLKFB_DIV", "CLKOP_DIV", "CLKOS_DIV", "CLKOS2_DIV", "CLKOS3
 _WORD_PARAMS = ("CLKOP_CPHASE", "CLKOS_CPHASE", "CLKOS2_CPHASE", "CLKOS3_CPHASE",
                 "CLKOP_FPHASE", "CLKOS_FPHASE", "CLKOS2_FPHASE", "CLKOS3_FPHASE",
                 "PREDIVIDER_MUXA1", "PREDIVIDER_MUXB1", "PREDIVIDER_MUXC1", "PREDIVIDER_MUXD1",
-                "PLL_LOCK_MODE")
+                "PLL_LOCK_MODE", "FRACN_DIV")
 _ENUM_PARAMS = ("CLKOP_ENABLE", "CLKOS_ENABLE", "CLKOS2_ENABLE", "CLKOS3_ENABLE", "FEEDBK_PATH",
                 "PLL_USE_WB", "CLKOP_TRIM_POL", "CLKOS_TRIM_POL", "CLKOP_TRIM_DELAY",
                 "CLKOS_TRIM_DELAY", "VCO_BYPASS_A0", "VCO_BYPASS_B0", "VCO_BYPASS_C0",
                 "VCO_BYPASS_D0", "FRACN_ENABLE", "DPHASE_SOURCE",
-                "OUTDIVIDER_MUXA2", "OUTDIVIDER_MUXB2", "OUTDIVIDER_MUXC2", "OUTDIVIDER_MUXD2")
+                "OUTDIVIDER_MUXA2", "OUTDIVIDER_MUXB2", "OUTDIVIDER_MUXC2", "OUTDIVIDER_MUXD2",
+                "STDBY_ENABLE", "MRST_ENA", "PLLRST_ENA", "INTFB_WAKE")
 # Loop-filter words Diamond takes as synthesis attributes, not #() parameters; left out, the
 # rebuild gets 0 and LOCK never asserts (#100: an attributed build's tile matched the source's).
 SYNTH_ATTRS = ("ICP_CURRENT", "LPF_RESISTOR")
@@ -29,10 +30,20 @@ TOOL_DERIVED = {"GMC_TEST", "LPF_CAPACITOR", "KVCO", "GMC_GAIN",
                 "MFG1_TEST", "MFG2_TEST", "MFG_EN_UP", "MFG_FLOAT_ICP", "MFG_FORCE_VFILTER",
                 "MFG_GMC_PRESET", "MFG_GMC_RESET", "MFG_ICP_TEST", "MFG_LF_PRESET",
                 "MFG_LF_RESET", "MFG_LF_RESGRND", "CLOCK_ENABLE_PORTS", "MODE",
-                "FRACN_DIV", "FRACN_ORDER"}
+                "FRACN_ORDER"}
 OUT_PINS = {"CLKOP": 0, "CLKOS": 1, "CLKOS2": 2, "CLKOS3": 3}   # -> G_J<L|R>PLLCLK<n>
 _PIN = re.compile(r"^(?:S(\d+))?(?:E(\d+))?_?(J\w+)$")
 _cache = {}
+_def_cache = {}
+
+
+def enum_defaults(dbroot, family, tiletype):
+    """{enum: default value} from the `.config_enum NAME DEFAULT` headers; the decode omits defaults."""
+    key = (str(dbroot), family, tiletype)
+    if key not in _def_cache:
+        txt = (Path(dbroot) / family / "tiledata" / tiletype / "bits.db").read_text()
+        _def_cache[key] = {m[0]: m[1] for m in re.findall(r"^\.config_enum (\S+) (\S+)$", txt, re.M)}
+    return _def_cache[key]
 
 
 def pin_table(dbroot, family, tiletype):
@@ -83,10 +94,16 @@ def cells(pc, lift, design, resolve, dbroot, family="MachXO2", device=None, pack
         params = {k: (int(wd[k], 2) if k in wd else 0) + 1 for k in _DIV}
         for k in (*_WORD_PARAMS, *SYNTH_ATTRS):
             params[k] = int(wd[k], 2) if k in wd else 0
+        dflt = enum_defaults(dbroot, family, ttype)
         for k in _ENUM_PARAMS:
-            if k in en:
-                v = en[k]
+            v = en.get(k, None if k == "FEEDBK_PATH" else dflt.get(k))
+            if v is not None:
                 params[k] = int(v) if v.isdigit() else v
+        # CLKOP/CLKOS_TRIM_DELAY share bit F2B15: one side's nonzero delay makes the other decode _NONE_
+        for a, b in (("CLKOS", "CLKOP"), ("CLKOP", "CLKOS")):
+            if params.get(f"{a}_TRIM_DELAY") == "_NONE_" and isinstance(params.get(f"{b}_TRIM_DELAY"), int) \
+                    and params[f"{b}_TRIM_DELAY"] > 0:
+                params[f"{a}_TRIM_DELAY"] = 0
         ins, outs = pin_table(dbroot, family, ttype)
         pins = {}
         side = "L" if ttype.endswith("L0") or "_L" in ttype else "R"
@@ -109,8 +126,17 @@ def cells(pc, lift, design, resolve, dbroot, family="MachXO2", device=None, pack
             # JREFCLK3 selects the dedicated <side>_GPLLT_IN pad: CLKI has to sit on that package pin
             if refsrc.endswith("JREFCLK3") and device and package:
                 pins["CLKI"]["pad_pin"] = dedicated_clki_pin(dbroot, family, device, package, side)
-        fb = params.get("FEEDBK_PATH", "CLKOP")
-        if fb not in ("INT_DIVD", "CLKOP"):
+        if "FEEDBK_PATH" not in params:
+            # no INT_DIV bits: the path is the net on the CLKFB pin (own output, else user logic)
+            fsrc = next((s for (ar, ac, sk, s) in pc.arcs if (ar, ac) == (r, c) and sk.endswith("CLKFB")), None)
+            fnet = resolve(r, c, fsrc) if fsrc else None
+            # CLKOP unloaded: CLKOP loopback and a tied-off USERCLOCK have identical bits; CLKOP rebuilds the same
+            params["FEEDBK_PATH"] = next((o for o in OUT_PINS if fnet and pins[o]["net"] == fnet),
+                                         "CLKOP" if pins["CLKOP"]["net"] is None else "USERCLOCK")
+            if params["FEEDBK_PATH"] == "USERCLOCK":
+                pins["CLKFB"] = {"dir": "in", "net": fnet}
+        fb = params["FEEDBK_PATH"]
+        if fb not in ("INT_DIVD", "CLKOP", "USERCLOCK"):
             nl.append(f"FEEDBK_PATH {fb}: feedback wiring not lifted")
         for pin, (dr, dc, wire) in ins.items():
             nm = {"ENCLKOP": "ENCLKOP", "ENCLKOS": "ENCLKOS", "ENCLKOS2": "ENCLKOS2",
