@@ -658,6 +658,10 @@ def compare_target(target, targets_dir, out_root):
             d_arcs.update(rk for rk in cfg_gk[(ka, kb)] if rk)
             return "global_gkey_arc"
         if (ka, kb) in clock_pairs:
+            if na.startswith("HSSX") and nb.startswith("VSTX"):    # VSTX folds to the spine node: check the quarter
+                (rh, ch, _), (rv, cv, _) = dwire(a), dwire(b)
+                if not L.hssx_serves(rh, ch, rv, cv, int(na[5])):
+                    return None
             return "global_gkey_fixed"
         return None
 
