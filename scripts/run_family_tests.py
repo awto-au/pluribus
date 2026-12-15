@@ -10,12 +10,13 @@ import test_families as TF
 
 
 def main() -> int:
-    if len(sys.argv) < 2 or sys.argv[1] not in (*TF.FAMILIES, "all"):
-        print(f"usage: run_family_tests.py <{'|'.join((*TF.FAMILIES, 'all'))}> [pytest args]", file=sys.stderr)
+    fams = sys.argv[1].split(",") if len(sys.argv) > 1 else []
+    if not fams or any(f not in (*TF.FAMILIES, "all") for f in fams):
+        print(f"usage: run_family_tests.py <{'|'.join((*TF.FAMILIES, 'all'))}>[,family...] [pytest args]", file=sys.stderr)
         return 2
-    fam, extra = sys.argv[1], sys.argv[2:]
-    targets = TF.all_paths() if fam == "all" else TF.paths(fam)
-    log = TF.REPO / "tmp" / "logs" / f"test_{fam}.log"
+    extra = sys.argv[2:]
+    targets = TF.all_paths() if "all" in fams else [p for f in fams for p in TF.paths(f)]
+    log = TF.REPO / "tmp" / "logs" / f"test_{'_'.join(fams)}.log"
     log.parent.mkdir(parents=True, exist_ok=True)
     argv = [sys.executable, "-m", "pytest", "-q", *extra, *targets]
     with log.open("w", encoding="utf-8") as fh:
