@@ -421,3 +421,10 @@ Serial run of the compare over old (2,779), constructs (208), coverage (54), glo
 - Not covered: MachXO2 devices other than the 1200 (no corpus), ECP5 `.nmc` (204 targets skipped), timing.
 
 - #204 PIO pairs: `corpus/machxo2/coverage5` (`machxo2_pio_pair_specimens.py`): LVCMOS33 NONE d8 on each re_edgehs_SSTL25_I window, pad 36 + partner 37 (NONE out / NONE in), low-voltage DRIVE 2/6/24, OPENDRAIN=ON DRIVE=16 at 3.3 V. Same-slot pairs are bit-identical to SSTL25_I / MIPI: scored BIT_IDENTICAL via `tests/baselines/machxo2_pio_identity.json`. Diamond reports DRIVE=8 for LVCMOS15/18/25/33 DRIVE=2/6 (default; no new bits); only LVCMOS12 keeps 2/6 (d2 bits = LVCMOS18 d4, BIT_IDENTICAL); LVCMOS33 DRIVE=24 has its own bits (MATCH); LVCMOS25 DRIVE=24 is emitted as OPENDRAIN=ON.
+
+## Left-edge PCLK pad + secondary taps (coverage4 ifsce_L, #109 #205)
+
+- `G_VSRX0100` mux: `G_JPCLKT31` and `G_JPCLKT40` share bit `F25B0` (CENTER6); decode took the later one. LCMXO2-1200 has no side-4 pad, so `MachXO2Lift.resolve_pclk_ties` picks the tied source whose PCLKT pad has `PIO<x>.BASE_TYPE` set (JPCLKT31 -> pad PCLKT3_1, Diamond `JINCK1 -> JPCLKT31 -> VSRX0100`).
+- Left-edge PIC_L0 taps: `VSTX1000` (spine 1) -> `HSBX0200` -> group wire `0101`; `VSTX1100` (spine 5) -> `HSBX0600` -> `0501`, alongside the existing 0600/0700 -> 0100/0500 -> `0201`/`0601`. Keyed in `_VSTX_EDGE` / `_HSB_EDGE_TAP0`.
+- Gate coverage4 `batch15-20261215` -> this change: pips ORACLE_ONLY 22 -> 12, net MISMATCH 1 -> 0, FF clk ORACLE_ONLY 4 -> 0, IOLP MISMATCH 4 -> 0, `global_drop` DISAGREE 5 / INCONCLUSIVE 7 -> 0.
+- Open: `JC<n> -> JPADDT<x> -> PADDT<x>_PIO` pad-tristate hops at the off-grid pad column (both_L, both_R; 4 pips); lift does not model the pad T path.
