@@ -1520,10 +1520,20 @@ def load(label, config_path, pins_tsv, device, package, nets_tsv=None, fuzz=Fals
                                          .values(net_in=bnet))
                             return bnet
                         return row.net_in
-                    return design.net_name.get(design.dsu.find(key))
+                    return _const_or_net(key)
 
-                dd = machxo2_ioddr.cells(
-                    pc, lambda rr, cc, w: resolve_net(design, lift, rr, cc, w), _pad_pin, _pad_net, dbroot)
+                def _const_or_net(key):
+                    # F output of a constant LUT / absent-INIT slice: literal, not an undriven net (#208)
+                    root = design.dsu.find(key)
+                    return getattr(design, "const_by_root", {}).get(root) or design.net_name.get(root)
+
+                def _resolve_io(rr, cc, w):
+                    key = lift.gkey(rr, cc, w)
+                    if key is None or key not in design.dsu.p:
+                        return None
+                    return _const_or_net(key)
+
+                dd = machxo2_ioddr.cells(pc, _resolve_io, _pad_pin, _pad_net, dbroot)
                 for h in dd:
                     conn.execute(insert(schema.hard_ip).values(
                         bitstream=bs_id, name=h["name"], prim=h["prim"], params=h["params"],

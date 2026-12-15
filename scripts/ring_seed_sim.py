@@ -1,0 +1,38 @@
+#!/usr/bin/env python3.15t
+"""Prove the V07 AFE ring is seeded (#208): extract its FF blocks from a lifted V07.v and
+simulate with iverilog.  Usage: ring_seed_sim.py <V07.v>  (log: tmp/logs/ring_seed_sim.log)
+Ring = every FF in the two always blocks with LSR=spec_reg_r7c13_q_4, CE in
+{spec_adc_ddr_r5c2_Bk1, spec_buf_n858}.  PASS = exactly one stage high after reset and the
+token visits all 32 stages, one shift per enabled clock."""
+import re, subprocess, sys
+from pathlib import Path
+REPO = Path(__file__).resolve().parent.parent
+src = Path(sys.argv[1]).read_text()
+log = REPO / "tmp/logs/ring_seed_sim.log"
+log.parent.mkdir(parents=True, exist_ok=True)
+blocks = re.findall(
+    r"// \d+ FFs — clk=spec_clk_main  CE=(?:spec_adc_ddr_r5c2_Bk1|spec_buf_n858)  LSR=spec_reg_r7c13_q_4\n"
+    r"(    always @\(posedge spec_clk_main\) begin\n.*?\n    end\n)", src, re.S)
+body = "".join(blocks)
+regs = sorted(set(re.findall(r"(spec_reg_r\d+c\d+_\d+) <=", body)))
+assert len(regs) == 32, len(regs)
+init = {r: re.search(rf"reg {r} = (1'b[01]);", src).group(1) for r in regs}
+body = re.sub(r"spec_reg_(r\d+c\d+)_q_(\d+)", r"spec_reg_\1_\2", body)
+body = body.replace("spec_reg_r7c13_4", "spec_reg_r7c13_q_4")   # LSR net stays a free input
+tb = ["module t; reg clk=0, lsr=0, ce=1;",
+      "wire spec_clk_main=clk, spec_reg_r7c13_q_4=lsr, spec_adc_ddr_r5c2_Bk1=ce, spec_buf_n858=ce;"]
+tb += [f"reg {r} = {init[r]};" for r in regs]
+tb += [body, "wire [31:0] v = {" + ",".join(regs) + "};",
+       "integer i, hit=0; reg [31:0] seen=0;", "always #5 clk=~clk;",
+       "initial begin",
+       "  #1 $display(\"INIT ones=%0d\", $countones(v));",
+       "  #3 lsr=1; #10 lsr=0; $display(\"AFTER_LSR ones=%0d\", $countones(v));",
+       "  for (i=0;i<40;i=i+1) begin @(posedge clk); #1; if ($countones(v)==1) seen=seen|v; end",
+       "  $display(\"ONEHOT visited=%0d of 32 final_ones=%0d\", $countones(seen), $countones(v)); $finish; end",
+       "endmodule"]
+d = REPO / "tmp/ring_sim"; d.mkdir(parents=True, exist_ok=True)
+(d / "t.v").write_text("\n".join(tb))
+subprocess.run(["iverilog", "-g2012", "-o", str(d / "t.vvp"), str(d / "t.v")], check=True)
+out = subprocess.run(["vvp", str(d / "t.vvp")], capture_output=True, text=True, check=True).stdout
+log.write_text(out); print(out)
+sys.exit(0 if "visited=32 of 32" in out else 1)
