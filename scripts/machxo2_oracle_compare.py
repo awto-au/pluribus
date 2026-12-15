@@ -1047,7 +1047,7 @@ def main():
         tot, ok = sum(c.values()), c.get("MATCH", 0)
         summ["headline"][label] = {"match": ok, "total": tot, "faults": tot - ok,
                                    "rate_pct": round(100.0 * ok / tot, 1) if tot else None}
-        log(f"[compare] HEADLINE {label}: {ok}/{tot} = {100.0 * ok / tot:.1f}%  "
+        log(f"[compare] HEADLINE {label}: {ok}/{tot} = {f'{100.0 * ok / tot:.1f}%' if tot else 'n/a'}  "
             f"faults (every non-MATCH) = {tot - ok}")
     for cls in XF.CLASSES:
         c = Counter()
