@@ -803,6 +803,7 @@ class MachXO2Lift:
 
         d.clock_fc_applied = self.apply_clock_fixed_conns(dsu)
         d.pclk_pad_applied = self.apply_pclk_pad_conns(dsu, pc)
+        d.pad_fc_applied = self.apply_pad_fixed_conns(dsu, pc)
 
         d.used_roots = {dsu.find(k) for k in src_keys}
 
@@ -1593,6 +1594,83 @@ class MachXO2Lift:
                 continue
             dsu.union(kc, kp)
             applied += 1
+        return applied
+
+    # Pad <-> IOLOGIC wiring inside an edge PIC tile (#105).  Names carry the DB's hop prefix.
+    _PADFAM = re.compile(
+        r"(?:^|_)(?:JPADD[IOT][A-D](?:_PIO)?|PADD[IOT][A-D]_(?:PIO|[A-Z]*IOLOGIC)|JDI[A-D]"
+        r"|DI[A-D]_[A-Z]*IOLOGIC|IOLD[OT][A-D]_(?:PIO|[A-Z]*IOLOGIC)"
+        r"|J(?:CLK|CE|LSR|ONEG|OPOS|TS|IN|IP)[A-D]_[A-Z]*IOLOGIC)$")
+    _PADIN_LETTER = re.compile(
+        r"(?:JPADD[IOT]|PADD[IOT]|JDI|DI|IOLD[OT]|J(?:CLK|CE|LSR|ONEG|OPOS|TS|IN|IP))([A-D])(?:_|$)")
+    _PADIN_SINK = re.compile(r"^(?:[EWNS]1_)?(?:JQ\d|DI[A-D]_[A-Z]*IOLOGIC)$")
+    _JPADDI_SRC = re.compile(r"JPADDI[A-D]_PIO$")
+
+    def _pad_tile_pairs(self, ttype):
+        """[(sink, src, PIO letter|None, gated)] pad wiring of one tile type: DB fixed conns on pad
+        wires, the single-source JDI muxes (fixed, db_overrides), and the JPADDI>JDI default
+        mux (gated: off when INDD drives JDI)."""
+        from native_trellis import tiledb
+        from db_overrides import fixed_from_muxes
+        nat = self.chip._native
+        muxes, fixed = tiledb.load_tiletype(nat.db_root, nat.family, ttype)
+        out = []
+        for sink, src in fixed:
+            if self._PADFAM.search(sink) or self._PADFAM.search(src):
+                m = self._PADIN_LETTER.search(sink) or self._PADIN_LETTER.search(src)
+                out.append((sink, src, m.group(1) if m else None, False))
+        for sink, src in fixed_from_muxes(muxes):
+            if self._PADIN_SINK.match(sink):
+                out.append((sink, src, self._PADIN_LETTER.search(src).group(1), False))
+        for sink, srcs in muxes.items():
+            if re.search(r"(?:^|_)JDI[A-D]$", sink):
+                for src in srcs:
+                    if self._JPADDI_SRC.search(src):
+                        out.append((sink, src, self._PADIN_LETTER.search(sink).group(1), True))
+        return out
+
+    def apply_pad_fixed_conns(self, dsu, pc):
+        """Union the pad <-> IOLOGIC fixed wiring of edge PIC tiles into the DSU (#105):
+        JPADDIx>JDIx>{JQ#, DIx_IOLOGIC}, JA#>JPADDOx>PADDOx, JCLK#>JCLKx_IOLOGIC ...
+        Pairs of a pad whose PIOx.BASE_TYPE is INPUT/OUTPUT/BIDIR are seeded outright (an
+        IOLOGIC-fed pad touches no other DSU node); every other pair joins only when
+        one end is already a DSU node, so no unused pad leaves a net.  Returns unions."""
+        nat = getattr(self.chip, "_native", None)
+        if nat is None:
+            return 0
+        indd = {(r, c, sink) for (r, c, sink, src) in pc.arcs if "INDD" in src}
+        cache, pend, applied = {}, [], 0
+        for tname, (row, col) in nat.geom.tile_rc.items():
+            ttype = nat.geom.tile_type[tname]
+            if ttype not in cache:
+                cache[ttype] = self._pad_tile_pairs(ttype)
+            if not cache[ttype]:
+                continue
+            en = pc.enums.get((row, col), {})
+            inp = {x for x in "ABCD"
+                   if en.get(f"PIO{x}.BASE_TYPE", "").startswith(("INPUT", "OUTPUT", "BIDIR"))}
+            for sink, src, letter, gated in cache[ttype]:
+                if gated and (row, col, sink) in indd:
+                    continue
+                ks, kd = self.gkey(row, col, sink), self.gkey(row, col, src)
+                if ks is None or kd is None:
+                    continue
+                if letter in inp:
+                    dsu.union(ks, kd)
+                    applied += 1
+                else:
+                    pend.append((ks, kd))
+        while pend:
+            rest = []
+            for ks, kd in pend:
+                if ks in dsu.p or kd in dsu.p:
+                    dsu.union(ks, kd)
+                    applied += 1
+                else:
+                    rest.append((ks, kd))
+            if len(rest) == len(pend):
+                break
+            pend = rest
         return applied
 
     def apply_plc_fixed_conns(self, dsu, plc_conns, plc_tiles):
