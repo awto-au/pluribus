@@ -344,7 +344,8 @@ class ParsedConfig:
         self.unloaded_arcs = []              # clock-tree arcs with no downstream load (prune_unloaded_clock_arcs)
         self.lut_init = {}                   # (row,col,slice,k) -> init16
         self.slice_enum = defaultdict(dict)  # (row,col,slice) -> {prop:val}
-        self.tile_type = {}                  # (row,col) -> type
+        self.tile_type = {}                  # (row,col) -> type (last tile at that position wins)
+        self.arc_tile_type = {}              # arc tuple -> type of the tile that printed it (positions overlap, #215)
         self.enums = defaultdict(dict)       # (row,col) -> {enum_key:val}
         self.words = defaultdict(dict)       # (row,col) -> {word_key:bits}
         # Additive 0x72 sections (native_config).  bram_init keys are EBR
@@ -796,6 +797,7 @@ class MachXO2Lift:
                     # merging with the pad nets they drive.  Doing that cost
                     # 438 of 454 corpus targets their equivalence proof (#46).
                     cur_rc = self.tile_rc.get(f"{m.group(1)}:{m.group(2)}")
+                    cur_tt = m.group(2)
                     if cur_rc:
                         pc.tile_type[cur_rc] = m.group(2)
                     continue
@@ -826,6 +828,7 @@ class MachXO2Lift:
                 m = ARC_RE.match(s)
                 if m:
                     pc.arcs.append((r, c, m.group(1), m.group(2)))
+                    pc.arc_tile_type[pc.arcs[-1]] = cur_tt
                     continue
                 m = LUT_RE.match(s)
                 if m:
@@ -2025,12 +2028,14 @@ class MachXO2Lift:
     _PCLK_FN = re.compile(r"^PCLKT(\d)_(\d)$")
 
     _PCLK_TIE_SRC = re.compile(r"^G_JPCLKT(\d)(\d)$")
+    _PCLK_TIE_SINK = re.compile(r"G_VPRXCLKI\d")
 
     def resolve_pclk_ties(self, pc):
         """VSRX/VPRX mux sources sharing identical option bits (e.g. G_VSRX0100: JPCLKT31 and
         JPCLKT40 both F25B0) decode to the last alphabetical one.  Pick the alias whose PCLKT pad
-        is configured (PIO<x>.BASE_TYPE in the pad tile; a side with no pad on the device never
-        is); unchanged when zero or several are."""
+        exists on the device (iodb PCLKT<side>_<k> pad table: LCMXO2-1200 has no PCLKT4x/5x pads, #215),
+        else the one whose pad is configured (PIO<x>.BASE_TYPE in the pad tile); unchanged when
+        zero or several qualify."""
         from native_tile_decode import get_tile_type
         try:
             iodb = load_iodb(self.device)
@@ -2043,18 +2048,22 @@ class MachXO2Lift:
                 pad[f"G_JPCLKT{f.group(1)}{f.group(2)}"] = (m["row"], m["col"], m["pio"])
         nat = self.chip._native
         swapped = 0
-        for i, (r, c, sink, src) in enumerate(pc.arcs):
-            if not self._PCLK_TIE_SRC.match(src) or not self._CENTER_FAMILIES["VSRX"].fullmatch(sink):
+        for i, arc in enumerate(pc.arcs):
+            r, c, sink, src = arc
+            if not self._PCLK_TIE_SRC.match(src) or not (self._CENTER_FAMILIES["VSRX"].fullmatch(sink) or self._PCLK_TIE_SINK.fullmatch(sink)):
                 continue
-            opts = dict(get_tile_type(pc.tile_type[(r, c)], nat.db_root, nat.family).muxes.get(sink, ()))
+            opts = dict(get_tile_type(pc.arc_tile_type.get(arc, pc.tile_type[(r, c)]), nat.db_root, nat.family).muxes.get(sink, ()))
             bits = opts.get(src)
             if bits is None:
                 continue
             tied = [o for o, b in opts.items() if b == bits]
             used = [o for o in tied if o in pad
                     and f"PIO{pad[o][2]}.BASE_TYPE" in pc.enums.get((pad[o][0], pad[o][1]), {})]
-            if len(tied) > 1 and len(used) == 1 and used[0] != src:
-                pc.arcs[i] = (r, c, sink, used[0])
+            real = [o for o in tied if o in pad]
+            pick = real if len(real) == 1 else used
+            if len(tied) > 1 and len(pick) == 1 and pick[0] != src:
+                pc.arcs[i] = (r, c, sink, pick[0])
+                pc.arc_tile_type[pc.arcs[i]] = pc.arc_tile_type.get(arc)
                 swapped += 1
         return swapped
 
