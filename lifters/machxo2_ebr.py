@@ -76,7 +76,8 @@ def decode_params(en1, en2, wd1, en0):
         p = {"DATA_WIDTH_W": wa, "DATA_WIDTH_R": wr, "REGMODE": regs[1],
              "CSDECODE_W": cs("A"), "CSDECODE_R": cs("B"), **common}
         return "PDPW8KC", p, nl
-    wm = lambda k: _en([en0, en1], f"EBR.DP8KC.WRITEMODE_{k}", "NORMAL")
+    # EBR0 holds the per-port WRITEMODE; EBR1 F1B3 is shared by A/B, not a WRITEMODE source
+    wm = lambda k: en0.get(f"EBR.DP8KC.WRITEMODE_{k}", "NORMAL")
     p = {"DATA_WIDTH_A": wa, "DATA_WIDTH_B": wb, "REGMODE_A": regs[0], "REGMODE_B": regs[1],
          "CSDECODE_A": cs("A"), "CSDECODE_B": cs("B"),
          "WRITEMODE_A": wm("A"), "WRITEMODE_B": wm("B"), **common}

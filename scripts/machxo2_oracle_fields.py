@@ -19,6 +19,10 @@ _OFF = "#OFF"
 _VDEF, _VLOCK = {}, threading.Lock()
 
 
+# NCD omits PDPW8KC DATA_WIDTH_R when 18 (wr1/wr9 targets list it); the model default is 9
+_NCD_OMIT = {"PDPW8KC": {"DATA_WIDTH_R": "18"}}
+
+
 def vendor_defaults(module):
     """{param: default str} from Diamond's machxo2.v synthesis model (parameters the .ncd config omits)."""
     with _VLOCK:
@@ -34,7 +38,9 @@ def vendor_defaults(module):
                     m = re.match(r'^\s*parameter\s+(\w+)\s*=\s*"?([^";/]*?)"?\s*;', ln)
                     if m and cur is not None:
                         cur[m.group(1)] = m.group(2).strip()
-        return _VDEF.get(module, {})
+        d = dict(_VDEF.get(module, {}))
+        d.update(_NCD_OMIT.get(module, {}))
+        return d
 
 
 def segs(v):
