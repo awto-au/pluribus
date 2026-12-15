@@ -286,6 +286,10 @@ def load_data(conn, bs_id: int) -> dict:
         if net_name_map.get(_fabric) != _clean:
             net_name_map[_fabric] = _clean
             _pad_bound += 1
+        # Any other net already carrying the pad's name would alias the port (#135).
+        for _n2, _nm2 in list(net_name_map.items()):
+            if _n2 != _fabric and _nm2 == _clean:
+                net_name_map[_n2] = f"{_clean}_{_n2}"
 
     # Cell names: cell → (name, description)
     cell_name_rows = q("SELECT cell, name, description, confidence FROM cell_names WHERE bitstream=:bs_id")
