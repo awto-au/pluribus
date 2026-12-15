@@ -184,3 +184,22 @@ Lane = input pad -> `FD1S3AX` (LOCATEd slice) -> `FD1S3AX` (LOCATEd slice) -> ou
 - Corner tiles: no logic sites; only wire-turn arcs (H06/V06/H02/V02) are reachable, slice-pin muxes (JA/JB/JF/JQ sinks, ~2300 of the connections) cannot be exercised by any design.
 - PIC_B0 remainder: `ECLKx <- G_BECLK0`, `JDIx <- JPADDIx` have no bits (never printed); `DIx_IOLOGIC <- JDIx` and `N1_JQx <- JDIx` share the `JDIx <- INDDx` bit (see db_overrides `_JDI_SRC`).
 - Gate (coverage6 only, merged main 3854b7074): pips 25641 / 25748, nets 3082 / 3107, regs/LUT/EBR/IOL/PIO 100 %, IOLP 216 / 252, HIP 77 / 107. Faults are all DQSDLL/DLLDEL (hard IP not lifted) and `IOLP.pin` INDD/PADDI of delayed inputs; filed on #204 / #205.
+
+## coverage8 (`scripts/machxo2_coverage8_specimens.py`, 110 designs, gate tag cov8-20261216)
+
+- Gap list: `scripts/machxo2_coverage_gaps.py` (same arithmetic as the gate COVERAGE line; groups never-exercised distinct (dest,src) pairs by tile type, wire class, dest<-source class; `--dump` TSV). Log `tmp/logs/machxo2_coverage_gaps.log`.
+- Steering = LOCATE only; Diamond picks the route. Each design = one construct.
+- Groups: `gclk_*` 30 (one PCLK pad clock x 5 regions; 48-FF chain), `mclk_*` 10 (2-4 pad clocks), `pll_*` 10 (EHXPLLJ output subsets), `cdiv_*` 20 (ECLKSYNCA -> CLKDIVC CDIV1/CDIVX -> fabric), `fan_*` 40 (LUT4 / PFUMX / L6MUX21 / FF-Q source fanning to 10 FFs at LOCATEd N/S/E/W distances).
+- Build gotchas: LSE merges duplicate FFs (same D+clk) and drops all-equal XOR outputs, so each sink gets D = sig ^ previous sink Q; fan-out < ~48 keeps a pad clock on the secondary (HSBX/VSRX) net, 48 pulls it onto a primary (VPRXCLKI); L6MUX21 cannot be LOCATEd by slice letter (par rejects it), source left to the placer; EHXPLLJ needs FEEDBK_PATH CLKOP with CLKOP enabled.
+- Coverage (LCMXO2-1200): connections 6954 -> 7380 of 61693 (11.3 -> 12.0 %); distinct (dest,src) 3018 -> 3108 of 4672 (64.6 -> 66.5 %); never-exercised distinct pairs 1654 -> 1564.
+- Gain by class: G_VPRXCLKI<-G_JPCLKT 15, N/V/E wire <- F (fan) ~25, G_VPRXCLKI<-G_JLPLLCLK 7, CLK#<-G_HSBX 10, G_VPRXCLKI<-G_JBCDIV/TCDIV few.
+- Gate (coverage8 only): pips 54743 / 54775, nets 5943 / 6005, reg_clock 4028 / 5084, ce/lsr/d 100 %, LUT 1217 / 1217, WMUX 90 / 90, PLL 525 / 525, PIO 5564 / 5564, HIP 36 / 48 (ECLKSYNC UNDECIDABLE). Existing sets unchanged vs the engine merged at the time (no engine change in this task).
+- Faults (all missing/wrong counted): #215 JPCLKT31/32 decoded as non-existent JPCLKT40/50 (shared bit; 18 designs, 1056 FF clocks, 18 net MISMATCH, 18 pips); #216 ECLKSYNCA -> CLKDIVC fuses ECLKI and ECLKO nets (20 designs, 40 net MISMATCH); #217 CLKDIVC CDIV1 output path JBCDIV1x missing from the graph (5 designs, 10 pips).
+- Not reached, and why:
+  - `G_VPRXCLKI <- G_JPCLKT40/50` and `G_VSRX <- JPCLKT40/50`: no PCLKT4_x/5_x pad on LCMXO2-1200; the bit is shared with JPCLKT31/32 (#215).
+  - `G_VPRXCLKI <- G_JRPLLCLK*` (20): no right PLL on the 1200.
+  - `G_VPRXCLKI# <- *` for # >= 4: Diamond allocates mux index in order of clock count (index 0-3 seen with 4 clocks); not steerable by constraint.
+  - `JM#` in non-PLC CIB_*/PIC_* types (120): the PLC form `M#` is exercised; no construct found that drives these non-PLC M sinks.
+  - `JCE/JLSR <- G_HSBX`, `JCLK <- BRANCH_HPBX`, `H#E <- JF/JQ` in CIB_*/PIC_* types: sinks/sources are IO-logic / hard-IP pins not used by any primitive tried.
+  - Corner tiles (ULC0/URC0/LLC0/LRC0): no logic site; only wire-turn arcs (see coverage6).
+  - `N#_V#N# <- OFX#` etc. (~57 left): OFX0/1 reached only 14 arcs; the router prefers the in-slice DI path for wide-mux outputs, no constraint forces OFX onto a wire.
