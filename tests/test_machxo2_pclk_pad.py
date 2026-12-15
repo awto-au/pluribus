@@ -49,7 +49,7 @@ def test_pclk_pad_skipped_when_jinck_takes_other_source(L):
 
 @pytest.mark.parametrize("row,col,pio,fn,mux_rc", [
     (9, 0, "A", "3_0", (6, 0)), (0, 11, "A", "0_1", (0, 12)), (12, 10, "A", "2_1", (12, 12)),
-    (5, 21, "C", "1_0", (6, 21))])
+    (5, 21, "C", "1_0", (6, 21)), (0, 11, "C", "0_0", (0, 12))])   # pad C: function SCL/PCLKT0_0
 def test_pclk_pad_chain_nodes_join_pad_net(L, row, col, pio, fn, mux_rc):
     """JPADDI<k>/JINCK<k> of the edge clock-mux tile are nodes of the pad -> JPCLKT connection (#109)."""
     ML, lift = L

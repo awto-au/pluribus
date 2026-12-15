@@ -344,7 +344,8 @@ class ParsedConfig:
         self.unloaded_arcs = []              # clock-tree arcs with no downstream load (prune_unloaded_clock_arcs)
         self.lut_init = {}                   # (row,col,slice,k) -> init16
         self.slice_enum = defaultdict(dict)  # (row,col,slice) -> {prop:val}
-        self.tile_type = {}                  # (row,col) -> type
+        self.tile_type = {}                  # (row,col) -> type (last tile at that position wins)
+        self.arc_tile_type = {}              # arc tuple -> type of the tile that printed it (positions overlap, #215)
         self.enums = defaultdict(dict)       # (row,col) -> {enum_key:val}
         self.words = defaultdict(dict)       # (row,col) -> {word_key:bits}
         # Additive 0x72 sections (native_config).  bram_init keys are EBR
@@ -476,6 +477,8 @@ class MachXO2Lift:
         "JLPLLCLK": re.compile(r"G_JLPLLCLK\d"),
         "JTCDIVX": re.compile(r"G_JTCDIVX\d"),
         "JBCDIVX": re.compile(r"G_JBCDIVX\d"),
+        "JTCDIV1": re.compile(r"G_JTCDIV1\d"),
+        "JBCDIV1": re.compile(r"G_JBCDIV1\d"),
         "JPCLKT": re.compile(r"G_JPCLKT\d\d"),
         "JECSOUT": re.compile(r"G_JECSOUT\d_ECLKBRIDGECS"),
         "EBRG": re.compile(r"G_EBRG\dCLK\d"),
@@ -796,6 +799,7 @@ class MachXO2Lift:
                     # merging with the pad nets they drive.  Doing that cost
                     # 438 of 454 corpus targets their equivalence proof (#46).
                     cur_rc = self.tile_rc.get(f"{m.group(1)}:{m.group(2)}")
+                    cur_tt = m.group(2)
                     if cur_rc:
                         pc.tile_type[cur_rc] = m.group(2)
                     continue
@@ -826,6 +830,7 @@ class MachXO2Lift:
                 m = ARC_RE.match(s)
                 if m:
                     pc.arcs.append((r, c, m.group(1), m.group(2)))
+                    pc.arc_tile_type[pc.arcs[-1]] = cur_tt
                     continue
                 m = LUT_RE.match(s)
                 if m:
@@ -1103,6 +1108,7 @@ class MachXO2Lift:
                 absent_const[dsu.find(fkey)] = "1'b1"
 
         d.const_by_root = {**const_by_root, **absent_const}
+        d.absent_const_by_root = absent_const
 
         def resolve(key, default):
             """Net name for key, a constant literal if the key resolves to a
@@ -1873,6 +1879,8 @@ class MachXO2Lift:
                     for (r, c), tt in pc.tile_type.items() if tt.startswith("PIC_")
                     for L in "AC" if machxo2_ioddr._gear_prim(pc.enums.get((r, c), {}), L, tt)]
         sinks = {(r, c, sk) for (r, c, sk, _s) in pc.arcs} if pc is not None else set()
+        dcca = {int(m.group(1)) for en in (pc.enums.values() if pc is not None else ())
+                for k, v in en.items() if v == "DCCA" and (m := re.fullmatch(r"DCC(\d)\.MODE", k))}
         for r, c, L, _tt, dflt in gear:   # ECLK mux left at its bit-less default: a fixed link, no arc
             if dflt and (r, c, f"ECLK{L}") not in sinks:
                 ks, kd = self.gkey(r, c, f"ECLK{L}"), self.gkey(r, c, dflt)
@@ -1922,7 +1930,7 @@ class MachXO2Lift:
                 applied += 1
                 for nm, k in ((src, kd), (sink, ks)):
                     m = self._DCC_IN.match(nm)
-                    if m:
+                    if m and int(m.group(1)) not in dcca:   # MODE=DCCA: the cell is the pass-through, CLKI/CLKO distinct nets
                         dcc.append((k, self.gkey(row, col, f"G_CLKO{m.group(1)}_DCC")))
         for ki, ko in dcc:
             if ko is not None:
@@ -2022,15 +2030,17 @@ class MachXO2Lift:
                             n += 1
         return n
 
-    _PCLK_FN = re.compile(r"^PCLKT(\d)_(\d)$")
+    _PCLK_FN = re.compile(r"^(?:\w+/)?PCLKT(\d)_(\d)$")   # pad C of col 11 is SCL/PCLKT0_0
 
     _PCLK_TIE_SRC = re.compile(r"^G_JPCLKT(\d)(\d)$")
+    _PCLK_TIE_SINK = re.compile(r"G_VPRXCLKI\d")
 
     def resolve_pclk_ties(self, pc):
         """VSRX/VPRX mux sources sharing identical option bits (e.g. G_VSRX0100: JPCLKT31 and
         JPCLKT40 both F25B0) decode to the last alphabetical one.  Pick the alias whose PCLKT pad
-        is configured (PIO<x>.BASE_TYPE in the pad tile; a side with no pad on the device never
-        is); unchanged when zero or several are."""
+        exists on the device (iodb PCLKT<side>_<k> pad table: LCMXO2-1200 has no PCLKT4x/5x pads, #215),
+        else the one whose pad is configured (PIO<x>.BASE_TYPE in the pad tile); unchanged when
+        zero or several qualify."""
         from native_tile_decode import get_tile_type
         try:
             iodb = load_iodb(self.device)
@@ -2043,18 +2053,22 @@ class MachXO2Lift:
                 pad[f"G_JPCLKT{f.group(1)}{f.group(2)}"] = (m["row"], m["col"], m["pio"])
         nat = self.chip._native
         swapped = 0
-        for i, (r, c, sink, src) in enumerate(pc.arcs):
-            if not self._PCLK_TIE_SRC.match(src) or not self._CENTER_FAMILIES["VSRX"].fullmatch(sink):
+        for i, arc in enumerate(pc.arcs):
+            r, c, sink, src = arc
+            if not self._PCLK_TIE_SRC.match(src) or not (self._CENTER_FAMILIES["VSRX"].fullmatch(sink) or self._PCLK_TIE_SINK.fullmatch(sink)):
                 continue
-            opts = dict(get_tile_type(pc.tile_type[(r, c)], nat.db_root, nat.family).muxes.get(sink, ()))
+            opts = dict(get_tile_type(pc.arc_tile_type.get(arc, pc.tile_type[(r, c)]), nat.db_root, nat.family).muxes.get(sink, ()))
             bits = opts.get(src)
             if bits is None:
                 continue
             tied = [o for o, b in opts.items() if b == bits]
             used = [o for o in tied if o in pad
                     and f"PIO{pad[o][2]}.BASE_TYPE" in pc.enums.get((pad[o][0], pad[o][1]), {})]
-            if len(tied) > 1 and len(used) == 1 and used[0] != src:
-                pc.arcs[i] = (r, c, sink, used[0])
+            real = [o for o in tied if o in pad]
+            pick = real if len(real) == 1 else used
+            if len(tied) > 1 and len(pick) == 1 and pick[0] != src:
+                pc.arcs[i] = (r, c, sink, pick[0])
+                pc.arc_tile_type[pc.arcs[i]] = pc.arc_tile_type.get(arc)
                 swapped += 1
         return swapped
 
