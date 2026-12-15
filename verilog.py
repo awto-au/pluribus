@@ -317,6 +317,9 @@ def load_data(conn, bs_id: int, prim: bool = False) -> dict:
     # Const nets: net → const_value ('0' or '1')
     const_net_rows = q("SELECT net, const_value FROM const_nets WHERE bitstream=:bs_id")
     const_net_map  = {net: val for net, val in const_net_rows}
+    # Routed absent-INIT constants: simulation-only tie, not folded into consumers (#208)
+    sim_const_map  = {net: val for net, val in
+                      q("SELECT net, const_value FROM sim_const_nets WHERE bitstream=:bs_id")}
 
     # Name unnamed LUT output nets after their recovered functional cell name
     # (e.g. dpram_r2c11_d0k0), so `assign nXXX = ...` becomes
@@ -534,6 +537,7 @@ def load_data(conn, bs_id: int, prim: bool = False) -> dict:
         "lut_driven_net_ids":   lut_driven_net_ids,
         "ff_q_all_wire_ids":    ff_q_all_wire_ids,
         "const_net_map":    const_net_map,
+        "sim_const_map":    sim_const_map,
         "net_stats_map":    net_stats_map,
         "net_role_map":     net_role_map,
         "clock_domains":    clock_domains,
@@ -896,6 +900,16 @@ def emit_wires(data: dict) -> list[str]:
             " traceability.  (yosys opt_clean -purge removes these.)")
         for net in isolated_nets:
             lines.append(f"    wire {_wire_name(net)};")
+
+    # Routed constants read from bits (absent-INIT LUT F = 1).  Tied for simulation only: the
+    # vendor tools fold a tied net into consumer INITs (#208), so synthesis sees it undriven.
+    declared = set(named_nets) | set(clkderiv_nets) | set(unnamed_nets)
+    ties = [n for n in sorted(data.get("sim_const_map", {}), key=_net_sort_key) if n in declared]
+    if ties:
+        lines.append("`ifndef PLURIBUS_VENDOR_SYNTH   // defined by scripts/efb_oracle.run_diamond")
+        for net in ties:
+            lines.append(f"    assign {_wire_name(net)} = 1'b{data['sim_const_map'][net]};")
+        lines.append("`endif")
 
     lines.append("")
     return lines

@@ -477,6 +477,8 @@ class MachXO2Lift:
         "JLPLLCLK": re.compile(r"G_JLPLLCLK\d"),
         "JTCDIVX": re.compile(r"G_JTCDIVX\d"),
         "JBCDIVX": re.compile(r"G_JBCDIVX\d"),
+        "JTCDIV1": re.compile(r"G_JTCDIV1\d"),
+        "JBCDIV1": re.compile(r"G_JBCDIV1\d"),
         "JPCLKT": re.compile(r"G_JPCLKT\d\d"),
         "JECSOUT": re.compile(r"G_JECSOUT\d_ECLKBRIDGECS"),
         "EBRG": re.compile(r"G_EBRG\dCLK\d"),
@@ -1106,6 +1108,7 @@ class MachXO2Lift:
                 absent_const[dsu.find(fkey)] = "1'b1"
 
         d.const_by_root = {**const_by_root, **absent_const}
+        d.absent_const_by_root = absent_const
 
         def resolve(key, default):
             """Net name for key, a constant literal if the key resolves to a
