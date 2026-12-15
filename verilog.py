@@ -1428,6 +1428,76 @@ def emit_luts(data: dict) -> list[str]:
     return lines
 
 
+def emit_luts_prim(data: dict) -> list[str]:
+    """Primitive-level netlist (--prim-netlist): one LUT4 / PFUMX / L6MUX21 instance per lifted LUT.
+
+    Gives synthesis no freedom to restructure logic, so a Diamond rebuild of this netlist
+    isolates lift faults from LSE re-decomposition (aw2_roundtrip.py --prim).
+    """
+    rn = lambda net: resolve_net(net, data["net_name_map"], data["const_net_map"])  # noqa: E731
+    input_ports = {_sanitise(lb) for _pin, lb, d, _ni, _no in data["pads"] if d == "in" and lb}
+    driven: set[str] = set()
+    lines = ["    // -- LUT primitives (--prim-netlist) --"]
+    for cell, init, pa, pb, pc, pd, _pe, _pf, out_z, _fn in data["luts"]:
+        if out_z is None:
+            continue
+        z = rn(out_z)
+        if z in ("1'b0", "1'b1") or z in input_ports or z in driven:
+            continue
+        driven.add(z)
+        a, b, c, d = (("1'b0" if x in (None, "NC") else x) for x in (rn(pa), rn(pb), rn(pc), rn(pd)))
+        name = "u_" + _sanitise(cell)
+        if cell.startswith("ofx0_"):
+            lines.append(f"    PFUMX {name} (.ALUT({b}), .BLUT({a}), .C0({c}), .Z({z}));")
+        elif cell.startswith("ofx1_"):
+            lines.append(f"    L6MUX21 {name} (.D0({a}), .D1({b}), .SD({c}), .Z({z}));")
+        else:
+            lines.append(f"    LUT4 #(.init(16'h{int(init, 2):04x})) {name} "
+                         f"(.A({a}), .B({b}), .C({c}), .D({d}), .Z({z}));")
+    lines.append("")
+    return lines
+
+
+def emit_ffs_prim(data: dict) -> list[str]:
+    """Primitive-level registers (--prim-netlist): FD1P3IX (sync clear, LSR over CE) / FD1P3AX / FD1S3AX."""
+    rn = lambda net: resolve_net(net, data["net_name_map"], data["const_net_map"])  # noqa: E731
+    q_wire_map = data["ff_q_wire_map"]
+    port_names, out_ports = data["port_names"], data.get("output_port_names", set())
+    dual = data.get("dual_driven_q_wires", set())
+    seen: set[str] = set()
+    lines = ["    // -- register primitives (--prim-netlist) --"]
+    for cell, clk, ce, d, q, lsr in data["ffs"]:
+        qw = q_wire_map.get(cell)
+        if qw is None or qw in seen or qw in dual or (qw in port_names and qw not in out_ports):
+            qw = None
+        else:
+            seen.add(qw)
+        ck = rn(clk) if clk else "1'b0"
+        dd = rn(d) if d else "1'b0"
+        dd = "1'b0" if dd == "NC" else dd
+        en = rn(ce) if ce else "1'b1"
+        sr = rn(lsr) if lsr else "1'b0"
+        q_conn = f".Q({qw})" if qw else ".Q()"
+        name = "u_" + _sanitise(cell)
+        dt = (data["ff_dtype_map"].get(cell) or "RESET").split(";")
+        preset, is_async = dt[0] == "SET", "ASYNC" in dt[1:]
+        has_sr = sr not in ("1'b0", "NC")
+        # MachXO2 primitives: A = no set/reset, I/J = sync clear/preset (LSR over CE),
+        # D/B = async clear/preset; P3 = with clock enable (SP), S3 = without.
+        # REGSET SET without LSR: async-preset cell with its PD tied low (LSE has no other way to say SET).
+        kind = ("B" if preset else "D") if is_async else ("J" if preset else "I")
+        if not has_sr:
+            kind, sr = ("B", "1'b0") if preset else ("A", None)
+        pin = {"I": "CD", "D": "CD", "J": "PD", "B": "PD"}.get(kind)
+        ce_pin = f".SP({en}), " if en != "1'b1" else ""
+        fam = "FD1P3" if en != "1'b1" else "FD1S3"
+        sr_pin = f".{pin}({sr}), " if pin else ""
+        lines.append(f'    {fam}{kind}X #(.GSR("DISABLED")) {name} '
+                     f"(.D({dd}), {ce_pin}{sr_pin}.CK({ck}), {q_conn});")
+    lines.append("")
+    return lines
+
+
 _NO_CLK = "/* no_clk */"  # sentinel: FF's clock source is unresolved (not a net)
 
 
@@ -3339,6 +3409,9 @@ def main():
     ap.add_argument("--pll-fin", type=float, default=None,
                     help="PLL reference clock MHz (off-chip; from board data); sets FIN + "
                          "FREQUENCY_PIN_* on the EHXPLLJ instance")
+    ap.add_argument("--prim-netlist", action="store_true",
+                    help="LUT4/PFUMX/L6MUX21/FD1* primitive instances instead of RTL (Diamond "
+                         "round-trip without LSE restructuring; see scripts/aw2_roundtrip.py --prim)")
     ap.add_argument("--sim-ebr-sweep", action="store_true",
                     help="In the testbench, force a clean incrementing address "
                          "onto each EBR's routed read-address nets so the "
@@ -3368,8 +3441,8 @@ def main():
         emit_wires(data),
         emit_efb_comment(data),
         emit_clock_comment(data),
-        emit_luts(data),
-        emit_ffs(data),
+        emit_luts_prim(data) if args.prim_netlist else emit_luts(data),
+        emit_ffs_prim(data) if args.prim_netlist else emit_ffs(data),
         emit_alus(data),
         emit_trigger_comment(data),
         emit_ebr_prims(data) if data.get("ebr_cells") else emit_ebr(data),

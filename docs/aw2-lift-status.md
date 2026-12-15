@@ -136,3 +136,19 @@ Rebuild = `aw2_roundtrip.py` (Diamond LSE + map + PAR + bitgen, compare to the o
 | FFs with const-1 D | 5 | 4 (plain-LUT slices, absent INIT) |
 
 - Remaining 166 missing: 35 removed CCU2D chains (r2c1..r2c6: sum outputs F have no routed consumer in the lift), 37 zero-INIT words (unused halves of absent slices), 94 other plain-LUT words (Diamond re-synthesises 21 all-driven LUTs differently; 19 OFX/wide-mux).
+
+## 2026-12-15 primitive-level rebuild: fixed point (#135, labels V07, V07FP)
+
+- `board_loop.py --rebuild --prim` / `aw2_roundtrip.py --prim`: `verilog.py --prim-netlist` emits one LUT4 / PFUMX / L6MUX21 / FD1* instance per lifted cell. LSE cannot re-decompose it; Map only packs. Work dir `tmp/rt/<label>_prim`.
+- V07FP = Diamond's own V07 rebuild (`fuzz_impl1.bit`) lifted as the original. Fixed point, 2026-12-15, main e88718498 + this change:
+
+| rebuild of | RTL (LSE re-synthesises) | primitive netlist |
+|---|---|---|
+| V07FP LUT INIT | 1,200 / 61 / 60 / 0 (90.84%) | 1,261 / 0 / 5 / 0 (99.61%) |
+| V07FP registers | 1,052 / 33 / 27 / 0 (94.60%) | 1,085 / 0 / 0 / 0 (100.00%) |
+| V07 LUT INIT | 1,185 / 72 / 76 / 0 (88.90%) | 1,257 / 0 / 16 / 0 (98.74%) |
+| V07 registers | 1,045 / 25 / 40 / 0 (94.14%) | 1,067 / 3 / 3 / 0 (99.44%) |
+
+- The RTL-flow gap is LSE re-decomposition (wide muxes inferred per run: 27 -> 33 -> 37 OFX arcs; sync resets folded into LUT logic: 33 FFs lose LSR), not lift error. The 1,261 / 0 missing shows every lifted LUT INIT survives.
+- Lifter fault found: `REGSET` absent = bits.db default SET, but the DB did not record it and the RTL/primitive emitters reset to 0. 35 V07 registers affected. Now `ffs.dtype` = REGSET (+ `;ASYNC`), used by `--prim-netlist`. `emit_ffs` (RTL) still emits reset 0: init 1 (tried 2026-12-15) makes the V07 RTL rebuild no longer fit (642 / 640 slices).
+- Residual primitive-flow extras (V07 16 LUT: 14 zero-INIT halves of half-used slices, 2 `L6MUX21` that LSE turns into `i*/GATE` LUT4; 3 registers SD 1 vs 0): Map packing, not connectivity.
