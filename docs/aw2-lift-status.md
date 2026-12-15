@@ -122,3 +122,17 @@ Rebuild = `aw2_roundtrip.py` (Diamond LSE + map + PAR + bitgen, compare to the o
 - Fixed from oracle evidence (docs/lattice/machxo2/machxo2-diamond-oracle.md): H-span fold at the die edge (88 nets), secondary network CE/LSR/fabric tracks (148 nets), CENTER clock mux joint decode, cross-tile CCU2 carry (`n_luts` 2,637 -> 2,689: 52 more CCU2 half-slices now emit sum/carry logic), FF GSR default.
 - V07 has no input-DDR IOLOGIC: the 15 ADC pads decode as plain inputs (no IOLOGIC enums in their PIC tiles); IDDRXE emission exists for corpus designs (#127, `scripts/iddr_oracle.py`). Rebuild numbers: #127 comments.
 - Counts in the first table are change detectors; `n_luts` above 1,280 still measures lifter faults.
+
+## 2026-12-15 LUT INIT classification (#135, label V07)
+
+- Command: `scripts/aw2_lut_classify.py --orig tmp/v7/FPGA_V07.bin.config --work tmp/rt/V07`
+- Fix: a CCU2 half whose INIT word is absent (bits.db default 0xFFFF) was skipped, so chain-end slices fell back to pseudo-LUTs and FF D read const 1.
+
+| | before | after |
+|---|---|---|
+| LUT INIT matched / missing / extra / wrong | 1,034 / 223 / 50 / 0 (79.11%) | 1,091 / 166 / 51 / 0 (83.41%) |
+| CCU2D lifted / placed / removed by Diamond | 253 / 213 / 40 | 255 / 237 / 18 |
+| placed CCU2 halves with differing INIT | 0 | 0 |
+| FFs with const-1 D | 5 | 4 (plain-LUT slices, absent INIT) |
+
+- Remaining 166 missing: 35 removed CCU2D chains (r2c1..r2c6: sum outputs F have no routed consumer in the lift), 37 zero-INIT words (unused halves of absent slices), 94 other plain-LUT words (Diamond re-synthesises 21 all-driven LUTs differently; 19 OFX/wide-mux).
