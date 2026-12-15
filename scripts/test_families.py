@@ -62,6 +62,7 @@ FAMILIES: dict[str, dict] = {
             "tests/test_dev.py", "tests/test_errata.py", "tests/test_fastops.py", "tests/test_geo_board.py",
             "tests/test_geo_pattern.py", "tests/test_guard_lint.py", "tests/test_heavy_guard.py",
             "tests/test_heavy_guard_lease.py", "tests/test_import_legacy_lift.py", "tests/test_job_tmp.py",
+            "tests/test_native_bitstream_device.py",
             "tests/test_pattern_matchers.py", "tests/test_pins_register.py", "tests/test_progress_headline.py",
             "tests/test_provenance.py", "tests/test_reach3_shift.py", "tests/test_schema_migrated.py",
             "tests/test_sqlite.py", "tests/test_threads_only.py", "tests/test_tiering.py",
