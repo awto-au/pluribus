@@ -114,7 +114,7 @@ def resolve_cell(cell: str, cell_name_map: dict,
 # DB queries
 # ---------------------------------------------------------------------------
 
-def load_data(conn, bs_id: int) -> dict:
+def load_data(conn, bs_id: int, prim: bool = False) -> dict:
     """Fetch all tables needed for Verilog emission into a dict of lists/maps."""
 
     def q(sql):
@@ -172,6 +172,10 @@ def load_data(conn, bs_id: int) -> dict:
 
     # Pad map: (pin, label, direction, net_in, net_out)
     pads = q("SELECT pin, label, direction, net_in, net_out FROM pad_map WHERE bitstream=:bs_id ORDER BY pin")
+
+    # Pad tristate (#208): pin -> (ts_net, tsmux).  TSMUX INV: pad drives when ts_net = 1.
+    pad_ts = {pin: (ts_net, tsmux, drv_const) for pin, ts_net, tsmux, drv_const in
+              q("SELECT pin, ts_net, tsmux, drv_const FROM pad_tristate WHERE bitstream=:bs_id")}
 
     # EFB ports: (port, net, direction) — hard_cell_ports rows of the 'EFB' cell
     efb_ports = q("SELECT port, net, direction FROM hard_cell_ports "
@@ -278,9 +282,15 @@ def load_data(conn, bs_id: int) -> dict:
     # Done in the data builder, not in emit_ports, so it cannot depend on which
     # emitter runs first.
     _pad_bound = 0
+    # --prim: a TS pad whose IOLOGIC input is read keeps a separate input wire (BB.O); the IFS must
+    # hang on the buffer, not the pad port (#208)
+    _hard_in = {p.get("net") for _n, _pr, _pa, _pins, _nl in hard_ip for p in _pins.values()
+                if isinstance(p, dict) and p.get("dir") == "in" and p.get("net")}
     for _pin, _label, _dir, _ni, _no in pads:
         _fabric = (_ni or _no) if _dir != "out" else (_no or _ni)
         if not _fabric or not _label:
+            continue
+        if prim and _dir == "out" and _no in _hard_in and _pin in pad_ts and pad_ts[_pin][0] is not None:
             continue
         _clean = _sanitise(_label)
         if net_name_map.get(_fabric) != _clean:
@@ -495,6 +505,8 @@ def load_data(conn, bs_id: int) -> dict:
         "luts":             luts,
         "alus":             alus,
         "pads":             pads,
+        "pad_ts":           pad_ts,
+        "hard_in_nets":     _hard_in,
         "efb_ports":        efb_ports,
         "efb_config":       efb_config,
         "clock_input_nets": clock_input_nets,
@@ -608,6 +620,9 @@ def emit_ports(data: dict, top_name: str) -> list[str]:
         if direction == "bidir":
             fabric_net = net_in or net_out
         direction_kw = {"in": "input  wire", "out": "output wire", "bidir": "inout  wire"}[direction]
+        if direction == "out" and net_out in data.get("hard_in_nets", ()) and \
+                data.get("pad_ts", {}).get(pin, (None,))[0] is not None:
+            direction_kw = "inout  wire"   # TS pad whose IOLOGIC input path is read (#208)
         base_name = _sanitise(label)
         if base_name == "_" or base_name in seen_port_names:
             port_name = f"pin{pin}"
@@ -2568,7 +2583,9 @@ def _pll_freqs(params, fin):
     ratio = params["CLKFB_DIV"] / params["CLKI_DIV"]
     if fb == "CLKOP":
         ratio *= params["CLKOP_DIV"]
-    elif fb != "INT_DIVD":
+    elif fb == "INT_DIVD":
+        ratio *= params["CLKOS3_DIV"]     # feedback taken after the CLKOS3 divider (vendor model net_divide)
+    else:
         return None
     fvco = fin * ratio
     return {o: fvco / params[f"{o}_DIV"] for o in ("CLKOP", "CLKOS", "CLKOS2", "CLKOS3")
@@ -2647,6 +2664,14 @@ def emit_plls(data: dict) -> list[str]:
                 outs["CLKOP"] = f"pll_{name.lower()}_clkop"
                 lines.append(f"    wire {outs['CLKOP']};")
             conns = [(p, outs["CLKOP"] if p == "CLKFB" else ex) for p, ex in conns]
+        elif str(params.get("FEEDBK_PATH", "")).startswith("INT_DIV"):
+            # vendor sim model leaves its 10 ns false clock only after 6 CLKFB edges: loop CLKINTFB back (#213)
+            cn = (pins.get("CLKINTFB") or {}).get("net")
+            fbw = rn(cu.get(cn, cn)) if cn else f"pll_{name.lower()}_clkintfb"
+            if not cn:
+                lines.append(f"    wire {fbw};")
+            outs["CLKINTFB"] = fbw
+            conns = [(p, fbw if p == "CLKFB" else ex) for p, ex in conns]
         lines.append(f"    {attrs}EHXPLLJ #(")
         lines.append(",\n".join(f"        {x}" for x in plist))
         lines.append(f"    ) pll_{name.lower()} (")
@@ -3174,6 +3199,21 @@ def emit_hard_cells(data: dict) -> list[str]:
     return lines
 
 
+def _ts_drive_cond(data: dict, pin: int) -> str | bool | None:
+    """Condition under which a tristate pad drives: expression, True (always), False (never), None (no TS).
+
+    TSMUX INV: pad drives when the routed TS net is 1; TSMUX TS: when it is 0 (#208).
+    """
+    ent = data.get("pad_ts", {}).get(pin)
+    if not ent or ent[0] is None:
+        return None
+    ts = resolve_net(ent[0], data["net_name_map"], data["const_net_map"])
+    inv = ent[1] == "INV"
+    if ts in ("1'b0", "1'b1"):
+        return (ts == "1'b1") == inv
+    return ts if inv else f"!{ts}"
+
+
 def emit_output_drives(data: dict) -> list[str]:
     """`assign <output_port> = <fabric driver>;` for output pads (#58).
 
@@ -3181,11 +3221,14 @@ def emit_output_drives(data: dict) -> list[str]:
     these assigns the output ports are declared but undriven, so the whole
     design looks dead to a synth/sim tool.  Port names replicate emit_ports'
     resolved-pad naming so the assign targets the actual port identifier.
+    A pad with a routed TS (pad_tristate) is gated: `assign <port> = cond ? drv : 1'bz`,
+    or an OBZ primitive under --prim (#208).
     """
     net_name_map = data["net_name_map"]
     const_net_map = data["const_net_map"]
     net_stats_map = data.get("net_stats_map", {})
     pads = data["pads"]
+    prim = data.get("prim", False)
 
     resolved = [(pin, label, d, ni, no) for pin, label, d, ni, no in pads
                 if d in ("in", "out", "bidir") and (ni is not None or no is not None)]
@@ -3195,28 +3238,69 @@ def emit_output_drives(data: dict) -> list[str]:
         base = _sanitise(label)
         port = f"pin{pin}" if (base == "_" or base in seen) else base
         seen.add(port)
+        cond = _ts_drive_cond(data, pin)
         if pin in data.get("oddr_pad_q", {}):          # pad driven by its IOLOGIC DDR register
-            assigns.append(f"    assign {port} = {data['oddr_pad_q'][pin]};")
-            continue
-        if data.get("is_cyclonev") and direction == "out" and not net_in:
-            net_in = net_out    # Cyclone V: net_out is the fabric net; covers a pad-to-pad wire
-        elif direction != "out" or not net_in:
-            continue
-        # Skip when the driver is itself undriven (fanin=0): the output is
-        # genuinely driven off-fabric, and such a shared ghost net may also be a
-        # bidir-pad net excluded from declaration — an assign would dangle.
-        elif net_stats_map.get(net_in, {}).get("fanin", 1) == 0:
-            continue
-        if not net_in:
-            continue
-        driver = resolve_net(net_in, net_name_map, const_net_map)
-        if driver in ("NC", "1'b0", "1'b1") or driver == port:
-            continue
-        assigns.append(f"    assign {port} = {driver};")
+            driver = data["oddr_pad_q"][pin]
+        elif cond is not None and data["pad_ts"][pin][2]:
+            driver = data["pad_ts"][pin][2]            # constant LUT output feeding the TS pad
+        else:
+            if data.get("is_cyclonev") and direction == "out" and not net_in:
+                net_in = net_out    # Cyclone V: net_out is the fabric net; covers a pad-to-pad wire
+            elif cond is not None and direction == "bidir" and net_out == f"pad_{pin}" and net_in:
+                pass                # bidir pad whose JA driver is known (load.py boundary net)
+            elif direction != "out" or not net_in:
+                continue
+            # Skip when the driver is itself undriven (fanin=0): the output is
+            # genuinely driven off-fabric, and such a shared ghost net may also be a
+            # bidir-pad net excluded from declaration — an assign would dangle.
+            elif cond is None and net_stats_map.get(net_in, {}).get("fanin", 1) == 0:
+                continue
+            if not net_in:
+                continue
+            driver = resolve_net(net_in, net_name_map, const_net_map)
+            if driver == "NC" or driver == port:
+                continue
+            if cond is not None and driver not in ("1'b0", "1'b1") \
+                    and net_stats_map.get(net_in, {}).get("fanin", 1) == 0:
+                continue
+            if driver in ("1'b0", "1'b1") and cond is None:
+                continue
+        if cond is None or cond is True:
+            assigns.append(f"    assign {port} = {driver};")
+        elif cond is False:
+            assigns.append(f"    assign {port} = 1'bz;   // TS never enables the pad")
+        elif prim:
+            # T is tristate-high; Diamond folds the inverter into TSMUX INV (coverage4 both_*).
+            t = cond[1:] if cond.startswith("!") else f"!{cond}"
+            if net_out in data.get("hard_in_nets", ()):   # input read too: BB, input on its O pin
+                i_net = resolve_net(net_out, net_name_map, const_net_map)
+                assigns.append(f"    BB bb_{port} (.I({driver}), .T({t}), .O({i_net}), .B({port}));   // pin {pin}  TS pad (#208)")
+            else:
+                assigns.append(f"    OBZ obz_{port} (.I({driver}), .T({t}), .O({port}));   // pin {pin}  TS pad (#208)")
+        else:
+            assigns.append(f"    assign {port} = {cond} ? {driver} : 1'bz;   // pin {pin}  TS pad (#208)")
     if not assigns:
         return []
     return (["", "    // ── Output pad drivers (#58) — pads driven by fabric logic ──"]
             + sorted(assigns) + [""])
+
+
+def emit_pad_prim_modules(data: dict) -> list[str]:
+    """Blackbox OBZ / BB declarations for the TS pads --prim instantiated (Diamond has them built in)."""
+    if not data.get("prim"):
+        return []
+    ts = [p for p in data.get("pad_ts", {}) if _ts_drive_cond(data, p) not in (None, True, False)]
+    if not ts:
+        return []
+    pad_of = {pin: no for pin, _l, _d, _ni, no in data["pads"]}
+    bb = any(pad_of.get(p) in data.get("hard_in_nets", ()) for p in ts)
+    obz = any(pad_of.get(p) not in data.get("hard_in_nets", ()) for p in ts)
+    out = [""]
+    if obz:
+        out += ["(* blackbox *)", "module OBZ (input I, input T, output O);", "endmodule", ""]
+    if bb and not _efb_spi_pads(data):     # emit_efb_module already declares BB for the SPI pads
+        out += ["(* blackbox *)", "module BB (input I, input T, output O, inout B);", "endmodule", ""]
+    return out
 
 
 def emit_testbench(data: dict, top_name: str) -> list[str]:
@@ -3489,7 +3573,7 @@ def main():
         if not row:
             die(f"Bitstream {args.bitstream!r} not found in DB — run load.py first")
         bs_id = row[0]
-        data = load_data(conn, bs_id)
+        data = load_data(conn, bs_id, prim=args.prim_netlist)
 
     if args.header_note and Path(args.header_note).exists():
         data["header_note"] = Path(args.header_note).read_text(
@@ -3497,6 +3581,7 @@ def main():
     data["sim_ebr_sweep"] = args.sim_ebr_sweep
     data["pll_fin"] = args.pll_fin
     data["rtl_opt"] = {o for o in args.rtl_opt.split(",") if o}
+    data["prim"] = args.prim_netlist
 
     # Assemble all sections
     sections = [
@@ -3525,6 +3610,7 @@ def main():
         # sibling module, not nested.  Emitted before the commented SPI model so a
         # reader meets the interface first and the optional behaviour second.
         emit_efb_module(data),
+        emit_pad_prim_modules(data),
         emit_ebr_modules(data),
         emit_pll_modules(data),
         emit_clkprim_modules(data),

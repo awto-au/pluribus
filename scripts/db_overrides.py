@@ -194,3 +194,10 @@ def apply_overrides(tt, family, tiletype, bitgroup):
 DEVICE_LINKS = {
     "LCMXO2-1200": [((11, 1, "JQ0"), (1, 1, "JREFCLK5"))],
 }
+
+# Hard-wired DLLDEL CLKI pad, absent from the tile DB for bottom/top DLLDELs (#212).
+# {device: {(DLLDEL tile row, col, n): (pad row, col, letter)}}, graph coordinates.
+# Source: Diamond routes JDI<x> -> JCLKI<n>_DLLDEL in coverage6 dll_* (15 designs); only the 3 sites it chose are known.
+DLLDEL_CLKI_PADS = {
+    "LCMXO2-1200": {(12, 12, 1): (12, 10, "A"), (12, 12, 0): (12, 8, "A"), (0, 12, 0): (0, 11, "C")},
+}

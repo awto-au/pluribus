@@ -368,7 +368,8 @@ def iol_fields(comp, dbroot, pc, rc, io_cells, dnet_to_lift=None):
     return out
 
 
-_IOL_PIN_FIXED = {"ODDRXE": {"OPOS": "D0", "ONEG": "D1", "CLK": "SCLK", "LSR": "RST"},
+_IOL_PIN_FIXED = {"DELAYE": {"PADDI": "A", "INDD": "Z", "DI": "Z"},
+                  "ODDRXE": {"OPOS": "D0", "ONEG": "D1", "CLK": "SCLK", "LSR": "RST"},
                   "IDDRXE": {"DI": "D", "IP": "Q0", "IN": "Q1", "CLK": "SCLK", "LSR": "RST"}}
 
 
@@ -543,7 +544,7 @@ def lifted_cells(pc, dbroot, resolve=None):
     return machxo2_cfgprims.cells(pc, dbroot, resolve=resolve)
 
 
-def hip_fields(comp, pc, dbroot=None, resolve=None, dnet_to_lift=None):
+def hip_fields(comp, pc, dbroot=None, resolve=None, dnet_to_lift=None, pad_net=None):
     # dbroot: bits.db defaults for config-block prims; resolve + dnet_to_lift: per-pin net check (#206)
     t = comp["type"]
     f = P.config_fields(comp["config"])
@@ -559,6 +560,8 @@ def hip_fields(comp, pc, dbroot=None, resolve=None, dnet_to_lift=None):
         dv = p.get("DIV", vendor_defaults(mode).get("DIV", "2.0"))
         out.append(cmp_val("HIP.CLKDIV.DIV", dv, have.get("DIV"), "decode"))
         return out
+    if t in ("DQSDLL", "DLLDEL"):
+        return dll_fields(comp, pc, dbroot, resolve, dnet_to_lift, f, pad_net)
     if t in _HIP:
         pref, pm, mod = _HIP[t]
         mode = f.get("MODE", mod)
@@ -589,6 +592,38 @@ def hip_fields(comp, pc, dbroot=None, resolve=None, dnet_to_lift=None):
         return clkprim_fields(comp, pc, f)
     # no lifter record, no decoded enum surfaced by the lift for this primitive
     return [rec(f"HIP.{t}.present", "LIFT_MISSING", f.get("MODE", t), None, "lift")]
+
+
+# DQSDLLC.FIN is not in the bitstream: coverage6 dll_def (FIN=100) and dll_fin25 (FIN=25) decode identically (#212).
+_DLL_NIB = {"DQSDLL": ("FIN",), "DLLDEL": ()}
+_DLL_PARAMS = {"DQSDLL": ("GSR", "LOCK_SENSITIVITY", "FORCE_MAX_DELAY"), "DLLDEL": ("DEL_ADJ", "DEL_VAL")}
+
+
+def dll_fields(comp, pc, dbroot, resolve, dnet_to_lift, f, pad_net=None):
+    """DQSDLLC / DLLDELC: cell presence, bitstream params, per-pin nets (lifters/machxo2_dll.py)."""
+    from lifters import machxo2_dll as D
+    t = comp["type"]
+    mode = f.get("MODE", "DQSDLLC" if t == "DQSDLL" else "DLLDELC")
+    _a, p, _t = segs(f.get(mode, ""))
+    dflt = vendor_defaults(mode)
+    recs = [r for r in D.cells(pc, resolve, dbroot, "LCMXO2-1200", "MachXO2", pad_net)
+            if r["name"] == comp["site"]]
+    if not recs:
+        return [rec(f"HIP.{t}.present", "LIFT_MISSING", comp["site"], None, "lift")]
+    cell = recs[0]
+    out = [rec(f"HIP.{t}.present", "MATCH", comp["site"], cell["name"], "lift")]
+    for k in _DLL_NIB[t]:
+        if k in p or k in dflt:
+            out.append(rec(f"HIP.{t}.{k}", "NOT_IN_BITSTREAM", p.get(k, dflt.get(k)), None, "decode"))
+    for k in _DLL_PARAMS[t]:
+        out.append(cmp_val(f"HIP.{t}.{k}", p.get(k, dflt.get(k)), cell["params"].get(k), "lift"))
+    if resolve and dnet_to_lift is not None:
+        for pin in sorted(set(comp["pins"]) | {k for k, v in cell["pins"].items() if v["net"]}):
+            x = net_rec("HIP.pin", f"{t}.{pin}", comp["pins"].get(pin), (cell["pins"].get(pin) or {}).get("net"),
+                        dnet_to_lift)
+            if x:
+                out.append(x)
+    return out
 
 
 # Diamond comp type -> vendor prim recorded by lifters/machxo2_clkprim.py

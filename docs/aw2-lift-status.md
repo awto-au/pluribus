@@ -37,7 +37,7 @@
 - Command: `python3.15t scripts/sim_no_ip.py --board boards/aw2-2d82auto --label V07 --config tmp/v7/FPGA_V07.bin.config [--run-us 60] [--tie-undriven 0|1]`
 - Hard IP in the bitstream: 1 EHXPLLJ (tile PT1), 1 EFB (SPI), 7 EBR. No OSC. DCC arcs are pass-through in the lift.
 - PLL: dividers decoded from the config (`pll_decode.py`), word = DIV-1, verified with Diamond builds (`scripts/pll_oracle.py`: I_DIV 3, FB_DIV 7, OP_DIV 5 match; OS/OS2/OS3 from the existing `ehxpllj_4out` target). Board: I=1, FB=10, OP/OS/OS2/OS3 = 2/4/8/2, INT_DIVD feedback.
-  - The only Fin that makes the output set cover the annotated spine rates {62.5, 125, 250} MHz is 50 MHz (unique): CLKOP 250, CLKOS 125, CLKOS2 62.5, CLKOS3 250.
+  - The only Fin that makes the output set cover the annotated spine rates {62.5, 125, 250} MHz is 25 MHz (unique; Fvco = Fin x CLKFB_DIV x CLKOS3_DIV / CLKI_DIV = 500 MHz, #213): CLKOP 250, CLKOS 125, CLKOS2 62.5, CLKOS3 250.
   - Output -> spine track is the board annotation (`board.toml [sim.pll_tracks]`), not recovered: global-wire routing is #109.
 - EFB model: `scripts/efb_open_model.v`, WISHBONE + SPI registers 0x54..0x5D, hardened SPI front end driven by the testbench. Register semantics are TN1205-modelled, not recovered or vendor-checked.
 - Testbench: PLL model drives the three primary clocks (before: all 125 MHz), SPI frames from `spi_registers.tsv` on the EFB, FPGA_nCS idle high (before: constant 0).
