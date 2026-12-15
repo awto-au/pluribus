@@ -3,7 +3,7 @@
 One RAMW slice (C) + two DPRAM slices (A, B) in a PLC tile are a DPR16X4C.  The pin table below is
 the Diamond oracle's (scripts/dpram_oracle.py, results in docs/lattice/machxo2/machxo2-diamond-oracle.md):
 
-  DI0..DI3  = wires A5..D5      WAD0..WAD3 = wires A4..D4      WRE = LSR2     WCK = CLK2
+  DI0..DI3  = wires A5..D5      WAD0..WAD3 = wires A4..D4      WRE = LSR2 (via WREMUX) WCK = CLK2
   RAD0..RAD3 = wires A..D of the DPRAM slices' LUT inputs (A0..D0, A1..D1, A2..D2, A3..D3: one net)
   DO0..DO3  = wires F0..F3      INITVAL nibble a = {B.K1, B.K0, A.K1, A.K0} bit a of the 16-bit INITs
 """
@@ -36,7 +36,12 @@ def cells(pc, resolve):
             pins[f"DI{i}"] = {"dir": "in", "net": resolve(r, c, _DI[i])}
             pins[f"WAD{i}"] = {"dir": "in", "net": resolve(r, c, _WAD[i])}
             pins[f"DO{i}"] = {"dir": "out", "net": resolve(r, c, _DO[i])}
-        pins["WRE"] = {"dir": "in", "net": resolve(r, c, "LSR2")}
+        # SLICEC.WREMUX default INV (bits.db): WRE = !LSR2; LSR2.LSRONMUX=0 forces LSR2 low (WRE tied 1).
+        inv = pc.slice_enum.get((r, c, "C"), {}).get("WREMUX", "INV") == "INV"
+        if pc.enums.get((r, c), {}).get("LSR2.LSRONMUX") == "0":
+            pins["WRE"] = {"dir": "in", "net": "1'b1" if inv else "1'b0"}
+        else:
+            pins["WRE"] = {"dir": "in", "net": resolve(r, c, "LSR2"), "inv": inv}
         pins["WCK"] = {"dir": "in", "net": resolve(r, c, "CLK2")}
         for i, letter in enumerate("ABCD"):
             cands = [resolve(r, c, f"{letter}{j}") for j in range(4)]
