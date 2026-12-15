@@ -1025,7 +1025,9 @@ class MachXO2Lift:
             dsu.union(fkey, fkey)          # ensure the root exists in the DSU
             const_by_root[dsu.find(fkey)] = "1'b1" if s == {"1"} else "1'b0"
 
-        named_const = set()   # still named on first use: keeps n<k> numbering (board name overlays key on it)
+        # Kept out of resolve(): folding them into LUT/CCU2 inputs makes the vendor tool constant-fold
+        # INITs (V07 prim LUT INIT 98.74% -> 95.52%).  Used for ODDR D inputs only (load.py).
+        absent_const = {}
         # A routed F output whose INIT word is absent holds the bits.db default 0xFFFF
         # (constant 1) in plain LUT mode: read from the bits, not inferred (#208).
         for (r, c, sl) in sorted((r, c, sl) for (r, c), t in pc.tile_type.items()
@@ -1039,10 +1041,9 @@ class MachXO2Lift:
                 fkey = pins.get("F") if pins else None
                 if fkey is None or fkey not in dsu.p or dsu.find(fkey) not in d.used_roots:
                     continue
-                const_by_root[dsu.find(fkey)] = "1'b1"
-                named_const.add(dsu.find(fkey))
+                absent_const[dsu.find(fkey)] = "1'b1"
 
-        d.const_by_root = const_by_root
+        d.const_by_root = {**const_by_root, **absent_const}
 
         def resolve(key, default):
             """Net name for key, a constant literal if the key resolves to a
@@ -1051,8 +1052,6 @@ class MachXO2Lift:
                 return default
             root = dsu.find(key)
             if root in const_by_root:
-                if root in named_const:
-                    net_of(key)
                 return const_by_root[root]
             return net_of(key)
 
