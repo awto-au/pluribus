@@ -384,7 +384,10 @@ def _walk_ff_chains(edges, ff_by_q_net):
     visited = set()
     chains  = []
 
-    for start_cell in ff_by_q_net:
+    # ff_by_q_net is keyed by q NET; edges / chains are keyed by CELL (#150)
+    ff_by_cell = {cell: (cell, clk, ce) for cell, clk, ce in ff_by_q_net.values()}
+
+    for start_cell in ff_by_cell:
         if start_cell in visited:
             continue
         # Only start from chain heads — cells that nothing else points into
@@ -393,8 +396,8 @@ def _walk_ff_chains(edges, ff_by_q_net):
         if start_cell not in edges:
             continue
 
-        src_clk = ff_by_q_net[start_cell][1]
-        src_ce  = ff_by_q_net[start_cell][2]
+        src_clk = ff_by_cell[start_cell][1]
+        src_ce  = ff_by_cell[start_cell][2]
 
         chain          = [start_cell]
         seen_in_chain  = {start_cell}

@@ -602,7 +602,7 @@ def load_cyclonev(label, config_path, device, pins_tsv=None, package=None):
             for ff in _dflt:
                 _kinds[ff["d_fault"]] = _kinds.get(ff["d_fault"], 0) + 1
             print(f"  FAULT: {len(_dflt)}/{n_ffs} FFs have an unresolved D "
-                  f"(tied to 1'b0): {_kinds}")
+                  f"(missing connection, ffs.d_fault): {_kinds}")
 
         # ── net_fanout (LUT inputs only — FF d/clk/ce/lsr are all None) ───
         fanout_rows = []
@@ -853,7 +853,7 @@ def load(label, config_path, pins_tsv, device, package, nets_tsv=None, fuzz=Fals
             for ff in _dflt:
                 _kinds[ff["d_fault"]] = _kinds.get(ff["d_fault"], 0) + 1
             print(f"  FAULT: {len(_dflt)}/{n_ffs} FFs have an unresolved D "
-                  f"(tied to 1'b0): {_kinds}")
+                  f"(missing connection, ffs.d_fault): {_kinds}")
 
         # ── LUTs ──────────────────────────────────────────────────────────────
         lut_rows = [{"bitstream": bs_id, "cell": lt["name"], "init": lt["init"],
@@ -1482,11 +1482,27 @@ def load(label, config_path, pins_tsv, device, package, nets_tsv=None, fuzz=Fals
                         schema.pad_map.c.bitstream == bs_id, schema.pad_map.c.row == rr,
                         schema.pad_map.c.col == cc, schema.pad_map.c.pio == letter)).scalar()
 
-                def _pad_net(rr, cc, letter):
-                    # fabric net on the pad's output joint node (JA<n>): the ODDR D0 input
-                    key = lift.pad_fabric_node(rr, cc, letter, "out")
+                def _pad_net(rr, cc, letter, direction):
+                    # net on the pad's joint node: JA<n> (out) = ODDR D0, JQ<n> (in) = IDDR D
+                    key = lift.pad_fabric_node(rr, cc, letter, direction)
                     if key is None or key not in design.dsu.p:
-                        return None
+                        if direction != "in":
+                            return None
+                        # Input pad feeding only an IOLOGIC (no JQ arc): give it a boundary net so the
+                        # recovered Verilog declares the port (IDDR D)
+                        pm = schema.pad_map
+                        row = conn.execute(select(pm.c.pin, pm.c.net_in).where(
+                            pm.c.bitstream == bs_id, pm.c.row == rr, pm.c.col == cc,
+                            pm.c.pio == letter)).first()
+                        if row is None:
+                            return None
+                        if row.net_in is None:
+                            bnet = f"pad_{row.pin}"
+                            conn.execute(_insert_or_ignore(schema.nets), [{"bitstream": bs_id, "name": bnet}])
+                            conn.execute(update(pm).where(pm.c.bitstream == bs_id, pm.c.pin == row.pin)
+                                         .values(net_in=bnet))
+                            return bnet
+                        return row.net_in
                     return design.net_name.get(design.dsu.find(key))
 
                 dd = machxo2_ioddr.cells(

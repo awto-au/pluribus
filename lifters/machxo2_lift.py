@@ -1149,15 +1149,19 @@ class MachXO2Lift:
                     # feeding D gives 1'b1, not the 1'b0 fall-through default).
                     net_or = resolve
 
-                    # Unresolved D = a missing connection (a fault).  The tie-0
-                    # fallback stays so the netlist still builds; d_fault names
+                    # Unresolved D = a missing connection (a fault); d_fault names
                     # the cause so it is counted, not hidden (#113).
                     d_fault = "DPRAM-write-unconnected" if dpram_wr_open else None
                     if d_default == "1'b0" and (dkey is None or not connected(dkey)):
                         d_fault = ("F-unconnected" if ff_d_source(senum, j) == "F"
                                    else "M-unconnected")
                     q_net = net_of(qkey)    # net numbering follows creation order
-                    d_net = net_or(dkey, d_default)
+                    if d_fault in ("F-unconnected", "M-unconnected"):
+                        # No source resolved: D is an explicit undriven net, never a
+                        # constant literal posing as recovered logic (#113).
+                        d_net = internal_net(("unresolved_d", r, c, sl, j))
+                    else:
+                        d_net = net_or(dkey, d_default)
                     # RESET register with D = constant 0 never changes; the vendor
                     # tool drops it, so a materialised one is a lost connection.
                     if (d_net == "1'b0" and d_fault is None and senum.get(

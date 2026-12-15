@@ -15,6 +15,7 @@ Usage
 """
 
 import argparse
+import json
 import os
 import re
 import sys
@@ -217,7 +218,7 @@ def load_data(conn, bs_id: int) -> dict:
     if "ebr" in off:
         ebr_cells, ebr_pins = [], {}
     hard_ip = [h for h in hard_ip if not (("pll" in off and h[1] == "EHXPLLJ")
-                                          or ("ddr" in off and h[1] in ("ODDRXE", "UNSUPPORTED"))
+                                          or ("ddr" in off and h[1] in ("ODDRXE", "IDDRXE", "UNSUPPORTED"))
                                           or ("dpram" in off and h[1] == "DPR16X4C")
                                           or ("ccu2" in off and h[1] == "CCU2D"))]
 
@@ -628,6 +629,10 @@ def emit_ports(data: dict, top_name: str) -> list[str]:
         seen_port_names.add(name)
         clk_entries.append((f"input  wire {name}", "PLL reference clock (CLKI)"))
 
+    for _n, pin, port, func in _efb_spi_pads(data):
+        seen_port_names.add(port)
+        pad_entries.append((f"inout  wire {port}", f"pin {pin}  EFB SPI pad {func} (hard-wired)"))
+
     n_ports = len(pad_entries) + len(clk_entries)
     idx = 0
 
@@ -903,6 +908,59 @@ def _efb_port(name: str) -> str:
     return name[1:] if name.startswith("J") else name
 
 
+# EFB user-SPI pads are hard-wired (not fabric arcs); function names from iodb pio_metadata.
+_EFB_SPI_PADS = (("SCK", "MCLK/CCLK"), ("MISO", "SO/SPISO"), ("MOSI", "SI/SISPI"))
+# EFB port -> (BB pin, role): SPI<x>O drives BB.I, SPI<x>EN drives BB.T (no inverter), SPI<x>I reads BB.O.
+_EFB_SPI_SUFFIX = (("O", "I"), ("EN", "T"), ("I", "O"))
+
+
+def _efb_spi_pads(data: dict) -> list[tuple[str, str, str, str]]:
+    """[(name, pin, top-level port, pad function)] when the decoded 0x72 block is SPI (else [])."""
+    if not any(c[1] == "SPI" for c in (data.get("efb_config") or [])) or not data.get("efb_ports"):
+        return []
+    dev = data["device"]
+    f = Path(__file__).resolve().parent / "device-db" / "MachXO2" / dev / "iodb.json"
+    if not f.exists():
+        return []
+    db = json.loads(f.read_text())
+    pin_of = {(v["row"], v["col"], v["pio"]): p for p, v in db["packages"].get(data["package"], {}).items()}
+    func_pin = {m["function"]: pin_of.get((m["row"], m["col"], m["pio"])) for m in db["pio_metadata"] if "function" in m}
+    labels = {str(r[0]): r[1] for r in data["pads"]}
+    resolved = {str(r[0]) for r in data["pads"] if r[2] in ("in", "out", "bidir") and (r[3] or r[4])}
+    out = []
+    for name, func in _EFB_SPI_PADS:
+        pin = func_pin.get(func)
+        if pin is None:
+            die(f"EFB SPI pad {func} has no pin on {dev} {data['package']}")
+        if str(pin) in resolved:
+            die(f"EFB SPI pad pin {pin} also has a fabric connection; unsupported")
+        lbl = _sanitise(labels.get(str(pin), "") or "")
+        out.append((name, str(pin), lbl if lbl not in ("", "_") else f"spi_{name.lower()}", func))
+    return out
+
+
+def _efb_spi_conns(data: dict) -> list[tuple[str, str]]:
+    """(EFB port, wire) for every SPI pad port; replaces whatever the lifted port table says."""
+    return [(f"SPI{n}{sfx}", f"efb_spi{n.lower()}_{sfx.lower()}")
+            for n, _pin, _port, _f in _efb_spi_pads(data) for sfx, _bb in _EFB_SPI_SUFFIX]
+
+
+def emit_efb_spi_pads(data: dict) -> list[str]:
+    """BB buffer per hard-wired SPI pad; T is driven straight from EN (an inverter makes TSMUX INV)."""
+    pads = _efb_spi_pads(data)
+    if not pads:
+        return []
+    lines = ["    // ── EFB SPI pads: BB per hard-wired pad; T = EN directly (no inverter) (#100)"]
+    for n, _pin, _port, _f in pads:
+        lines.append("    wire " + ", ".join(f"efb_spi{n.lower()}_{s.lower()}" for s, _b in _EFB_SPI_SUFFIX) + ";")
+    for n, pin, port, func in pads:
+        w = lambda s: f"efb_spi{n.lower()}_{s}"
+        lines.append(f"    BB bb_efb_spi{n.lower()} (.I({w('o')}), .T({w('en')}), .O({w('i')}), .B({port}));"
+                     f"  // EFB SPI pad pin {pin} ({func})")
+    lines.append("")
+    return lines
+
+
 def emit_efb_comment(data: dict) -> list[str]:
     """Comment block describing EFB port connections.
 
@@ -964,10 +1022,15 @@ def emit_efb_comment(data: dict) -> list[str]:
         lines.append(",\n".join(plist))
         lines.append("    ) efb_inst (")
         conns = []
+        spi = _efb_spi_conns(data)
+        spi_ports = {_efb_port(p) for p, _w in spi}
         for row in efb_ports:
             pn, net = row[0], row[1]
             d = row[2] if len(row) > 2 else None
+            if _efb_port(pn) in spi_ports:
+                continue
             conns.append((pn, resolve_net(net, net_name_map, const_net_map), d))
+        conns += [(p, w, "in" if p.endswith("I") else "out") for p, w in spi]
         wb = _pll_wb_efb_conns(data)
         for i, (pn, wire, d) in enumerate(conns):
             comma = "," if (i < len(conns) - 1 or wb) else ""
@@ -977,7 +1040,7 @@ def emit_efb_comment(data: dict) -> list[str]:
             lines.append(f"        .{pn}({wire}){',' if i < len(wb) - 1 else ' '} // PLL wishbone interface")
         lines.append("    );")
     lines.append("")
-    return lines
+    return emit_efb_spi_pads(data) + lines
 
 
 # Declared on the blackbox so attribute overrides on the instance elaborate.
@@ -1000,10 +1063,14 @@ def emit_efb_module(data: dict) -> list[str]:
     efb_ports = data.get("efb_ports") or []
     if not efb_ports:
         return []
+    spi_ports = {_efb_port(p): ("in" if p.endswith("I") else "out") for p, _w in _efb_spi_conns(data)}
+    efb_ports = [r for r in efb_ports if _efb_port(r[0]) not in spi_ports]
     ins = [r[0] for r in efb_ports if (r[2] if len(r) > 2 else None) == "in"]
     outs = [r[0] for r in efb_ports if (r[2] if len(r) > 2 else None) == "out"]
     unknown = [r[0] for r in efb_ports
                if (r[2] if len(r) > 2 else None) not in ("in", "out")]
+    ins += [p for p, d in spi_ports.items() if d == "in"]
+    outs += [p for p, d in spi_ports.items() if d == "out"]
     lines = [
         "",
         "// ── EFB black box ─────────────────────────────────────────────────────────",
@@ -1025,6 +1092,8 @@ def emit_efb_module(data: dict) -> list[str]:
         lines.append(d + ("," if i < len(decls) - 1 else ""))
     lines.append(");")
     lines.append("endmodule")
+    if _efb_spi_pads(data):
+        lines += ["", "(* blackbox *)", "module BB (input I, input T, output O, inout B);", "endmodule"]
     return lines
 
 
@@ -2474,7 +2543,7 @@ def emit_pll_modules(data: dict) -> list[str]:
 
 def emit_oddrs(data: dict) -> list[str]:
     """ODDRXE per IOLOGIC output DDR (issue #127); Q drives the pad via data["oddr_pad_q"]."""
-    cells = [h for h in data.get("hard_ip", []) if h[1] in ("ODDRXE", "UNSUPPORTED")]
+    cells = [h for h in data.get("hard_ip", []) if h[1] in ("ODDRXE", "IDDRXE", "UNSUPPORTED")]
     if not cells:
         return []
     rn = lambda net: resolve_net(net, data["net_name_map"], data["const_net_map"])
@@ -2485,6 +2554,23 @@ def emit_oddrs(data: dict) -> list[str]:
     for name, prim, params, pins, not_lifted in cells:
         for nl in not_lifted:
             lines.append(f"    // NOT LIFTED: {name}: {nl}")
+        if prim == "IDDRXE":
+            conns = []
+            for port in ("D", "SCLK", "RST"):
+                pin = pins[port]
+                ex = rn(pin["net"]) if pin.get("net") else "1'b0"
+                if pin.get("inv") and ex not in ("1'b0", "1'b1"):
+                    ex = f"~{ex}"
+                conns.append(f".{port}({ex})")
+            nid = name.lower()
+            for qp in ("Q0", "Q1"):
+                qn = pins[qp].get("net")
+                if qn:
+                    conns.append(f".{qp}({rn(qn)})")
+                else:
+                    lines.append(f"    // NOT LIFTED: {name}: {qp} unrouted (no decoded load)")
+            lines.append(f'    IDDRXE #(.GSR("{params["GSR"]}")) iddr_{nid} (' + ", ".join(conns) + ");")
+            continue
         if prim != "ODDRXE":
             continue
         conns = []
@@ -2507,12 +2593,18 @@ def emit_oddrs(data: dict) -> list[str]:
 
 
 def emit_oddr_modules(data: dict) -> list[str]:
-    if not any(h[1] == "ODDRXE" for h in data.get("hard_ip", [])):
-        return []
-    return ["", "// ODDRXE blackbox: vendor model is the Diamond MachXO2 simulation library ODDRXE.v",
-            "(* blackbox *)", 'module ODDRXE #(parameter GSR = "ENABLED") (',
-            "    input wire D0, input wire D1, input wire RST, input wire SCLK, output wire Q);",
-            "endmodule"]
+    out = []
+    if any(h[1] == "ODDRXE" for h in data.get("hard_ip", [])):
+        out += ["", "// ODDRXE blackbox: vendor model is the Diamond MachXO2 simulation library ODDRXE.v",
+                "(* blackbox *)", 'module ODDRXE #(parameter GSR = "ENABLED") (',
+                "    input wire D0, input wire D1, input wire RST, input wire SCLK, output wire Q);",
+                "endmodule"]
+    if any(h[1] == "IDDRXE" for h in data.get("hard_ip", [])):
+        out += ["", "// IDDRXE blackbox: vendor model is the Diamond MachXO2 simulation library IDDRXE.v",
+                "(* blackbox *)", 'module IDDRXE #(parameter GSR = "ENABLED") (',
+                "    input wire D, input wire RST, input wire SCLK, output wire Q0, output wire Q1);",
+                "endmodule"]
+    return out
 
 
 def emit_dprams(data: dict) -> list[str]:
