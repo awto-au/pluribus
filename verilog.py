@@ -1646,6 +1646,13 @@ def emit_ffs(data: dict) -> list[str]:
     # only once.  All associated always blocks still write to the shared reg.
     _declared_regs: set[str] = set()
     _n_vec = 0
+    # REGSET=SET FFs power up to 1: declaration initialiser (an `initial` would conflict in yosys).
+    _vec_init: dict[str, int] = {}
+    for _c, *_r in ffs:
+        _rid = reg_id(_c)
+        if is_set(_c) and _rid in _vec_ref:
+            _b, _i = _split_idx(_rid)
+            _vec_init[_b] = _vec_init.get(_b, 0) | (1 << (_i - _vec_bases[_b][1]))
     for cell, clk, ce, d, q, lsr in ffs:
         cell_ident  = reg_id(cell)
         base, _idx  = _split_idx(cell_ident)
@@ -1657,7 +1664,9 @@ def emit_ffs(data: dict) -> list[str]:
             _declared_regs.add(base)
             hi, lo = _vec_bases[base]
             _n_vec += 1
-            lines.append(f"    reg [{hi}:{lo}] {base} = 0;  // {hi - lo + 1}-bit reg  clk={clk_name}")
+            _w = hi - lo + 1
+            _iv = f"{_w}'h{_vec_init[base]:x}" if base in _vec_init else "0"
+            lines.append(f"    reg [{hi}:{lo}] {base} = {_iv};  // {_w}-bit reg  clk={clk_name}")
             continue
         if cell_ident in _declared_regs:
             continue
@@ -1669,15 +1678,9 @@ def emit_ffs(data: dict) -> list[str]:
         else:
             ce_part = f"  CE={ce_name}" if ce_name != "1'b1" else ""
             comment = f"  // clk={clk_name}{ce_part}"
-        lines.append(f"    reg {cell_ident} = 1'b0;{comment}")
+        lines.append(f"    reg {cell_ident} = {"1'b1" if is_set(cell) else "1'b0"};{comment}")
     if _n_vec:
         lines.append(f"    // ({_n_vec} multi-bit registers vectorised into buses)")
-    set_cells = [c for c, *_ in ffs if is_set(c) and not is_latch(c)]
-    if set_cells:
-        lines.append(f"    // {len(set_cells)} REGSET=SET FFs power up to 1")
-        lines.append("    initial begin")
-        lines += [f"        {reg_ref(c)} = 1'b1;" for c in set_cells]
-        lines.append("    end")
     lines.append("")
 
     # ── Stuck-at-reset FFs — collapsed by (clk, lsr) group ─────────────────
@@ -2866,8 +2869,10 @@ def emit_dprams(data: dict) -> list[str]:
         conns = []
         for port in ("DI3", "DI2", "DI1", "DI0", "WAD3", "WAD2", "WAD1", "WAD0", "WRE", "WCK",
                      "RAD3", "RAD2", "RAD1", "RAD0"):
-            net = (pins.get(port) or {}).get("net")
-            conns.append(".%s(%s)" % (port, rn(net) if net else "1'b0"))
+            pin = pins.get(port) or {}
+            net = pin.get("net")
+            e = rn(net) if net else "1'b0"
+            conns.append(".%s(%s)" % (port, f"~{e}" if pin.get("inv") and net else e))
         for port in ("DO3", "DO2", "DO1", "DO0"):
             net = (pins.get(port) or {}).get("net")
             e = rn(net) if net else None

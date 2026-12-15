@@ -459,9 +459,12 @@ def main():
     win_ns = phase_window_ns(items)
     stim = build_stim(phs, win_ns, ffs)
     frames = sim.spi_script(board_dir)
-    total_us = 5 + len(phs) * (win_ns / 1000 + 3 * len(phs[0][2])) + 50
+    # frame time = bytes x 8 bits x 2 half-periods (+ CS setup/hold), summed over both phases
+    frame_us = sum((len(b) * 16 + 6) * args.sck_half_ns / 1000 for fr in [f for _s, _p, f in phs] + [frames] for _l, b in fr)
+    total_us = 5 + len(phs) * win_ns / 1000 + frame_us + 50
     tb = sim.build_tb(pr["tb_gen"], pr["plan"], frames, 1000, pr["ff_names"], args.sck_half_ns,
                       extra_stim=stim, monitors=pad_monitors(pads))
+    tb = tb.replace("$dumpvars(0, aw2_tb);", "")   # VCD unused here; ~1 GB per 100 us otherwise
     (work / "tb.v").write_text(tb)
     if not sim.compile_sim(work, log):
         return 1
