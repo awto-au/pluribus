@@ -1,15 +1,68 @@
 {
+ "PIC_B0|1.2|PIOC.BASE_TYPE=OUTPUT_SSTL25_I;PIOC.DRIVE=LV_C;PIOC.PULLMODE=NONE": {
+  "dirs": [
+   "OUTPUT"
+  ],
+  "io_types": [
+   "LVCMOS12",
+   "LVCMOS18",
+   "LVCMOS33"
+  ],
+  "specimens": {
+   "LVCMOS12": "re_iostd_LVCMOS12_DOWN_d4",
+   "LVCMOS18": "od_LVCMOS18_d4",
+   "LVCMOS33": "od_LVCMOS33_d4"
+  }
+ },
+ "PIC_B0|1.2|PIOC.BASE_TYPE=OUTPUT_SSTL25_I;PIOC.DRIVE=LV_D;PIOC.OPENDRAIN=ON;PIOC.PULLMODE=NONE": {
+  "dirs": [
+   "OUTPUT"
+  ],
+  "io_types": [
+   "LVCMOS12",
+   "LVCMOS18",
+   "LVCMOS33"
+  ],
+  "specimens": {
+   "LVCMOS12": "re_iostd_LVCMOS12_DOWN_d8",
+   "LVCMOS18": "od_LVCMOS18_d8",
+   "LVCMOS33": "od_LVCMOS33_d8"
+  }
+ },
  "PIC_B0|1.8|PIOC.BASE_TYPE=OUTPUT_SSTL25_I;PIOC.DRIVE=LV_G;PIOC.OPENDRAIN=ON;PIOC.PULLMODE=NONE": {
   "dirs": [
    "OUTPUT"
   ],
   "io_types": [
    "LVCMOS12",
-   "LVCMOS15"
+   "LVCMOS15",
+   "LVCMOS18",
+   "LVCMOS33"
   ],
   "specimens": {
    "LVCMOS12": "re_iostd_LVCMOS12_DOWN_d12",
-   "LVCMOS15": "re_iostd_LVCMOS15_DOWN_d12"
+   "LVCMOS15": "re_iostd_LVCMOS15_DOWN_d12",
+   "LVCMOS18": "od_LVCMOS18_d12",
+   "LVCMOS33": "od_LVCMOS33_d12"
+  }
+ },
+ "PIC_B0|2.5|PIOC.BASE_TYPE=OUTPUT_SSTL25_I;PIOC.DRIVE=LV_H;PIOC.OPENDRAIN=ON;PIOC.PULLMODE=NONE": {
+  "dirs": [
+   "OUTPUT"
+  ],
+  "io_types": [
+   "LVCMOS12",
+   "LVCMOS15",
+   "LVCMOS18",
+   "LVCMOS33",
+   "LVTTL33"
+  ],
+  "specimens": {
+   "LVCMOS12": "re_iostd_LVCMOS12_DOWN_d16",
+   "LVCMOS15": "re_iostd_LVCMOS15_DOWN_d16",
+   "LVCMOS18": "re_iostd_LVCMOS18_DOWN_d16",
+   "LVCMOS33": "od16_LVCMOS33_d16",
+   "LVTTL33": "od16_LVTTL33_d16"
   }
  },
  "PIC_B0|None|PIOA.BASE_TYPE=OUTPUT_MIPI;PIOA.DRIVE=8;PIOA.PULLMODE=NONE": {
@@ -320,25 +373,6 @@
   "specimens": {
    "LVCMOS33": "re_iostd_LVCMOS33_UP_d8",
    "LVTTL33": "re_iostd_BLVDS25_UP_d8"
-  }
- },
- "PIC_B0|None|PIOC.BASE_TYPE=OUTPUT_SSTL25_I;PIOC.OPENDRAIN=ON;PIOC.PULLMODE=NONE": {
-  "dirs": [
-   "OUTPUT"
-  ],
-  "io_types": [
-   "LVCMOS12",
-   "LVCMOS15",
-   "LVCMOS18",
-   "LVCMOS33",
-   "LVTTL33"
-  ],
-  "specimens": {
-   "LVCMOS12": "re_iostd_LVCMOS12_DOWN_d16",
-   "LVCMOS15": "re_iostd_LVCMOS15_DOWN_d16",
-   "LVCMOS18": "re_iostd_LVCMOS18_DOWN_d16",
-   "LVCMOS33": "od16_LVCMOS33_d16",
-   "LVTTL33": "od16_LVTTL33_d16"
   }
  },
  "PIC_L0_VREF3|None|PIOA.BASE_TYPE=OUTPUT_MIPI;PIOA.DRIVE=8;PIOA.PULLMODE=NONE": {

@@ -157,6 +157,40 @@ def bank_vccio(enums, tile_type, row, col):
     return None
 
 
+# LCMXO2-1200 bottom edge: the bank tile (PIC_B_DUMMY_VREF) tells 2.5 V from 3.3 V (F5B14). Left/top/right
+# tile types encode 2.5 == 3.3 == NONE, so there "no VCCIO decoded" is not evidence of 3.3 V (#204).
+# A 3.3 V bank sets no bits, so its tile is absent from the decoded config: test the pad's own tile type.
+def bank_vccio_exact(enums, tile_type, row, col):
+    """bank_vccio(), but "3.3" for a bottom-edge (PIC_B*) pad whose bank sets no VCCIO bits."""
+    v = bank_vccio(enums, tile_type, row, col)
+    if v is None and str(tile_type.get((row, col), "")).startswith("PIC_B"):
+        return "3.3"
+    return v
+
+
+def _resolve_33_diff(corrected, vccio):
+    """3.3 V bank: OUTPUT_MLVDS25E at DRIVE 16 is DRIVE 16's bits on the LVCMOS33D pattern (#204)."""
+    if vccio != "3.3":
+        return
+    for key in [k for k in corrected if k == "BASE_TYPE" or k.endswith(".BASE_TYPE")]:
+        pio = key[:-len("BASE_TYPE")]
+        if corrected[key].endswith("_MLVDS25E") and corrected.get(pio + "DRIVE") == "16":
+            corrected[key] = corrected[key][:-len("MLVDS25E")] + "LVCMOS33D"
+
+
+# OPENDRAIN=ON pads: Diamond encodes DRIVE 16 as bank 2.5 V + code LV_H, LVCMOS25 DRIVE 24 as bank 3.3 V + code LV_I
+# (14/14 and 1/1 specimens; OD at DRIVE 4/8/12 sits in the 1.2/1.8 V bank codes, bits differ per drive).
+_OD_DRIVE = {"2.5": {"LV_H": "16"}, "3.3": {"LV_I": "24"}}
+
+
+def _resolve_od_drive(corrected, vccio):
+    table = _OD_DRIVE.get(vccio)
+    for key in [k for k in corrected if table and (k == "DRIVE" or k.endswith(".DRIVE"))]:
+        od = corrected.get(key[:-len("DRIVE")] + "OPENDRAIN")
+        if od == "ON" and corrected[key] in table:
+            corrected[key] = table[corrected[key]]
+
+
 def _resolve_lv_drive(corrected, vccio):
     """Rewrite low-voltage drive codes to (BASE_TYPE=OUTPUT_LVCMOS1x, DRIVE=n) for each PIO in the dict."""
     table = _LV_DRIVE.get(vccio)
@@ -204,6 +238,8 @@ def _correct_pio_iostandard(pio_enums: "dict[str, str]", vccio=None) -> "dict[st
     corrected = dict(pio_enums)
     if vccio:
         _resolve_lv_drive(corrected, vccio)
+        _resolve_33_diff(corrected, vccio)
+        _resolve_od_drive(corrected, vccio)
     # Handle both "PIOA.PULLMODE" (full-key form from pc.enums) and
     # plain "PULLMODE" (per-PIO-slice form from fpga_iomap parse_config).
     found_full_key_form = False

@@ -30,3 +30,15 @@ Timings are wall time under that load; re-measure before relying on them.
 ## Proposed `--fast` (not implemented)
 
 - None worth the accuracy cost found: the large costs (graph build, rebuilds) were removed without touching coverage.
+
+## MachXO2 Diamond-oracle gate (#211)
+
+Conditions: 2026-12-16 00:00-01:00 AEDT, 16 cores, load 8-25 from ~11 agents, python3.15t, 4 worker threads per compare.
+Harness: `scripts/gate_profile.py` (log `tmp/logs/gate_profile.log`); phase line `[compare] phases` in `tmp/logs/machxo2_oracle_compare.log`.
+
+- One compare is CPU-bound, not RAM-bound: `old` (2779 designs) tree RSS 0.33 GB, 1089 cpu-s, 3.6 cores busy; the other 8 sets 0.28-0.35 GB.
+- `old` thread-seconds by phase: bitstream decode 866, lift 311, scoring (pips/nets/sites/gkey/rollup/write) ~16. Oracle report parse is already cached in oracle.json.
+- Wall of a full 9-set gate was queue wait: baseline at 4f382abb0 took 75 min wall (23:44-00:59) for about 5.4 min of compute, because each set took the exclusive heavy lock and flock is not FIFO.
+- Changes: compare takes `shared_lock` (0.5 GB lease, max 3 concurrent compares) instead of `heavy_lock`; per-design cache (`scripts/gate_cache.py`, `tmp/gatecache`): decode keyed on bit + decoder closure + tile db, full result keyed on oracle.json + bit + import closure + data; `heavy_lock` is FIFO with a short lane; Diamond builds are shared jobs (0.5 GB lease; 6 s build, +0.33 GB peak).
+- Gate compute (sum of per-set run, excl. queue wait and ~5 s start-up per set): cold 313 s, lifter change (decode cache hit) 105 s, nothing changed 9 s.
+- Results identical to baseline: every pip/net/site-field/gkey count equal in all 9 sets (`machxo2_gate.py --diff`). Summary `pip_detail` top-25 now ties by name (was arrival order).

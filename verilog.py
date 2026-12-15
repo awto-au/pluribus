@@ -2883,8 +2883,10 @@ def emit_dprams(data: dict) -> list[str]:
         conns = []
         for port in ("DI3", "DI2", "DI1", "DI0", "WAD3", "WAD2", "WAD1", "WAD0", "WRE", "WCK",
                      "RAD3", "RAD2", "RAD1", "RAD0"):
-            net = (pins.get(port) or {}).get("net")
-            conns.append(".%s(%s)" % (port, rn(net) if net else "1'b0"))
+            pin = pins.get(port) or {}
+            net = pin.get("net")
+            e = rn(net) if net else "1'b0"
+            conns.append(".%s(%s)" % (port, f"~{e}" if pin.get("inv") and net else e))
         for port in ("DO3", "DO2", "DO1", "DO0"):
             net = (pins.get(port) or {}).get("net")
             e = rn(net) if net else None

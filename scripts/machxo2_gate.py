@@ -7,7 +7,8 @@
 Sets: old = diamond-fuzz (2779), constructs, coverage, globals (multi-clock / secondary-control designs),
 coverage2 (scripts/machxo2_coverage_specimens.py: corners, H06/V06 spans, edge stubs, IOLOGIC).
 Per-set summaries land in tmp/ocmp/<tag>/<set>.json. Headline counts every non-MATCH as a fault.
-Each set is one machxo2_oracle_compare.py run (it holds the heavy lock and the RAM gate itself).
+Each set is one machxo2_oracle_compare.py run (a shared lease, not the exclusive heavy lock; --cache reuses
+unchanged per-design results, scripts/gate_cache.py).
 """
 import argparse
 import glob
@@ -30,6 +31,8 @@ DIRS = {
     "globals2": ("corpus/machxo2/globals2",) * 2,
     "coverage4": ("corpus/machxo2/coverage4",) * 2,
     "coverage5": ("corpus/machxo2/coverage5",) * 2,
+    "coverage6": ("corpus/machxo2/coverage6",) * 2,
+    "coverage7": ("corpus/machxo2/coverage7",) * 2,
 }
 DEVICE = "LCMXO2-1200"
 
@@ -163,6 +166,8 @@ def main():
     ap.add_argument("--sets", nargs="*", default=list(DIRS))
     ap.add_argument("--old-targets", help="dir holding the old fuzz targets' impl1/*.bit (untracked; "
                     "a worktree lacks them: point at the main checkout)")
+    ap.add_argument("--no-cache", action="store_true",
+                    help="recompute every design (default reuses results whose design, code and data inputs are unchanged: tmp/gatecache)")
     ap.add_argument("--diff", nargs=2, metavar=("A", "B"))
     a = ap.parse_args()
     if a.diff:
@@ -178,7 +183,7 @@ def main():
             tdir = a.old_targets
         cmd = [sys.executable, os.path.join(REPO, "scripts", "machxo2_oracle_compare.py"),
                "--targets-dir", os.path.join(REPO, tdir), "--out", os.path.join(REPO, out),
-               "--workers", str(a.workers)]
+               "--workers", str(a.workers)] + ([] if a.no_cache else ["--cache"])
         with open(os.path.join(od, n + ".log"), "w") as fh:
             rc = subprocess.run(cmd, stdout=fh, stderr=subprocess.STDOUT).returncode
         if rc:

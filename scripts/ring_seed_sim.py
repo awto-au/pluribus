@@ -1,8 +1,8 @@
 #!/usr/bin/env python3.15t
 """Prove the V07 AFE ring is seeded (#208): extract its FF blocks from a lifted V07.v and
 simulate with iverilog.  Usage: ring_seed_sim.py <V07.v>  (log: tmp/logs/ring_seed_sim.log)
-Ring = every FF in the two always blocks with LSR=spec_reg_r7c13_q_4, CE in
-{spec_adc_ddr_r5c2_Bk1, spec_buf_n858}.  PASS = exactly one stage high after reset and the
+Ring = every FF in the clock-enabled always blocks with LSR=spec_reg_r7c13_q_4; each block's CE
+net (name varies with the board net TSV) is driven from one free `ce`.  PASS = exactly one stage high after reset and the
 token visits all 32 stages, one shift per enabled clock."""
 import re, subprocess, sys
 from pathlib import Path
@@ -11,16 +11,17 @@ src = Path(sys.argv[1]).read_text()
 log = REPO / "tmp/logs/ring_seed_sim.log"
 log.parent.mkdir(parents=True, exist_ok=True)
 blocks = re.findall(
-    r"// \d+ FFs — clk=spec_clk_main  CE=(?:spec_adc_ddr_r5c2_Bk1|spec_buf_n858)  LSR=spec_reg_r7c13_q_4\n"
+    r"// \d+ FFs — clk=spec_clk_main  CE=(\S+)  LSR=spec_reg_r7c13_q_4\n"
     r"(    always @\(posedge spec_clk_main\) begin\n.*?\n    end\n)", src, re.S)
-body = "".join(blocks)
+ces = sorted({ce for ce, _ in blocks})
+body = "".join(b for _, b in blocks)
 regs = sorted(set(re.findall(r"(spec_reg_r\d+c\d+_\d+) <=", body)))
 assert len(regs) == 32, len(regs)
 init = {r: re.search(rf"reg {r} = (1'b[01]);", src).group(1) for r in regs}
 body = re.sub(r"spec_reg_(r\d+c\d+)_q_(\d+)", r"spec_reg_\1_\2", body)
 body = body.replace("spec_reg_r7c13_4", "spec_reg_r7c13_q_4")   # LSR net stays a free input
 tb = ["module t; reg clk=0, lsr=0, ce=1;",
-      "wire spec_clk_main=clk, spec_reg_r7c13_q_4=lsr, spec_adc_ddr_r5c2_Bk1=ce, spec_buf_n858=ce;"]
+      "wire spec_clk_main=clk, spec_reg_r7c13_q_4=lsr, " + ", ".join(f"{c}=ce" for c in ces) + ";"]
 tb += [f"reg {r} = {init[r]};" for r in regs]
 tb += [body, "wire [31:0] v = {" + ",".join(regs) + "};",
        "integer i, hit=0; reg [31:0] seen=0;", "always #5 clk=~clk;",

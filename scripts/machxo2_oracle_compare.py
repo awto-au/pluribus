@@ -29,6 +29,7 @@ SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, SCRIPTS)
 sys.path.insert(0, os.path.dirname(SCRIPTS))
 import heavy_guard  # noqa: E402
+import gate_cache  # noqa: E402
 import toolchain  # noqa: E402
 import diamond_oracle_parse as P  # noqa: E402
 from db_overrides import mux_corrections  # noqa: E402
@@ -285,7 +286,7 @@ class Ctx:
 
 # PIO-internal wires: the lifter's pad node is JQ/JA, so these never enter its DSU.
 _GL = re.compile(r"^(HPBX|VPRX|HPSX|VPTX)\d+$")
-_PAD_INTERNAL = re.compile(r"^(JPADD[IO][A-D](_PIO)?|PADD[IO][A-D]_PIO|JDI[A-D]|JPADDI\d)$")
+_PAD_INTERNAL = re.compile(r"^(JPADD[IOT][A-D](_PIO)?|PADD[IOT][A-D]_PIO|JDI[A-D]|JPADDI\d)$")
 # IOLOGIC/PIO bel pin wires: Diamond places them in the pad column/row (R9C0_DIB_IOLOGIC)
 _PAD_BEL = re.compile(r"^[A-Z0-9]*_[A-Z]*(IOLOGIC|PIO)$")
 # bit-less pad clock-mux wire: Diamond names it in the pad column/row (R6C0_JINCK0), prjtrellis in the edge tile
@@ -304,6 +305,25 @@ _GFAM = {k: re.compile(v) for k, v in {
     "EBRG": r"^EBRG\dCLK\d$", "ECLKCIB": r"^J?ECLKCIB[TB]\d$", "TECLK": r"^TECLK\d$", "BECLK": r"^BECLK\d$", "ECLKBRIDGE": r"^CLK\d_\d_ECLKBRIDGECS$",
     "VPRX": r"^VPRX\d\d00$|^VPRXCLKI\d$", "HPSX": r"^HPSX\d\d00$",
     "VPTX": r"^VPTX\d\d00$", "HPBX": r"^HPBX\d\d00$", "DCC": r"^CLK[IO]\d[TB]?_DCC$"}.items()}
+
+
+CACHE = {"fp": None, "dec_fp": None, "set": None}   # set by main(--cache): fingerprints (full / decode only), set name
+PHASES = Counter()      # phase -> summed thread seconds across targets (log only)
+_PH_LOCK = threading.Lock()
+
+
+class _Phases:
+    def __init__(self):
+        self.t, self.acc = time.monotonic(), Counter()
+
+    def mark(self, name):
+        now = time.monotonic()
+        self.acc[name] += now - self.t
+        self.t = now
+
+    def flush(self):
+        with _PH_LOCK:
+            PHASES.update(self.acc)
 
 
 def ctx():
@@ -429,8 +449,8 @@ def extra_site_fields(C, O, pc, design, dnet_to_lift, res):
                     continue
                 prc = pads[comp["site"]]
                 fl = XF.pio_fields(comp, dbroot, pc, prc, lambda en: ML._correct_pio_iostandard(
-                    en, ML.bank_vccio(pc.enums, pc.tile_type, prc[0], prc[1])),
-                    lambda pc_, r_, c_: ML.bank_vccio(pc_.enums, pc_.tile_type, r_, c_))
+                    en, ML.bank_vccio_exact(pc.enums, pc.tile_type, prc[0], prc[1])),
+                    lambda pc_, r_, c_: ML.bank_vccio_exact(pc_.enums, pc_.tile_type, r_, c_))
             elif t.endswith("IOLOGIC"):
                 rc = pio_of.get((comp["tile"], comp["site"][-1]))
                 if rc is None:
@@ -555,19 +575,46 @@ def cell_pin_index(C, O, pc, design):
 
 
 def compare_target(target, targets_dir, out_root):
+    PH = _Phases()
     C = ctx()
     L = C.L
+    PH.mark("ctx")
     od = os.path.join(out_root, target)
+    bit = os.path.join(targets_dir, target, "impl1", "fuzz_impl1.bit")
+    ckey = None
+    if CACHE["fp"]:
+        ckey = gate_cache.design_key(CACHE["fp"], os.path.join(od, "oracle.json"), bit)
+        hit = gate_cache.get(CACHE["set"], target, ckey)
+        if hit:
+            with open(os.path.join(od, "decoded.config"), "w") as fh:
+                fh.write(hit["config"])
+            with open(os.path.join(od, "compare.json.tmp"), "w") as fh:
+                fh.write(hit["compare"])
+            os.replace(os.path.join(od, "compare.json.tmp"), os.path.join(od, "compare.json"))
+            PH.mark("cache_hit")
+            PH.flush()
+            return json.loads(hit["compare"])
     with open(os.path.join(od, "oracle.json")) as fh:
         O = json.load(fh)
-    bit = os.path.join(targets_dir, target, "impl1", "fuzz_impl1.bit")
-    text, _pb, _bram = native_config.config_from_file(
-        bit, device=DEVICE, db_root=os.environ["TRELLIS_DBROOT"])
+    dkey = dhit = None
+    if CACHE["dec_fp"]:     # decode depends on the bitstream + decoder code + tile db only, not on the lifter
+        dkey = gate_cache.design_key(CACHE["dec_fp"], bit)
+        dhit = gate_cache.get("_decode", target, dkey)
+    if dhit:
+        text = dhit["config"]
+    else:
+        text, _pb, _bram = native_config.config_from_file(
+            bit, device=DEVICE, db_root=os.environ["TRELLIS_DBROOT"])
+        if dkey:
+            gate_cache.put("_decode", target, dkey, {"config": text})
     cfg_path = os.path.join(od, "decoded.config")
     with open(cfg_path, "w") as fh:
         fh.write(text)
+    PH.mark("decode")
     pc = L.parse_config(cfg_path)
+    PH.mark("parse_config")
     design = L.recover_netlist(pc)
+    PH.mark("lift")
     dsu = design.dsu
 
     res = {"target": target, "schema_version": 1, "sites": [], "pips": Counter(),
@@ -757,6 +804,7 @@ def compare_target(target, targets_dir, out_root):
             return "ORACLE_ONLY", "turnaround_different_node"
         return None
 
+    PH.mark("wire_map+cfg_arcs")
     # ---- pips ---------------------------------------------------------------
     fcomp = getattr(L, "fixed_comp", {})
     cpin, plls, refcs = cell_pin_index(C, O, pc, design)
@@ -908,6 +956,7 @@ def compare_target(target, targets_dir, out_root):
             if len(res["lift_only_arcs"]) < 50:
                 res["lift_only_arcs"].append(list(arc))
 
+    PH.mark("pips")
     # ---- nets ---------------------------------------------------------------
     root_nets = defaultdict(set)
     net_roots = {}
@@ -977,6 +1026,7 @@ def compare_target(target, targets_dir, out_root):
         if len(roots) == 1:
             dnet_to_lift[name] = design.net_name.get(next(iter(roots)))
 
+    PH.mark("nets")
     # ---- sites --------------------------------------------------------------
     luts = {lt["name"]: lt for lt in design.luts}
     ccu_by_name = {cc["name"]: cc for cc in design.ccu2}
@@ -1108,6 +1158,7 @@ def compare_target(target, targets_dir, out_root):
                              "fields": fields})
     extra_site_fields(C, O, pc, design, dnet_to_lift, res)
 
+    PH.mark("sites")
     # ---- gkey workarounds ---------------------------------------------------
     split_nets = {n["net"] for n in res["nets"] if n["lift_classes"] > 1}
     dwire_net = {}
@@ -1156,6 +1207,7 @@ def compare_target(target, targets_dir, out_root):
                                 "diamond_net_rewritten": gk_net,
                                 "verdict": v, "why": why})
 
+    PH.mark("gkey")
     # ---- global-clock families (#109) ------------------------------------
     fam_nets = defaultdict(set)
     fam = defaultdict(lambda: {"arcs": 0, "nets_touched": 0, "nets_split": 0,
@@ -1179,6 +1231,7 @@ def compare_target(target, targets_dir, out_root):
                         fam[k]["regclk_broken"] += 1
     res["global_families"] = {k: dict(v) for k, v in fam.items()}
 
+    PH.mark("global_families")
     # ---- roll-up ------------------------------------------------------------
     fc = Counter()
     for s in res["sites"]:
@@ -1195,10 +1248,18 @@ def compare_target(target, targets_dir, out_root):
     res["wire_classes_missing"] = dict(res["wire_classes_missing"])
     res["lift"] = {"luts": len(design.luts), "ffs": len(design.ffs),
                    "nets": len(design.all_nets), "config_arcs": len(pc.arcs)}
+    PH.mark("rollup")
     tmp = os.path.join(od, "compare.json.tmp")
     with open(tmp, "w") as fh:
         json.dump(res, fh, indent=1, sort_keys=True, default=list)
     os.replace(tmp, os.path.join(od, "compare.json"))
+    PH.mark("write")
+    if ckey:
+        with open(os.path.join(od, "compare.json")) as fh:
+            cj = fh.read()
+        gate_cache.put(CACHE["set"], target, ckey, {"config": text, "compare": cj})
+    PH.mark("cache_put")
+    PH.flush()
     return res
 
 
@@ -1210,6 +1271,8 @@ def main():
                     default=os.path.join(REPO, "corpus", "machxo2", "diamond-fuzz"))
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--only", nargs="*")
+    ap.add_argument("--cache", action="store_true",
+                    help="reuse per-design results whose inputs (design files, code, data) are unchanged (scripts/gate_cache.py)")
     args = ap.parse_args()
     args.out = os.path.abspath(args.out)
     os.makedirs(os.path.dirname(LOG_PATH), exist_ok=True)
@@ -1223,6 +1286,19 @@ def main():
                f"machxo2_construct_build.py --dir <set dir>")
     class _L:      # heavy_guard wants a logger
         info = staticmethod(lambda fmt, *a: log(fmt % a))
+    if args.cache:
+        dbr = os.environ["TRELLIS_DBROOT"]
+        CACHE["fp"] = gate_cache.code_fingerprint(
+            os.path.abspath(__file__),
+            data_paths=(os.path.join(dbr, "devices.json"), os.path.join(dbr, "MachXO2"),
+                        "tests/baselines/machxo2_pio_identity.json",
+                        os.path.join(toolchain.diamond_root(), "cae_library", "synthesis", "verilog", "machxo2.v")),
+            env_names=("PLURIBUS_TRELLIS_BACKEND", "PLURIBUS_IMMORTAL", "TRELLIS_DBROOT"))
+        CACHE["dec_fp"] = gate_cache.code_fingerprint(
+            os.path.join(SCRIPTS, "native_config.py"),
+            data_paths=(os.path.join(dbr, "devices.json"), os.path.join(dbr, "MachXO2")),
+            env_names=("PLURIBUS_IMMORTAL", "TRELLIS_DBROOT"))
+        CACHE["set"] = os.path.basename(args.out.rstrip("/"))
     heavy_guard.wait_available(_L, "oracle compare")   # #111: absolute free-RAM gate
     log(f"[compare] {len(targets)} targets, {args.workers} workers")
     q = queue.Queue()
@@ -1253,12 +1329,16 @@ def main():
 
     t0 = time.monotonic()
     ths = [threading.Thread(target=worker) for _ in range(args.workers)]
-    with heavy_guard.heavy_lock("machxo2_oracle_compare", _Log):
+    # RAM is not the limit (0.33 GB); CPU is: one compare busies 3.6 cores, so cap concurrent compares (#211)
+    with heavy_guard.shared_lock("machxo2_oracle_compare", _Log, heavy_guard.JOB_GB["machxo2_oracle_compare"],
+                                 max_same_name=int(os.environ.get("PLURIBUS_COMPARE_MAX", "3"))):
+        t_run = time.monotonic()
         for th in ths:
             th.start()
         for th in ths:
             th.join()
 
+    results.sort(key=lambda r: r["target"])   # worker completion order must not reach the summary
     summ = {"targets": len(results),
             "status": dict(Counter(r["status"] for r in results)),
             "failed": sorted((r["target"], r["error"]) for r in results
@@ -1283,7 +1363,8 @@ def main():
     for r in results:
         for k, v in r.get("pip_detail", {}).items():
             det[k].update(v)
-    summ["pip_detail"] = {k: dict(v.most_common(25)) for k, v in sorted(det.items())}
+    summ["pip_detail"] = {k: dict(sorted(v.items(), key=lambda kv: (-kv[1], kv[0]))[:25])
+                          for k, v in sorted(det.items())}   # ties broken by name, not arrival order
     # targets per non-MATCH verdict, for follow-up
     by = defaultdict(list)
     for r in results:
@@ -1294,8 +1375,9 @@ def main():
                     by[f"{key}/{k}"].append(r["target"])
     summ["example_targets"] = {k: sorted(v)[:15] for k, v in sorted(by.items())}
     with open(os.path.join(args.out, "_compare_summary.json"), "w") as fh:
-        json.dump(summ, fh, indent=1)
-    log(f"[compare] done in {time.monotonic() - t0:.1f}s: {summ['status']}")
+        json.dump(summ, fh, indent=1, sort_keys=True)
+    log(f"[compare] done in {time.monotonic() - t0:.1f}s (queue wait {t_run - t0:.1f}s, run {time.monotonic() - t_run:.1f}s): {summ['status']}")
+    log("[compare] phases (thread-seconds): " + " ".join(f"{k}={v:.1f}" for k, v in PHASES.items()))
     for key in ("pips", "net_verdicts", "gkey_verdicts", "site_field_verdicts"):
         log(f"[compare] {key}: {summ[key]}")
     for k, v in summ["global_nets"].items():
@@ -1325,7 +1407,7 @@ def main():
                                  "rate_pct": round(100.0 * ok / tot, 1) if tot else None}
         log(f"[compare] HEADLINE {cls}* {ok}/{tot} {dict(c)}")
     with open(os.path.join(args.out, "_compare_summary.json"), "w") as fh:
-        json.dump(summ, fh, indent=1)
+        json.dump(summ, fh, indent=1, sort_keys=True)
 
 
 if __name__ == "__main__":
