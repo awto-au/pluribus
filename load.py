@@ -1558,6 +1558,13 @@ def load(label, config_path, pins_tsv, device, package, nets_tsv=None, fuzz=Fals
                     conn.execute(insert(schema.hard_ip).values(
                         bitstream=bs_id, name=h["name"], prim=h["prim"], params=h["params"],
                         pins=h["pins"], not_lifted=h["not_lifted"]))
+                from lifters import machxo2_dll
+                for h in machxo2_dll.cells(
+                        pc, lambda rr, cc, w: resolve_net(design, lift, rr, cc, w), dbroot, device,
+                        pad_net=lambda rr, cc, lt: _pad_net(rr, cc, lt, "in")):
+                    conn.execute(insert(schema.hard_ip).values(
+                        bitstream=bs_id, name=h["name"], prim=h["prim"], params=h["params"],
+                        pins=h["pins"], not_lifted=h["not_lifted"]))
                 from lifters import machxo2_cfgprims
                 for h in machxo2_cfgprims.cells(
                         pc, dbroot, resolve=lambda rr, cc, w: resolve_net(design, lift, rr, cc, w)):
