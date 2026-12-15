@@ -33,6 +33,7 @@ import toolchain  # noqa: E402
 import diamond_oracle_parse as P  # noqa: E402
 from db_overrides import mux_corrections  # noqa: E402
 from machxo2_diamond_oracle import REPO, _Log  # noqa: E402
+from native_trellis.globalise import chip_prefix  # noqa: E402
 import heavy_guard  # noqa: E402
 
 os.environ.setdefault("TRELLIS_DBROOT", toolchain.trellis_dbroot())
@@ -44,6 +45,7 @@ DEVICE = "LCMXO2-1200"
 # Diamond site/wire column -> prjtrellis routing-graph column (devices.json
 # col_bias; verified per target: every Diamond slice site must hold a decoded slice).
 COL_BIAS = 1
+_DEV_PFX = re.compile(r"^(?:256|640|1200|1300|2000|2100|4000|4300D?|6900|7000|9400D?)_")
 _log_lock = threading.Lock()
 
 
@@ -239,6 +241,9 @@ class Ctx:
     def gkey_branch(self, row, col, name):
         """Which gkey() path a tile-local name takes (mirrors its conditions)."""
         L = self.L
+        mp = _DEV_PFX.match(name)
+        if mp and mp.group(0) != chip_prefix(DEVICE):
+            return "plain"      # another device's variant of a shared-bit arc: not an arc of this die
         g = self.rg.globalise_net(row, col, name)
         if g.loc.x >= 0 and g.loc.y >= 0:
             if g.loc.y in (0, self.max_row):
@@ -274,7 +279,7 @@ class Ctx:
 
 
 # PIO-internal wires: the lifter's pad node is JQ/JA, so these never enter its DSU.
-_GL = re.compile(r"^(HPBX|VPRX|HPSX)\d+$")
+_GL = re.compile(r"^(HPBX|VPRX|HPSX|VPTX)\d+$")
 _PAD_INTERNAL = re.compile(r"^(JPADD[IO][A-D](_PIO)?|PADD[IO][A-D]_PIO|JDI[A-D]|JPADDI\d)$")
 _tls = threading.local()
 
@@ -437,6 +442,14 @@ def compare_target(target, targets_dir, out_root):
             side = "L_" if cb < ca else "R_"
             ent = cfg_by_sink.get((ra, ca, side + nb))
             want = ("G_" + na,)
+        elif ma.group(1) == "VPTX" and (m2 := _GL.match(nb)) and m2.group(1) == "HPBX":
+            # Diamond's HPBX sits in the CIB between two PLCs; the lift arc is in either neighbour
+            for dc in (-1, 1):
+                e2 = cfg_by_sink.get((rb, cb + dc, "BRANCH_" + nb))
+                if e2 is not None and e2[0] == "G_" + na and e2[1] not in g_used:
+                    g_used.add(e2[1])
+                    return e2[1]
+            return None
         else:
             return None
         if ent is None or ent[0] not in want or ent[1] in g_used:

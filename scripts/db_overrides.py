@@ -100,3 +100,11 @@ def apply_overrides(tt, family, tiletype, bitgroup):
         for opt, bits in opts.items():
             options[opt] = bitgroup(bits.split())
         tt.enums[enum_name] = (defval, options)
+
+
+# Dedicated pad -> PLL reference feeds the tile DB lacks: {device: [((col,row,wire), (col,row,wire))]}.
+# Pad A of col 11 reaches PLL JREFCLK5 (Diamond: R0C12_JDIA -> R1C2_JREFCLK5, 1,083 designs, #109).
+# JQ0 (the pad's only source, mux S1_JQ0 <- JDIA) stands in for JDIA, which is no DSU node.
+DEVICE_LINKS = {
+    "LCMXO2-1200": [((11, 1, "JQ0"), (1, 1, "JREFCLK5"))],
+}

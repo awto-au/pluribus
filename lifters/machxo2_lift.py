@@ -407,9 +407,30 @@ class MachXO2Lift:
     _KEEP = re.compile(r"^(?:NORTH|SOUTH|EAST|WEST)KEEP$")
     _PAD_WIRE = re.compile(r"JPADD[IO][A-D]_PIO$")
 
+    _VPTX = re.compile(r"G_VPTX0([0-7])00")
+
+    def _vptx_tap_key(self, row, col, name):
+        """G_VPTX0n00 in a tile whose column does not carry spine n: the wire is the
+        spine vertical of the carrying column in the tap group col-2..col+1
+        (same search as BRANCH_HPBX; Diamond HPBX at C+1 <- VPTX at C, #109)."""
+        mv = self._VPTX.fullmatch(name)
+        if mv is None:
+            return None
+        from native_trellis.globalise import generate_global_info
+        ud = generate_global_info(self.chip.get_max_row(), self.chip.get_max_col())["ud_conns"]
+        for cc in (col - 2, col - 1, col, col + 1):
+            if 0 <= cc < len(ud) and int(mv.group(1)) in ud[cc]:
+                g = self.rg.globalise_net(row, cc, name)
+                if g.loc.x >= 0 and g.loc.y >= 0:
+                    return (g.loc.x, g.loc.y, g.id)
+        return None
+
     def _global_family_key(self, row, col, name):
         if not name.startswith("G_"):
             return None
+        tk = self._vptx_tap_key(row, col, name)
+        if tk is not None:
+            return tk
         from native_trellis.geometry import CENTER_MAP
         crow, ccol = CENTER_MAP[(self.chip.get_max_row(), self.chip.get_max_col())]
         for rx in self._CENTER_FAMILIES.values():
@@ -1555,7 +1576,50 @@ class MachXO2Lift:
             if ks in dsu.p and kd in dsu.p:
                 dsu.union(ks, kd)
                 applied += 1
-        return applied
+        return applied + self.apply_clock_bridges(dsu, nat)
+
+    _ECLKSYNC_FC = re.compile(r"^(.*)ECLKI(\d)_ECLKSYNC$")
+    _PLLREFCS_FC = re.compile(r"^(.*)CLK0_PLLREFCS$")
+
+    def apply_clock_bridges(self, dsu, nat):
+        """Clock-path chains whose middle wires are not DSU nodes (#109).
+        - dedicated pad -> PLL ref feeds missing from the tile DB (db_overrides.DEVICE_LINKS);
+        - ECLKSYNC ECLKIn -> JQ(4+n) (fixed conns) only when ECLKIn is fed from the
+          ECLKBRIDGECS (JECLKBRGn): the router passes through the unused cell;
+        - PLLREFCS REFCLK0 -> CLKI_PLL (fixed conns) only when REFCLK1 is unused:
+          an instantiated cell uses CLK1 and splits the nets in Diamond's netlist."""
+        from native_trellis import tiledb
+        import db_overrides
+        n = 0
+        for a, b in db_overrides.DEVICE_LINKS.get(self.device, []):
+            if tuple(a) in dsu.p and tuple(b) in dsu.p:
+                dsu.union(tuple(a), tuple(b))
+                n += 1
+        for tname, (row, col) in nat.geom.tile_rc.items():
+            ttype = nat.geom.tile_type[tname]
+            if ttype not in ("PIC_T_DUMMY_VIQ", "GPLL_L0", "GPLL_R0") and not ttype.startswith("PIC_B"):
+                continue
+            _m, fixed = tiledb.load_tiletype(nat.db_root, nat.family, ttype)
+            names = {x for pair in fixed for x in pair}
+            for nm in names:
+                me = self._ECLKSYNC_FC.match(nm)
+                if me:
+                    pfx, i = me.group(1), me.group(2)
+                    ki = self.gkey(row, col, f"{pfx}ECLKI{i}")
+                    kb = self.gkey(row, col, f"{pfx}JECLKBRG{i}")
+                    kq = self.gkey(row, col, f"{pfx}JQ{4 + int(i)}")
+                    if ki in dsu.p and kb in dsu.p and kq in dsu.p and dsu.find(ki) == dsu.find(kb):
+                        dsu.union(ki, kq)
+                        n += 1
+                mp = self._PLLREFCS_FC.match(nm)
+                if mp:
+                    pfx = mp.group(1)
+                    k0, k1 = self.gkey(row, col, f"{pfx}REFCLK0"), self.gkey(row, col, f"{pfx}REFCLK1")
+                    kc = self.gkey(row, col, f"{pfx}CLKI_PLL")
+                    if k0 in dsu.p and kc in dsu.p and k1 not in dsu.p:
+                        dsu.union(k0, kc)
+                        n += 1
+        return n
 
     def apply_plc_fixed_conns(self, dsu, plc_conns, plc_tiles):
         """Union the PLC slice-output fast connections into the DSU.
