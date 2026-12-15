@@ -42,7 +42,7 @@ sys.path.insert(0, REPO)
 
 # Same env vars and defaults the lifter uses — no paths of our own.
 from lifters.machxo2_lift import (  # noqa: E402
-    DEF_BUILD_DIR, DEF_DBROOT, MachXO2Lift, _correct_pio_iostandard,
+    DEF_BUILD_DIR, DEF_DBROOT, MachXO2Lift, _correct_pio_iostandard, bank_vccio,
 )
 
 DEVICE = os.environ.get("TRELLIS_DEVICE", "LCMXO2-1200")
@@ -118,6 +118,8 @@ def is_configured(props):
 
 def direction(props):
     bt = props.get("BASE_TYPE")
+    if bt == "FAILSAFE_RCV":
+        return "inout"          # hard-IP-owned pad: Diamond BIDIR in 96/96 corpus pads (#204)
     if bt:
         if bt.startswith("INPUT"):
             return "in"
@@ -265,7 +267,8 @@ def main():
         # _correct_pio_iostandard() in lifters/machxo2_lift.py.
         # If the correction finds a ghost BASE_TYPE without the expected
         # PULLMODE key, it will die() loudly (fail-fast, issue #81).
-        props_corrected = _correct_pio_iostandard(props)
+        props_corrected = _correct_pio_iostandard(
+            props, bank_vccio(pc_lift.enums, pc_lift.tile_type, row, col))
         rows.append({
             "pin": pin,
             "bank": m.get("bank", "?"),

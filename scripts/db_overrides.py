@@ -70,6 +70,29 @@ OVERRIDES = {
 }
 
 
+# Low-voltage (1.2/1.5/1.8 V) output drive codes the base DRIVE enum lacks (#204): the pad's 7 DRIVE
+# bits, as indices into the sorted DRIVE bit list.  Meaning depends on bank VCCIO (lifters.machxo2_lift).
+_LV_DRIVE_CODES = {"LV_B": {3, 6}, "LV_C": {0, 4, 6}, "LV_D": {0, 2, 4, 6}, "LV_E": {0, 3, 4, 5, 6},
+                   "LV_F": {0, 1, 2, 5, 6}, "LV_G": {0, 1, 2, 4, 6}}
+_DRIVE_ENUM = re.compile(r"^PIO[A-D]\.DRIVE$")
+
+
+def _add_lv_drive_codes(tt, bitgroup):
+    for name, (defval, options) in list(tt.enums.items()):
+        if not _DRIVE_ENUM.match(name) or "12" not in options:
+            continue
+        coords = sorted((f, b) for f, b, _inv in options["12"])
+        if len(coords) != 7 or any(len(o) != 7 for o in options.values()):
+            continue
+        pos = {c: i for i, c in enumerate(coords)}
+        if {pos[(f, b)] for f, b, inv in options["4"] if not inv} != {0, 1, 3, 4}:
+            continue            # coordinate order differs from the PIC_B0 PIOC layout the codes were read from
+        new = dict(options)
+        for code, on in _LV_DRIVE_CODES.items():
+            new[code] = bitgroup([("" if i in on else "!") + f"F{f}B{b}" for i, (f, b) in enumerate(coords)])
+        tt.enums[name] = (defval, new)
+
+
 def mux_corrections(family, tiletype):
     """{sink: {src: bits-string | None}}; None removes the source."""
     return OVERRIDES.get(family, {}).get(tiletype, {}).get("muxes", {})
@@ -102,6 +125,8 @@ def apply_overrides(tt, family, tiletype, bitgroup):
     if family == "MachXO2":
         for sink, _src in fixed_from_muxes(tt.muxes):
             del tt.muxes[sink]
+    if family == "MachXO2" and tiletype.startswith("PIC_"):
+        _add_lv_drive_codes(tt, bitgroup)
     ov = OVERRIDES.get(family, {}).get(tiletype)
     if not ov:
         return

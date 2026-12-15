@@ -14,6 +14,7 @@ import diamond_oracle_parse as P
 # class prefix -> gate headline label (machxo2_gate.py)
 CLASSES = ("LUT.", "CCU2.", "WMUX.", "EBR.", "PLL.", "IOL.", "PIO.", "HIP.", "EFB.")
 _OFF = "#OFF"
+_FIXED_DRIVE = ("OUTPUT_HSTL18_I", "OUTPUT_SSTL18_I")   # re_iostd_* : bits do not vary with DRIVE
 
 # ------------------------------------------------------- vendor param defaults ---
 _VDEF, _VLOCK = {}, threading.Lock()
@@ -347,7 +348,12 @@ def pio_fields(comp, dbroot, pc, rc, ghostfix):
     out = []
     for k in ("PULLMODE", "DRIVE", "SLEWRATE", "OPENDRAIN"):
         if k in ib:
-            out.append(enum_rec(dbroot, tt, tenum, f"PIO.{k}", pre + k, ib[k]))
+            x = enum_rec(dbroot, tt, tenum, f"PIO.{k}", pre + k, ib[k])
+            if (k == "DRIVE" and x["verdict"] == "LIFT_MISSING" and ib[k] == "8"
+                    and tenum.get(pre + "BASE_TYPE") in _FIXED_DRIVE):
+                # Diamond reports DRIVE=8 for these; the pad bits are identical for LPF DRIVE 4/8/12/16
+                x = rec("PIO.DRIVE", "MATCH", "8", "(fixed by IO_TYPE)", "decode")
+            out.append(x)
         elif k == "OPENDRAIN":
             x = enum_rec(dbroot, tt, tenum, "PIO.OPENDRAIN", pre + k, "OFF")
             # BASE_TYPE/DRIVE/PULLMODE share OFF's bits, so OFF never decodes; ON would
@@ -377,11 +383,13 @@ def pio_fields(comp, dbroot, pc, rc, ghostfix):
         if ours_bt is None:
             out.append(rec("PIO.dir", "LIFT_MISSING", want, None, "decode"))
         else:
-            out.append(rec("PIO.dir", "MATCH" if ours_bt.split("_", 1)[0] == want else "MISMATCH", want, ours_bt,
-                           "decode"))
+            # FAILSAFE_RCV alone = hard-IP-owned pad (output enable F2B36 clear); Diamond: BIDIR in 96/96 (#204)
+            have = "BIDIR" if ours_bt == "FAILSAFE_RCV" else ours_bt.split("_", 1)[0]
+            out.append(rec("PIO.dir", "MATCH" if have == want else "MISMATCH", want, ours_bt, "decode"))
     for lab, ename, dval, ours in (
             ("DATAMUX", None, f.get("DATAMUX"),
-             "IOLDO" if "IOLDO" in (tenum.get(pre + "DATAMUX_ODDR"), tenum.get(pre + "DATAMUX_OREG")) else "PADDO"),
+             "IOLDO" if "IOLDO" in (tenum.get(pre + "DATAMUX_ODDR"), tenum.get(pre + "DATAMUX_OREG"))
+             or tenum.get(f"IOLOGIC{letter}.MODE") in ("ODDR2", "ODDR4") else "PADDO"),   # no PIO bit in ODDR2/4
             ("TRIMUX", None, (f.get("TRIMUX") or "").split(":")[0] or None,
              "IOLTO" if tenum.get(pre + "TRIMUX_TSREG") == "IOLTO" else "PADDT"),
             ("PGMUX", pre + "PGMUX", f.get("PGMUX"), None)):

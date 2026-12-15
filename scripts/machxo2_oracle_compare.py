@@ -402,7 +402,9 @@ def extra_site_fields(C, O, pc, design, dnet_to_lift, res):
             elif t == "PIO":
                 if comp["site"] not in pads:
                     continue
-                fl = XF.pio_fields(comp, dbroot, pc, pads[comp["site"]], ML._correct_pio_iostandard)
+                prc = pads[comp["site"]]
+                fl = XF.pio_fields(comp, dbroot, pc, prc, lambda en: ML._correct_pio_iostandard(
+                    en, ML.bank_vccio(pc.enums, pc.tile_type, prc[0], prc[1])))
             elif t.endswith("IOLOGIC"):
                 rc = pio_of.get((comp["tile"], comp["site"][-1]))
                 if rc is None:
