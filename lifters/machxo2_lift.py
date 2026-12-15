@@ -1654,6 +1654,7 @@ class MachXO2Lift:
         from native_trellis import tiledb
         applied = 0
         local, dcc = [], []
+        self.clock_pairs = set()    # directed (source key, sink key) of modelled clock links, for the oracle scorer
         for tname, (row, col) in nat.geom.tile_rc.items():
             ttype = nat.geom.tile_type[tname]
             _muxes, fixed = tiledb.load_tiletype(nat.db_root, nat.family, ttype)
@@ -1680,6 +1681,7 @@ class MachXO2Lift:
                     local.append((ks, kd))
                     continue
                 dsu.union(ks, kd)
+                self.clock_pairs.add((kd, ks))
                 applied += 1
                 for nm, k in ((src, kd), (sink, ks)):
                     m = self._DCC_IN.match(nm)
@@ -1688,6 +1690,7 @@ class MachXO2Lift:
         for ki, ko in dcc:
             if ko is not None:
                 dsu.union(ki, ko)
+                self.clock_pairs.add((ki, ko))
                 applied += 1
         # Chains (ECLKI0 -> ECLKI0_ECLKSYNC -> JECLKO0_ECLKSYNC -> JQ4) pass through
         # wires no arc touches: close the conns over a scratch graph, then union
@@ -1718,6 +1721,8 @@ class MachXO2Lift:
                 applied += 1
         return applied + self.apply_clock_bridges(dsu, nat)
 
+    clock_pairs = frozenset()   # replaced per apply_clock_fixed_conns call
+
     _PLLREFCS_FC = re.compile(r"^(.*)CLK0_PLLREFCS$")
 
     def apply_clock_bridges(self, dsu, nat):
@@ -1730,9 +1735,12 @@ class MachXO2Lift:
         from native_trellis import tiledb
         import db_overrides
         n = 0
+        if not isinstance(self.clock_pairs, set):
+            self.clock_pairs = set()
         for a, b in db_overrides.DEVICE_LINKS.get(self.device, []):
             if tuple(a) in dsu.p and tuple(b) in dsu.p:
                 dsu.union(tuple(a), tuple(b))
+                self.clock_pairs.add((tuple(a), tuple(b)))
                 n += 1
         for tname, (row, col) in nat.geom.tile_rc.items():
             if nat.geom.tile_type[tname] not in ("GPLL_L0", "GPLL_R0"):
@@ -1746,6 +1754,7 @@ class MachXO2Lift:
                     kc = self.gkey(row, col, f"{pfx}CLKI_PLL")
                     if k0 in dsu.p and kc in dsu.p and k1 not in dsu.p:
                         dsu.union(k0, kc)
+                        self.clock_pairs.add((k0, kc))
                         n += 1
         return n
 
