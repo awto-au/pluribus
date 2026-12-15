@@ -1,0 +1,5 @@
+top = "top"
+purpose = "coverage2 specimen, profile stub"
+profile = "stub"
+seed = 3001
+lanes = 10
