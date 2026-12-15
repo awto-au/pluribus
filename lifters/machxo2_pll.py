@@ -123,6 +123,10 @@ def cells(pc, lift, design, resolve, dbroot, family="MachXO2", device=None, pack
             nl.append("reference clock mux not routed (internal oscillator or unrouted)")
         else:
             pins["CLKI"] = {"dir": "in", "net": resolve(r, c, refsrc)}
+            # REFCLK1 routed = a PLLREFCS cell sits between the mux pair and CLKI_PLL (own net)
+            ref1 = next((sk for (ar, ac, sk, _s) in pc.arcs if (ar, ac) == (r, c) and sk.endswith("REFCLK1")), None)
+            if ref1 is not None:
+                pins["CLKI"]["net"] = resolve(r, c, ref1[:-len("REFCLK1")] + "CLKI_PLL")
             # JREFCLK3 selects the dedicated <side>_GPLLT_IN pad: CLKI has to sit on that package pin
             if refsrc.endswith("JREFCLK3") and device and package:
                 pins["CLKI"]["pad_pin"] = dedicated_clki_pin(dbroot, family, device, package, side)

@@ -289,12 +289,13 @@ _PAD_INTERNAL = re.compile(r"^(JPADD[IO][A-D](_PIO)?|PADD[IO][A-D]_PIO|JDI[A-D]|
 # IOLOGIC/PIO bel pin wires: Diamond places them in the pad column/row (R9C0_DIB_IOLOGIC)
 _PAD_BEL = re.compile(r"^[A-Z0-9]*_[A-Z]*(IOLOGIC|PIO)$")
 _tls = threading.local()
+_GEAR_PRIMS = {"ODDRX2E", "ODDRX4B", "ODDRX71A", "IDDRX2E", "IDDRX4B", "IDDRX71A"}
 
 
 _GFAM = {k: re.compile(v) for k, v in {
     "JLPLLCLK": r"^JLPLLCLK\d$", "JTCDIVX": r"^JTCDIVX\d$", "JBCDIVX": r"^JBCDIVX\d$",
     "JPCLKT": r"^JPCLKT\d\d$", "JECSOUT": r"^JECSOUT\d_ECLKBRIDGECS$",
-    "EBRG": r"^EBRG\dCLK\d$", "ECLKCIB": r"^J?ECLKCIB[TB]\d$", "TECLK": r"^TECLK\d$", "ECLKBRIDGE": r"^CLK\d_\d_ECLKBRIDGECS$",
+    "EBRG": r"^EBRG\dCLK\d$", "ECLKCIB": r"^J?ECLKCIB[TB]\d$", "TECLK": r"^TECLK\d$", "BECLK": r"^BECLK\d$", "ECLKBRIDGE": r"^CLK\d_\d_ECLKBRIDGECS$",
     "VPRX": r"^VPRX\d\d00$|^VPRXCLKI\d$", "HPSX": r"^HPSX\d\d00$",
     "VPTX": r"^VPTX\d\d00$", "HPBX": r"^HPBX\d\d00$", "DCC": r"^CLK[IO]\d[TB]?_DCC$"}.items()}
 
@@ -363,6 +364,24 @@ def pad_sites(package):
     return _IODB[package]
 
 
+def _io_cells(O, pc, design, resolve, dbroot, pads):
+    """{(row, col, letter): [lifted IOLOGIC primitive records]} for a design with IOLOGIC comps."""
+    from lifters import machxo2_ioddr
+    io_cells = {}
+    if any(c_["type"].endswith("IOLOGIC") for c_ in O["comps"]):
+        pin_of = {v: k for k, v in pads.items()}
+
+        def _pad_net(rr, cc, lt, d):
+            # an input pad feeding only an IOLOGIC has no JQ arc: load.py gives it the boundary net pad_<pin>
+            n = ML.pad_net(design, ctx().L, rr, cc, lt, d)
+            return n if n is not None or d != "in" or (rr, cc, lt) not in pin_of else f"pad_{pin_of[(rr, cc, lt)]}"
+        for cl in machxo2_ioddr.cells(
+                pc, resolve, lambda *_a: None, _pad_net, dbroot):
+            m = re.match(r"^R(\d+)C(\d+)_IOLOGIC([A-D])(?:_IN)?$", cl["name"])
+            io_cells.setdefault((int(m.group(1)), int(m.group(2)), m.group(3)), []).append(cl)
+    return io_cells
+
+
 def extra_site_fields(C, O, pc, design, dnet_to_lift, res):
     """EBR / PLL / IOLOGIC / PIO / EFB / hard-IP field categories (machxo2_oracle_fields.py)."""
     L, dbroot = C.L, os.environ["TRELLIS_DBROOT"]
@@ -371,7 +390,7 @@ def extra_site_fields(C, O, pc, design, dnet_to_lift, res):
         k = L.gkey(rr, cc, w)
         return design.net_name.get(design.dsu.find(k)) if k is not None and k in design.dsu.p else None
 
-    from lifters import machxo2_ebr, machxo2_pll, machxo2_ioddr
+    from lifters import machxo2_ebr, machxo2_pll
     pads = pad_sites(O["package"])
     pio_of = {}          # (diamond tile, letter) -> (row, col, letter)
     for comp in O["comps"]:
@@ -385,18 +404,7 @@ def extra_site_fields(C, O, pc, design, dnet_to_lift, res):
             rr, cc = (int(x) for x in re.match(r"^R(\d+)C(\d+)$", cl["name"]).groups())
             tt = pc.tile_type[(rr, cc)]
             plls.append({**cl, "side": "L" if tt.endswith("L0") or "_L" in tt else "R"})
-    io_cells = {}
-    if any(t.endswith("IOLOGIC") for t in types):
-        pin_of = {v: k for k, v in pads.items()}
-
-        def _pad_net(rr, cc, lt, d):
-            # an input pad feeding only an IOLOGIC has no JQ arc: load.py gives it the boundary net pad_<pin>
-            n = ML.pad_net(design, L, rr, cc, lt, d)
-            return n if n is not None or d != "in" or (rr, cc, lt) not in pin_of else f"pad_{pin_of[(rr, cc, lt)]}"
-        for cl in machxo2_ioddr.cells(
-                pc, resolve, lambda *_a: None, _pad_net, dbroot):
-            m = re.match(r"^R(\d+)C(\d+)_IOLOGIC([A-D])(?:_IN)?$", cl["name"])
-            io_cells.setdefault((int(m.group(1)), int(m.group(2)), m.group(3)), []).append(cl)
+    io_cells = _io_cells(O, pc, design, resolve, dbroot, pads)
     d2l = dict(dnet_to_lift)     # the boundary net pad_<pin> is the lift's name for a PADDI net it has no node for
     for comp in O["comps"]:
         if comp["type"] == "PIO" and comp["pins"].get("PADDI") and d2l.get(comp["pins"]["PADDI"]) is None:
@@ -484,6 +492,39 @@ def cell_pin_index(C, O, pc, design):
         for port in getattr(design, "efb_resolved", {}):
             root = design.dsu.find(port)
             idx[(*cfg0, f"{port}_EFB")] = design.net_name.get(root)
+    # gearing IOLOGIC pins: Diamond's pin wires (JTXD<i><slot>_TIOLOGIC, JRXD<i><slot> / JRXDA<i>_BIOLOGIC, ECLK<slot>_<T|B>IOLOGIC)
+    # sit in the pad row/col, one tile off the PIC tile the lift keys the cell on
+    if any(t.endswith("IOLOGIC") for t in types):
+        pads = pad_sites(O["package"])
+        for (r, c, lt), cl_list in _io_cells(O, pc, design, resolve, os.environ["TRELLIS_DBROOT"], pads).items():
+            for cl in cl_list:
+                if cl["prim"] not in _GEAR_PRIMS:
+                    continue
+                side = ("T" if pc.tile_type[(r, c)].startswith("PIC_T") else "B") + ("S" if lt == "C" else "")   # slot C: BSIOLOGIC/TSIOLOGIC
+                for pin, v in cl["pins"].items():
+                    m = re.match(r"^([DQ])(\d)$", pin)
+                    if pin == "ECLK":
+                        names = [f"ECLK{lt}_{side}IOLOGIC"]
+                    elif m and m.group(1) == "D":
+                        names = [f"JTXD{m.group(2)}{lt}_{side}IOLOGIC"]
+                    elif m:
+                        names = [f"JRXD{m.group(2)}{lt}_{side}IOLOGIC", f"JRXDA{m.group(2)}_{side}IOLOGIC"]
+                    else:
+                        continue
+                    for nm in names:
+                        for dc in (0, 1, -1):
+                            idx.setdefault((r, c + dc, nm), v["net"])
+    if "ECLKSYNC" in types:       # ECLKI mux output -> the cell's ECLKI pin
+        for (r, c, n) in machxo2_clkprim.eclksync_sites(pc, dbroot):
+            sk, src = next(((sk_, s_) for (rr, cc, sk_, s_) in pc.arcs
+                            if (rr, cc) == (r, c) and sk_.endswith(f"ECLKI{n}")), (None, None))
+            if sk:      # the pin wire sits where the hop-prefixed ECLKI sink names it
+                dr, dc, _w = machxo2_clkprim._loc(sk)
+                idx[(r + dr, c + dc, f"ECLKI{n}_ECLKSYNC")] = resolve(r, c, src)
+    if "GSR" in types and getattr(design, "gsr", None):
+        cfg0 = machxo2_cfgprims.tile_loc(pc, "CIB_CFG0")
+        if cfg0:
+            idx[(*cfg0, "JGSR_GSR")] = design.net_name.get(design.dsu.find("GSR_IN"))
     return idx, plls, refcs
 
 
@@ -702,9 +743,11 @@ def compare_target(target, targets_dir, out_root):
         pair = f"{na}>{nb}"
         names = {design.net_name.get(dsu.find(wmap(w)["dsu"])) for w in n["wires"] if wmap(w)["dsu"] in dsu.p}
         if pair in _CHAIN:
+            rc = refcs.get((ra, ca))
             if na.startswith("REFCLK1") or nb.startswith("CLK1"):
-                rc = refcs.get((ra, ca))
                 cl = rc["pins"]["CLK1"]["net"] if rc else None
+            elif rc is not None and pair == "REFCLK0>CLK0_PLLREFCS":    # cell in use: CLKI is its own net
+                cl = rc["pins"]["CLK0"]["net"]
             else:
                 cl = pll["pins"]["CLKI"]["net"]
             return cl is not None and cl in names
