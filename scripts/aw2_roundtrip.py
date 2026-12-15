@@ -165,7 +165,7 @@ def main():
     ap.add_argument("--prim", action="store_true",
                     help="rebuild a primitive-level netlist (verilog.py --prim-netlist): LUT4/PFUMX/FD1* "
                          "instances, so LSE cannot restructure and every difference is a lift fault")
-    ap.add_argument("--rtl-opt", default="keep,set,mux,preserve",
+    ap.add_argument("--rtl-opt", default="keep,mux,preserve",
                     help="RTL flow: regenerate with verilog.py --rtl-opt <list> (#135); 'none' rebuilds out/<label>.v as is")
     ap.add_argument("--ghosts-as-inputs", action="store_true",
                     help="EXPERIMENT: undriven wires become input ports; synthesis + map only")

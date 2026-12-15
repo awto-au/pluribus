@@ -1036,6 +1036,26 @@ class MachXO2Lift:
             dsu.union(fkey, fkey)          # ensure the root exists in the DSU
             const_by_root[dsu.find(fkey)] = "1'b1" if s == {"1"} else "1'b0"
 
+        # Kept out of resolve(): folding them into LUT/CCU2 inputs makes the vendor tool constant-fold
+        # INITs (V07 prim LUT INIT 98.74% -> 95.52%).  Used for ODDR D inputs only (load.py).
+        absent_const = {}
+        # A routed F output whose INIT word is absent holds the bits.db default 0xFFFF
+        # (constant 1) in plain LUT mode: read from the bits, not inferred (#208).
+        for (r, c, sl) in sorted((r, c, sl) for (r, c), t in pc.tile_type.items()
+                                 if t == "PLC" for sl in "ABCD"):
+            if pc.slice_enum.get((r, c, sl), {}).get("MODE") in ("CCU2", "DPRAM", "RAMW"):
+                continue
+            for k in ("0", "1"):
+                if (r, c, sl, k) in pc.lut_init:
+                    continue
+                pins = self.bels_of(r, c).get(f"SLICE{sl}.K{k}")
+                fkey = pins.get("F") if pins else None
+                if fkey is None or fkey not in dsu.p or dsu.find(fkey) not in d.used_roots:
+                    continue
+                absent_const[dsu.find(fkey)] = "1'b1"
+
+        d.const_by_root = {**const_by_root, **absent_const}
+
         def resolve(key, default):
             """Net name for key, a constant literal if the key resolves to a
             degenerate (constant) LUT output, or `default` if unconnected."""
