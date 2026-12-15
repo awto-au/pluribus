@@ -241,6 +241,24 @@ Decisions (config that marks the cell used):
 - Netlist limit: the lift has no node between a cell's input and output, so DCC / ECLKSYNC outputs are fused with their input net; the instance is emitted with the output on a local wire. A rebuild keeps the cell only where Diamond does not prune it.
 - `UNDECIDABLE` is its own verdict column, not MATCH and not a fault count rise; a LIFT_MISSING for the same cell would hide a real gap.
 
+### Round 4 (2026-12-15): unloaded clock-tree arcs, HSSX hop (#109)
+
+Evidence: existing corpus only (`globals2/clk1`, `clk2`, `clk5`, `noclk`; full gate), no new Diamond builds. Gate `b11-prune` vs `batch11-20261215`.
+
+Unloaded arcs:
+- Bits: `CLKO[0-3]T_DCC` share `CIB_EBR0 F26B30`, `CLKO[0-3]B_DCC` share `F26B31` (4-7: `F26B33` / `F27B33`); `BRANCH_HPBX0n00 <- G_VPTX0n00` share PLC `F9B45`. One enable decodes all indices; Diamond reports only routed ones.
+- Decision (supersedes the round-2 "kept as arcs"): an arc into `CLKO*_DCC` / `VPTX*` / `HPBX*` whose downstream (decoded arcs + fixed clock links) reaches no arc into a non-tree wire is not emitted. `MachXO2Lift.prune_unloaded_clock_arcs`, run first in `recover_netlist`; arcs move to `pc.unloaded_arcs` (nothing lost from `decoded.config`).
+- Why not keep: the tap bit proves the buffer is powered, not that any net uses it; a netlist with a branch no cell reads is the same netlist. The oracle only knows routed branches, so these were the 5,610 `LIFT_ONLY` rows plus the VPTX `INCONCLUSIVE` gkey rows (`global_drop:INCONCLUSIVE` 8,598 -> 13 across sets).
+- Result: pips `LIFT_ONLY` 5,610 DCC rows -> 0; remaining `LIFT_ONLY` 4 (`CLKI_PLL>JCLKO*_PLL`, not this class). No MATCH lost, nets / register clocks / sites identical in every set.
+- Caveat: a Diamond-routed branch the lift cannot see a load for (unmodelled sink) would lose its arc; none in 3,117 designs (a lost VPTX>HPBX MATCH would show as `ORACLE_ONLY`).
+
+HSSX hop (LCMXO2-1200):
+- Diamond routes `VSRX0k00 -> HSSX0k00 -> VSTX0200/0300`; `HSSX` is in no DB tile. 32 stubs observed: one per (spine, left/right, top/bottom); Diamond column per spine (left, right) `0:(8,18) 1:(7,18) 2:(7,17) 3:(7,17)`, `k+4` same; rows 6 and 11 (centre row, max_row-1). A stub feeds every VSTX of its quarter (left = col <= centre col, top = row < centre row).
+- Lift: `gkey` keys `G_HSSX0k00` at the stub tile; `apply_clock_bridges` adds `(VSRX, HSSX)` and `(HSSX, VSRX)` to `clock_pairs` only (no DSU union, so net membership cannot change); the scorer checks the quarter with `hssx_serves` for the `HSSX>VSTX` pip because VSTX folds to the spine node.
+- Result: `VSRX>HSSX` 290 -> MATCH 290, `HSSX>VSTX` 608 -> 607 MATCH + 1 `ORACLE_ONLY` (left-edge column VSTX1000 / extra edge wires, not keyed).
+
+Before/after (`--diff`, same corpus, all 8 sets): ALL pips 260,554 / 268,858 = 96.91% -> 261,451 / 263,248 = 99.32%; nets 35,399 / 35,441, register-clock 12,558 / 12,563 and every site column identical.
+
 ## Lifter fixes from the oracle (2026-10-23, 2779 targets)
 
 One commit each; `scripts/machxo2_oracle_compare.py` rerun after each. Fault = every non-MATCH verdict.

@@ -299,6 +299,7 @@ class ParsedConfig:
 
     def __init__(self):
         self.arcs = []                       # (row, col, sink, source)
+        self.unloaded_arcs = []              # clock-tree arcs with no downstream load (prune_unloaded_clock_arcs)
         self.lut_init = {}                   # (row,col,slice,k) -> init16
         self.slice_enum = defaultdict(dict)  # (row,col,slice) -> {prop:val}
         self.tile_type = {}                  # (row,col) -> type
@@ -462,6 +463,32 @@ class MachXO2Lift:
     _KEEP = re.compile(r"^(?:[NSEW]\d_)?(?:NORTH|SOUTH|EAST|WEST)KEEP$")
     _PAD_WIRE = re.compile(r"JPADD[IO][A-D]_PIO$")
 
+    # HSSX: horizontal secondary stub between a VSRX spine and the VSTX taps of one chip quarter
+    # (LCMXO2-1200; Diamond-only wire, absent from the DB). One stub per (spine, side, row half):
+    # Diamond column per spine (left, right), row = centre row (top) / max_row-1 (bottom).
+    # Evidence: 32 stubs / 8 VSRX->HSSX hops in the corpus oracle, docs "HSSX hop".
+    _HSSX = re.compile(r"G_HSSX0([0-7])00")
+    _HSSX_COLS = {0: (8, 18), 1: (7, 18), 2: (7, 17), 3: (7, 17),
+                  4: (8, 18), 5: (7, 18), 6: (7, 17), 7: (7, 17)}
+
+    def _hssx_stubs(self, k):
+        """Graph (row, col) of the four stubs of spine k; empty off the 1200."""
+        if self.device != "LCMXO2-1200":
+            return []
+        from native_trellis.geometry import CENTER_MAP
+        crow, _ = CENTER_MAP[(self.chip.get_max_row(), self.chip.get_max_col())]
+        return [(r, c - 1) for r in (crow, self.chip.get_max_row() - 1) for c in self._HSSX_COLS[k]]
+
+    def hssx_serves(self, hrow, hcol, vrow, vcol, k):
+        """True if the spine-k stub at graph (hrow, hcol) feeds the VSTX tap at (vrow, vcol):
+        same chip quarter (left = col <= centre col, top = row < centre row)."""
+        from native_trellis.geometry import CENTER_MAP
+        crow, ccol = CENTER_MAP[(self.chip.get_max_row(), self.chip.get_max_col())]
+        left, top = vcol <= ccol, vrow < crow
+        want = (crow if top else self.chip.get_max_row() - 1,
+                self._HSSX_COLS[k][0 if left else 1] - 1)
+        return (hrow, hcol) == want
+
     _VPTX = re.compile(r"G_VPTX0([0-7])00")
     _BRANCH_HPBX = re.compile(r"BRANCH_HPBX0([0-7])00")
 
@@ -510,6 +537,9 @@ class MachXO2Lift:
         mv = self._VSTX.fullmatch(name)
         if mv:   # the column's VSTX wire is spine (col+3)%4 (+4 on VSTX0300)
             return (ccol, crow, f"G_VSRX0{(col + 3) % 4 + (4 if mv.group(1) == '3' else 0)}00")
+        mx = self._HSSX.fullmatch(name)
+        if mx:
+            return (col, row, name) if (row, col) in self._hssx_stubs(int(mx.group(1))) else None
         mh = self._HSB.fullmatch(name)
         if mh:
             t = mh.group(1)
@@ -756,6 +786,73 @@ class MachXO2Lift:
                     pc.slice_enum[(r, c, m.group(1))][m.group(2)] = m.group(3)
         return pc
 
+    # ---- unloaded clock-tree arcs (#109) -----------------------------------
+    # Tap/DCC enable bits are shared across spine indices (F26B30: CLKO[0-3]T_DCC; PLC F9B45:
+    # BRANCH_HPBX0n00 <- VPTX0n00), so every index decodes as on while Diamond routes only the
+    # used ones. An arc into such a wire whose downstream reaches no load is not part of the netlist.
+    _TREE = re.compile(r"^(?:G_|BRANCH_|L_|R_)?(?:CLK[IO]\d[TB]?_DCC|VPRX\d+|HPSX\d+|VPTX\d+|HPBX\d+)$")
+    _PRUNABLE = re.compile(r"^(?:G_|BRANCH_|L_|R_)?(?:CLKO\d[TB]?_DCC|VPTX\d+|HPBX\d+)$")
+
+    def _clock_links(self):
+        """Directed (source key, sink key) fixed clock links (DB global conns + DCC buffer), cached."""
+        if getattr(self, "_clock_links_cache", None) is None:
+            saved = (self.clock_pairs, getattr(self, "fixed_comp", None))
+            try:
+                self.apply_clock_fixed_conns(DSU())
+                self._clock_links_cache = set(self.clock_pairs)
+            finally:
+                self.clock_pairs, self.fixed_comp = saved[0], saved[1]
+                if saved[1] is None:
+                    del self.fixed_comp
+        return self._clock_links_cache
+
+    def prune_unloaded_clock_arcs(self, pc):
+        """Move decoded arcs into a clock-tree wire (DCC out, VPTX, HPBX) whose downstream
+        reaches no load from pc.arcs to pc.unloaded_arcs. Load = an arc into any wire outside the
+        tree families, reached through decoded arcs and fixed clock links."""
+        out = defaultdict(set)      # key -> successor keys
+        load = set()                # keys with a non-tree consumer arc
+        keyed = []
+        for arc in pc.arcs:
+            r, c, sink, src = arc
+            ks, kd = self.gkey(r, c, sink), self.gkey(r, c, src)
+            keyed.append((arc, ks, kd))
+            if ks is None or kd is None:
+                if kd is not None and ks is None:
+                    load.add(kd)    # consumer the key map cannot resolve: assume load
+                continue
+            out[kd].add(ks)
+            if not self._TREE.match(sink):
+                load.add(kd)
+        for kd, ks in self._clock_links():
+            out[kd].add(ks)
+        live = {}
+
+        def reaches(k):
+            seen, stack = {k}, [k]
+            while stack:
+                x = stack.pop()
+                if x in load:
+                    return True
+                for y in out.get(x, ()):
+                    if y not in seen:
+                        seen.add(y)
+                        stack.append(y)
+            return False
+
+        kept, dead = [], []
+        for arc, ks, kd in keyed:
+            if ks is not None and kd is not None and self._PRUNABLE.match(arc[2]):
+                if ks not in live:
+                    live[ks] = reaches(ks)
+                if not live[ks]:
+                    dead.append(arc)
+                    continue
+            kept.append(arc)
+        pc.arcs = kept
+        pc.unloaded_arcs = dead
+        return len(dead)
+
     # ---- netlist recovery --------------------------------------------------
     def recover_netlist(self, pc):
         """Build nets + LUT4/FF cells from a ParsedConfig. Net naming order is
@@ -782,6 +879,7 @@ class MachXO2Lift:
                 return self.pad_fabric_node(r, c, chr(ord('A') + int(m.group(1))), 'out')
             return None
 
+        self.prune_unloaded_clock_arcs(pc)
         for (r, c, sink, source) in pc.arcs:
             ks = self.gkey(r, c, sink)
             kd = self.gkey(r, c, source)
@@ -1742,6 +1840,17 @@ class MachXO2Lift:
         n = 0
         if not isinstance(self.clock_pairs, set):
             self.clock_pairs = set()
+        if self.device == "LCMXO2-1200":
+            # VSRX -> HSSX stub -> VSTX tap: fixed wiring, scored as pairs only (not unioned:
+            # the stub has no consumer of its own and VSTX already folds into the VSRX node)
+            from native_trellis.geometry import CENTER_MAP
+            crow, ccol = CENTER_MAP[(self.chip.get_max_row(), self.chip.get_max_col())]
+            for k in range(8):
+                vs = (ccol, crow, f"G_VSRX0{k}00")
+                for (r, c) in self._hssx_stubs(k):
+                    hk = (c, r, f"G_HSSX0{k}00")
+                    self.clock_pairs.add((vs, hk))
+                    self.clock_pairs.add((hk, vs))
         for a, b in db_overrides.DEVICE_LINKS.get(self.device, []):
             if tuple(a) in dsu.p and tuple(b) in dsu.p:
                 dsu.union(tuple(a), tuple(b))
