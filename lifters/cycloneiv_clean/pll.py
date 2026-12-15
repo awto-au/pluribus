@@ -13,7 +13,7 @@ from . import fields as F, cycloneiv_io as IO
 # source: routing.rcf roots of input ports (PAD_SOURCES in emit.py): element S index = pad SUB_LOC
 CLKIN_PADS = ("IO_RAW_DATAIN", "IO_DATAIN", "CLK_BUFFER")
 
-PLL_BLOCKS = {43: "FAST_PLL", 45: "GENERAL_PLL"}      # source: libdb_asmdb ASMDB_ARCH_GROUP_BLOCK_TYPE (reference/ghidra/globals.tsv)
+PLL_BLOCKS = {43: "FAST_PLL", 45: "GENERAL_PLL"}      # source: libdb_asmdb ASMDB_ARCH_GROUP_BLOCK_TYPE (reference/altera/ghidra/globals.tsv)
 DIRT = "ddb_stingray4_asmdb_dirt.ddb"      # source: quartus common/devinfo/cycloneivgx; COORDINATE_MAP_DATA (PLL tiles) + CLKMUX_PLL_SOURCE (per clock buffer)
 BLOCK_NAMES = {"FAST_PLL": 43, "GENERAL_PLL": 45}      # source: dirt ARCH_GROUP_BLOCK_TYPE strings of COORDINATE_MAP_DATA entries; numbers = PLL_BLOCKS
 _dirt_cache = {}

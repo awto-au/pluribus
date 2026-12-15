@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate reference/ghidra/vtables.tsv from the vendor libs' `vtable for X` symbols (#165, #168).
+"""Generate reference/altera/ghidra/vtables.tsv from the vendor libs' `vtable for X` symbols (#165, #168).
 
   python3 scripts/ghidra_gen_vtables.py [lib ...]     # log: tmp/logs/ghidra_gen_vtables.log
 
@@ -20,7 +20,7 @@ import toolchain  # noqa: E402
 
 REPO = os.environ.get("PLURIBUS_REPO") or os.path.dirname(HERE)
 QROOT = os.environ.get("PLURIBUS_QUARTUS_DIR") or os.path.dirname(toolchain.quartus_bin())
-OUT = os.path.join(REPO, "reference", "ghidra", "vtables.tsv")
+OUT = os.path.join(REPO, "reference", "altera", "ghidra", "vtables.tsv")
 LOG = os.path.join(REPO, "tmp", "logs", "ghidra_gen_vtables.log")
 LIBS = ["libcomp_asm", "libcomp_asm2", "libcomp_asmcc", "libcomp_asmgx", "libdb_asmdb", "libddb_dev",
         "libddb_dygr", "libddb_dstr", "libpgm_pgmio", "libpgm_npcf", "libdb_pdb", "libcomp_asmio", "libcomp_asmram",

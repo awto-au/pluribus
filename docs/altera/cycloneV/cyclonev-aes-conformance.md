@@ -1,7 +1,7 @@
 # Cyclone V AES-256 conformance check
 
 Question: do the Cyclone V images classified as compressed-but-opaque
-(`docs/fpga-encryption.md`) have the structure of Altera's AES-256
+(`docs/altera/fpga-encryption.md`) have the structure of Altera's AES-256
 design-security output?
 Scope: structure only. No decryption, no key handling, no licence workaround. Tool: `scripts/cyclonev_aes_conformance.py`, log `tmp/logs/cyclonev_aes_conformance.log`. Images are named by label in a local untracked JSON config.
 

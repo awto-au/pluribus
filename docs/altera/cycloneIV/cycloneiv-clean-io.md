@@ -299,7 +299,7 @@ Modal CFF bit offsets from the site anchor (min bit of the site's location signa
 
 ## Value laws from the vendor code, unused-pin states, per-site decode (2026-10-30, #168; code `io_encode.py`, `io_fields.py`, `io_decode.py`; tests `test_io_fields.py`)
 
-### Value -> bit pattern law (static decompile, `reference/ghidra/functions.tsv`; no pair builds)
+### Value -> bit pattern law (static decompile, `reference/altera/ghidra/functions.tsv`; no pair builds)
 
 - `ASM_ARCH_GROUP::mux_select` -> `ASMDB_ARCH_GROUP_STD::select(site, value)`: per mux entry, `mux.select(value)`, every bit inverted when the entry's `arch_value` is 0, chain to the next mux through `next_mux_selection` (0xfffffffb ends).
 - `ASMDB_ENCODED_MUX::select`: mux bit k = `(value >> k) & 1`; value >= 2^nbits = vendor internal error. Pattern element i = value bit i.

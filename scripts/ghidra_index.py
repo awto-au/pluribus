@@ -8,7 +8,7 @@
   python3 scripts/ghidra_index.py enum-users <enum-name|value>    # group, class, ctor/process functions, readable files, ledger rows
   python3 scripts/ghidra_index.py find-writers-of <enum-name|value>   # classes + functions that write the group
   python3 scripts/ghidra_index.py data <regex>           # data symbols (tables, vtables, typeinfo)
-  python3 scripts/ghidra_index.py mined [regex] [kind]   # reference/ghidra/mined.tsv facts (function enum rule finding retraction table negative struct)
+  python3 scripts/ghidra_index.py mined [regex] [kind]   # reference/altera/ghidra/mined.tsv facts (function enum rule finding retraction table negative struct)
   python3 scripts/ghidra_index.py stats
 
 DB: vendor-analysis/altera/analysis/index.db (gitignored, derived: delete and rebuild, no migration).  Feed (call edges, string xrefs):
@@ -30,7 +30,7 @@ QROOT = os.environ.get("PLURIBUS_QUARTUS_DIR") or os.path.dirname(toolchain.quar
 AN = os.path.join(REPO, "vendor-analysis", "altera", "analysis")
 DB = os.environ.get("PLURIBUS_INDEX_DB") or os.path.join(AN, "index.db")
 FEED = os.path.join(AN, "index")
-TSV = os.path.join(REPO, "reference", "ghidra")
+TSV = os.path.join(REPO, "reference", "altera", "ghidra")
 GROUPS = os.path.join(REPO, "lifters", "cycloneiv_clean", "class_groups_table.json")
 LOG = os.path.join(REPO, "tmp", "logs", "ghidra_index.log")
 

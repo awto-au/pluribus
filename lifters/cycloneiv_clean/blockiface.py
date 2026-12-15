@@ -8,7 +8,7 @@ Pool layout in the inflated body: 28 interface objects back to back, then 983 no
 vectors, in interface order).  Deltas run per class over the whole pool (docs/altera/cycloneIV/cycloneiv-ddb-format.md stream layer).
 Type 1 interfaces (VIO_L, VIO_R, HIO, ...) hold BLOCK_INPUT_MUX nodes; a node's connection to element IO is (port type, z = SUB_LOC, index):
 the pad pin the BIM drives.  Port type = DB_INPUT_PORT_TYPE (libdb_dbs.so DB_INPUT_PORT_TYPE_STRING), element enum = DEV_ELEMENT_ENUM
-(reference/ghidra/enums.tsv).  Parsed once, cached as tmp/ddb/<die>_block_interfaces.json.
+(reference/altera/ghidra/enums.tsv).  Parsed once, cached as tmp/ddb/<die>_block_interfaces.json.
 """
 import json
 import os
@@ -26,7 +26,7 @@ TAG_NEW, TAG_REF = 0, 2
 NODE_HEAD, CONN_SIZE = "<5hi", 27
 LIB_DBS = "libdb_dbs.so"
 SYMBOL_INPUT_PORT = "DB_INPUT_PORT_TYPE_STRING"
-ENUMS_TSV = os.path.join(P.REPO, "reference", "ghidra", "enums.tsv")
+ENUMS_TSV = os.path.join(P.REPO, "reference", "altera", "ghidra", "enums.tsv")
 
 
 def _lib(name):
@@ -62,7 +62,7 @@ def input_port_names():
 
 
 def dev_enums():
-    """DEV_ELEMENT_ENUM name -> value (reference/ghidra/enums.tsv, generated from libddb_dstr)."""
+    """DEV_ELEMENT_ENUM name -> value (reference/altera/ghidra/enums.tsv, generated from libddb_dstr)."""
     out = {}
     for l in open(ENUMS_TSV):
         p = l.rstrip("\n").split("\t")

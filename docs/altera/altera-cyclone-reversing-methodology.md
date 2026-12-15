@@ -131,8 +131,8 @@ row. Concrete cases, both exact matches to the task's ask:
    "F0/F1 = delta running-sum parity, not a literal flag" — a different mechanism, not a
    refinement. The specimen-era 3.7-4.2% fan-in-conflict rate (E-L2) was an **artefact of the wrong
    rule**, not a real property of the design; under the code-derived rule it measured 0/64,375.
-3. **E-A3/E-A5/E-T3 — the LUT INIT address/permutation saga.** Specimen-fit claims "dy negated,
-   +23 fitted constant", a "+3" pool-base offset, and "cut_le_util pin permutation unresolved,
+3. **E-A3/E-A5/E-T3 — the LUT INIT address/permutation saga.** Specimen-fit claims (a sign flip on
+   dy and a fitted +23 offset), a "+3" pool-base offset, and "cut_le_util pin permutation unresolved,
    identity order is specimen only" were each corrected once `calculate_bits_traditional` (asmdb)
    and `CUT_ATOM_CUDA_LE::get_assembler_lutmask` (libdb_cut) were read: no sign flip, no fitted
    constant (23 = dy_min + dy_max, a geometry fact not a fit), and no permutation at all (identity,

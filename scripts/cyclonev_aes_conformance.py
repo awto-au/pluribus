@@ -33,7 +33,7 @@ Z_LIMIT = 5.0          # |z| under uniform-random; 5 sigma = 6e-7 false-fail rat
 HDR_LEN_CONST = 1428   # compressed streams: 4*len - field (docs/altera/cycloneV/cyclonev-compressed-rbf.md)
 
 # Option bits constant in all 254 Quartus 25.1 streams + 5 older-toolchain streams
-# (docs/fpga-encryption.md): (strip, bit) -> value.  Length field and jtag_id excluded.
+# (docs/altera/fpga-encryption.md): (strip, bit) -> value.  Length field and jtag_id excluded.
 QUARTUS_CONST = {(6, 36): 1, (6, 37): 1, (6, 10): 1, (3, 1): 1, (3, 3): 1, (3, 5): 1, (3, 7): 1, (3, 8): 1}
 for _b in range(9, 40):
     QUARTUS_CONST[(3, _b)] = 1

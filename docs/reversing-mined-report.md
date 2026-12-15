@@ -1,6 +1,6 @@
 # Mined reversing facts (#165, #169)
 
-Conditions: 2026-10-30, Quartus 25.1, static analysis, EP4CGX150. Data: `reference/ghidra/mined.tsv` (kind, lib, vaddr_or_symbol, fact, source, verified, status).
+Conditions: 2026-10-30, Quartus 25.1, static analysis, EP4CGX150. Data: `reference/altera/ghidra/mined.tsv` (kind, lib, vaddr_or_symbol, fact, source, verified, status).
 
 ## Sources scanned
 

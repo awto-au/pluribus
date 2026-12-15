@@ -1,12 +1,12 @@
 # Reversing lessons and recipes (#165, #168, #169, #171)
 
-Static analysis only (#165). Tools: [ghidra-workflow.md](ghidra-workflow.md); names: `reference/ghidra/*.tsv`; wrong claims: [reversing-errata.md](reversing-errata.md); proven rules: [cycloneiv-rules-ledger.md](altera/cycloneIV/cycloneiv-rules-ledger.md) + `reference/rules.tsv`.
+Static analysis only (#165). Tools: [ghidra-workflow.md](ghidra-workflow.md); names: `reference/altera/ghidra/*.tsv`; wrong claims: [reversing-errata.md](reversing-errata.md); proven rules: [cycloneiv-rules-ledger.md](altera/cycloneIV/cycloneiv-rules-ledger.md) + `reference/rules.tsv`.
 
 ## Lessons (what stalled, what fixes it)
 
 | # | Lesson | Fix in the tools |
 |---|---|---|
-| a | A library nobody imported stalled whole areas (libcomp_asmram, libdb_cut, libdb_cdb_atom_ygr, libatm_astr for `CDB_RAM_FLAG_ENUM`) | `scripts/ghidra_inventory.py` classifies every `linux64/*.so` + `quartus_*` -> `reference/ghidra/libs.tsv` (tier core / adjacent / no); `ghidra_apply_names.py import-core` imports all core libs. Name AND symbols decide: libatm_astr has 2 strict symbol hits but is the stingray atom string lib |
+| a | A library nobody imported stalled whole areas (libcomp_asmram, libdb_cut, libdb_cdb_atom_ygr, libatm_astr for `CDB_RAM_FLAG_ENUM`) | `scripts/ghidra_inventory.py` classifies every `linux64/*.so` + `quartus_*` -> `reference/altera/ghidra/libs.tsv` (tier core / adjacent / no); `ghidra_apply_names.py import-core` imports all core libs. Name AND symbols decide: libatm_astr has 2 strict symbol hits but is the stingray atom string lib |
 | b | Single-writer Ghidra lock blocked decompile agents; snapshots go stale after imports | Main project = imports and typing only, then `snapshot <name>`; readers use `ro_proj()` (newest snapshot). Path published in ghidra-workflow.md. ELF-only tools (`ghidra_dump.py`, `ghidra_index.py`, `ghidra_trace.py`) need no Ghidra and never lock |
 | c | Answers found by luck of search order (BIM in routing.ddb block interfaces; plain-text `*.pll` tables) | `ghidra_trace.py trace` returns the whole chain in one call; `ghidra_index.py strings-grep` / `data` search every lib; before reversing check `common/devinfo/**` for plain-text tables |
 | d | pair label -> asmdb group -> group type -> ASM_* class -> writer -> ctor table was manual | `ghidra_trace.py trace <group>`; the factory binds a holder class for some groups (LE_REG_OUT_YGR -> ASM_LAB_ARCH_GROUP): the trace adds the `ASM_<group>` name-convention class |

@@ -72,9 +72,15 @@ LOG = LOGS / "dev.log"
 #           lint  ["cargo","clippy","--all-targets"]   fmt ["cargo","fmt"]
 #   Python  test  [sys.executable,"-m","pytest","-q"]  lint ["ruff","check","."]
 #   Zephyr  build ["west","build"]     test ["west","build","-t","run_tests"]
+sys.path.insert(0, str(REPO / "scripts"))
+import altera_tests  # noqa: E402  canonical Altera test list
+
 STEPS: dict[str, tuple[str, list[str], bool]] = {
     "build":     ("compile the project",          [], True),
-    "test":      ("run the test suite",           ["python3.15t", "-m", "pytest", "-q"], True),
+    "test":      ("Lattice+engine test suite (Altera excluded)",
+                  ["python3.15t", "-m", "pytest", "-q", *altera_tests.ignore_args()], True),
+    "test-altera": ("Altera (Cyclone IV/V) test suite",
+                  ["python3.15t", "-m", "pytest", "-q", *altera_tests.altera_paths()], True),
     "lint":      ("static analysis",              [], True),
     "fmt-check": ("formatting check (no writes)", [], False),
     "fmt":       ("reformat in place",            [], False),
@@ -295,6 +301,13 @@ def cmd_functrace(extra: list[str]) -> int:
     rc = subprocess.call(argv, cwd=REPO)
     log(f"rc={rc}: functrace", "INFO" if rc == 0 else "ERROR")
     return rc
+
+
+@command("run Lattice+engine suite, then Altera suite", kind="action")
+def cmd_test_all(_extra: list[str]) -> int:
+    rcs = [run_step("test"), run_step("test-altera")]
+    bad = [rc for rc in rcs if rc not in (0, SKIPPED)]
+    return bad[0] if bad else 0
 
 
 @command("fail-fast pre-commit gate: " + " + ".join(GATE), kind="aggregate")

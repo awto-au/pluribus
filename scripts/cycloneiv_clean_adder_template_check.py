@@ -25,7 +25,7 @@ def main():
                          handlers=[logging.StreamHandler(),
                                    logging.FileHandler(os.path.join(REPO, "tmp", "logs", "cycloneiv_clean_adder_template_check.log"))])
 
-    for path in ("reference/template_library.json", "reference/template_library_area.json"):
+    for path in ("reference/altera/template_library.json", "reference/altera/template_library_area.json"):
         lib = json.load(open(os.path.join(REPO, path)))
         adder_templates = [t for t in lib["templates"] if any(
             s["source"].startswith(("add_", "sub_")) for s in t["sources"])]
@@ -94,7 +94,7 @@ def main():
         log.info("DJI chain head-LE truth table: tt=%x leaves=%d", tt, len(leaves))
         perm_set = TM.permutation_tts(tt, len(leaves))      # reuse the matcher's own tested permutation closure
         matched = []
-        for path in ("reference/template_library.json", "reference/template_library_area.json"):
+        for path in ("reference/altera/template_library.json", "reference/altera/template_library_area.json"):
             lib = json.load(open(os.path.join(REPO, path)))
             for t in lib["templates"]:
                 if t["n_leaves"] != len(leaves):

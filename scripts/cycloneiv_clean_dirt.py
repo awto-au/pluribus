@@ -8,7 +8,7 @@
 - ASMDB_DIRT object = m_index (i32 delta vs the previous object of the pool), m_has_dirt_type (byte); INNER adds
   vector<DIRT*> (u32 count + tags), INTEGER vector<int> (count + i32 deltas, running sum), STRING vector<string>.
 - Enum names: libdb_asmdb ASMDB_TRANSLATOR::m_asmdb_{dirt_type,arch_group_type,arch_group_block_type}_debug_string_table
-  (char* arrays, pointers are .rela.dyn RELATIVE addends).  Table symbol offsets: reference/ghidra/globals.tsv.
+  (char* arrays, pointers are .rela.dyn RELATIVE addends).  Table symbol offsets: reference/altera/ghidra/globals.tsv.
 """
 import glob
 import logging

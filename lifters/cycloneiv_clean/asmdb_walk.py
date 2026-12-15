@@ -7,7 +7,7 @@ Pool format (source: libdb_pdb PDB_SEGMENT_READER::xfr_ptr / finish_reading_all,
   - vector<uint> = u32 count + i32 deltas, running sum inside the vector; the first element is a delta against the first
     element of the previous vector of the same field (0 for the first).  i32 deltas elsewhere: against the previous object's field.
   - xfr_stl_ptr = one presence byte, then the container inline.
-Field order per class: ASMDB_*::operator<< serializers in libdb_asmdb (reference/ghidra/structs.tsv).
+Field order per class: ASMDB_*::operator<< serializers in libdb_asmdb (reference/altera/ghidra/structs.tsv).
 Check: the walk consumes the body exactly and every class count equals the ddb type table (see tests).
 """
 import struct

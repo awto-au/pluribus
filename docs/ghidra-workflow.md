@@ -6,8 +6,8 @@ Goal: names, struct layouts and notes found once stay applied to the Ghidra proj
 
 | What | Where | Tracked |
 |---|---|---|
-| Ghidra project `quartus` (single main project: 97 programs = 96 core libs/binaries of `reference/ghidra/libs.tsv` + libdb_pdb, analysed; RTTI classes recovered for the first 23, typed for all; the only writer) | `vendor-analysis/altera/ghidra-project/` | no (gitignored, vendor-derived) |
-| Name files | `reference/ghidra/{functions,globals,structs,notes,enums,vtables,signatures}.tsv` | yes (names / offsets / types only) |
+| Ghidra project `quartus` (single main project: 97 programs = 96 core libs/binaries of `reference/altera/ghidra/libs.tsv` + libdb_pdb, analysed; RTTI classes recovered for the first 23, typed for all; the only writer) | `vendor-analysis/altera/ghidra-project/` | no (gitignored, vendor-derived) |
+| Name files | `reference/altera/ghidra/{functions,globals,structs,notes,enums,vtables,signatures}.tsv` | yes (names / offsets / types only) |
 | Driver | `scripts/ghidra_apply_names.py` | yes |
 | Ghidra scripts | `scripts/ghidra/{ApplyNames,TypesPass,ReadablePass,FindXrefs,ExportNames,DecompNames,StringXrefs}.java` | yes |
 | Readable pseudo-code | `vendor-analysis/altera/analysis/readable/<lib>/<Class>.c`, `class_tree.tsv`, `xrefs_<lib>.tsv` | no (vendor-derived) |
@@ -31,13 +31,13 @@ Goal: names, struct layouts and notes found once stay applied to the Ghidra proj
 
 ## Inventory, import, index, trace (#169)
 
-- `python3 scripts/ghidra_inventory.py` -> `reference/ghidra/libs.tsv`: every `linux64/*.so` + `quartus_{asm,cpf,fit,cdb,map,pow,...}` classified (tier core / adjacent / no) by name and by dynsym hits (stingray, cycloneiv, ygr, asmdb, cut, atm, pgm, pdb, dstr, dev). `*aes*` libs excluded (#165: no key work).
+- `python3 scripts/ghidra_inventory.py` -> `reference/altera/ghidra/libs.tsv`: every `linux64/*.so` + `quartus_{asm,cpf,fit,cdb,map,pow,...}` classified (tier core / adjacent / no) by name and by dynsym hits (stingray, cycloneiv, ygr, asmdb, cut, atm, pgm, pdb, dstr, dev). `*aes*` libs excluded (#165: no key work).
 - `ghidra_apply_names.py libs` lists core libs + import state; `import-core` imports the missing ones (8 per headless run, auto-analysis with the same settings, 20 min per-file cap), then `types` (enums, structs, vtable structs, signatures, external signatures, noreturn fix), then `snapshot`.
 - `ghidra_apply_names.py index-feed` (snapshot, `IndexDump.java`) -> `analysis/index/<lib>.tsv` (functions, call edges, string xrefs); `python3 scripts/ghidra_index.py build` -> `analysis/index.db` (gitignored; ELF symbols, enums, bindings, vtable slots for every lib, mined facts, feed). Queries: `func`, `callers`, `callees`, `strings-grep`, `data`, `enum-users`, `find-writers-of`, `mined`.
 - `python3 scripts/ghidra_trace.py trace <group|enum:N|addr:BIT|name@0xVADDR|class:C> [--ghidra]`: the whole chain in one call (asmdb group, bound class, writers, vtable slots, ctor tables, readable file, mined facts, ledger/errata rows). Addresses are ELF vaddr; `--ghidra` normalises a Ghidra-form address (+0x100000).
 - `python3 scripts/ghidra_dump.py dump-table|dump-struct-array|ctor-tables|switch|emulate`: relocated .data/.rodata tables, struct arrays, jump tables, P-code sweeps.
 - `python3 scripts/ghidra_vcalls.py annotate|slots|who|abstract`: virtual calls -> vtable slot targets.
-- Defects: `ghidra_defects.py` -> `reference/ghidra/defects.tsv`; fixes live in `signatures.tsv` + generated `extsigs.tsv` (`gen-extsigs`, applied to EXTERNAL stubs by `TypesPass`) and `TypesPass.clearNoReturnNew` (operator new / memset flagged noreturn truncated bodies; 64 truncated bodies re-decompiled).
+- Defects: `ghidra_defects.py` -> `reference/altera/ghidra/defects.tsv`; fixes live in `signatures.tsv` + generated `extsigs.tsv` (`gen-extsigs`, applied to EXTERNAL stubs by `TypesPass`) and `TypesPass.clearNoReturnNew` (operator new / memset flagged noreturn truncated bodies; 64 truncated bodies re-decompiled).
 - Regression: `python3 -m pytest tests/test_reversing_facts.py` (26 facts; decompile-text facts skip without the cache).
 
 ## Query
@@ -96,4 +96,4 @@ One step for a new agent: `python3 scripts/ghidra_apply_names.py readable` (clas
 - `export-gdt <lib>`: `/pluribus` enums + structs + vtbl structs as `readable/pluribus_<lib>.gdt` for the GUI (File > Open File Archive).
 - Index of what exists: [ghidra-readable-index.md](ghidra-readable-index.md) (`python3 scripts/ghidra_readable_index.py`).
 - `silent_set_bits` / `set_bits` in libcomp_asmcc: one function each, ELF vaddr 0x1a240 / 0x1aca0. 0x17e50 / 0x18000 (Ghidra 0x117e50 / 0x118000) are their PLT stubs, not twins (errata E-U1). Cite the ELF vaddr only.
-- Verify every `name@vaddr` with `nm -C <lib>.so` before tagging; a Ghidra-form value (+0x100000) can resolve to an unrelated symbol (errata E-U4). Mined candidates and their verification: `reference/ghidra/mined.tsv`.
+- Verify every `name@vaddr` with `nm -C <lib>.so` before tagging; a Ghidra-form value (+0x100000) can resolve to an unrelated symbol (errata E-U4). Mined candidates and their verification: `reference/altera/ghidra/mined.tsv`.

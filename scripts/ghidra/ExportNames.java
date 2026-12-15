@@ -1,5 +1,5 @@
 // Dumps user-defined function / data names and pluribus bookmarks of currentProgram as TSV rows (vaddr = addr - image base).
-// arg0 = output file (appended).  Merge the rows into reference/ghidra/*.tsv by hand, adding the source column.
+// arg0 = output file (appended).  Merge the rows into reference/altera/ghidra/*.tsv by hand, adding the source column.
 import ghidra.app.script.GhidraScript;
 import ghidra.program.model.address.*;
 import ghidra.program.model.listing.*;
