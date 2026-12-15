@@ -369,7 +369,8 @@ def evaluate(items, pats, ev, mk, sv, pins, tb_nets, rtl):
             for b in bits:
                 ff = resolve_ff((e.get("ffs") or {}).get(str(b), ""), rtl)
                 if not ff:
-                    add(it, b, "X", f"FF {(e.get('ffs') or {}).get(str(b))!r} not in lifted netlist")
+                    n = (e.get("ffs") or {}).get(str(b))
+                    add(it, b, "X", f"FF {n!r} not in lifted netlist" if n else "no FF listed for this bit")
                     continue
                 bad = [f"{pat:02x}: ff={sv.get((sid, ff), '?')} bit={(pat >> b) & 1}"
                        for sid, pat in pats if sv.get((sid, ff)) != str((pat >> b) & 1)]
