@@ -1,0 +1,6 @@
+top = "top"
+purpose = "#203 template library: fsm_toggle"
+construct = "fsm"
+variant = "tlib"
+lang = "verilog-2001"
+n_inputs = 2

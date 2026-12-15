@@ -1,0 +1,6 @@
+top = "top"
+purpose = "#203 template library: logic_w4_xor2_xnor2"
+construct = "logic"
+variant = "tlib"
+lang = "verilog-2001"
+n_inputs = 4

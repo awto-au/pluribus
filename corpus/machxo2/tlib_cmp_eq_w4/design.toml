@@ -1,0 +1,6 @@
+top = "top"
+purpose = "#203 template library: cmp_eq_w4"
+construct = "arith"
+variant = "tlib"
+lang = "verilog-2001"
+n_inputs = 8

@@ -106,6 +106,10 @@ corpus/machxo2/coverage2/*/*
 !corpus/machxo2/coverage2/*/placement.lpf
 # Global-network designs (multi-clock, secondary control nets): same layout.
 !corpus/machxo2/globals/
+!corpus/machxo2/tlib_*/
+corpus/machxo2/tlib_*/*
+!corpus/machxo2/tlib_*/src/
+!corpus/machxo2/tlib_*/design.toml
 corpus/machxo2/globals/*/*
 !corpus/machxo2/globals/*/src/
 !corpus/machxo2/globals/*/design.toml
