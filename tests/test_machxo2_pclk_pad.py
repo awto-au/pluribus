@@ -45,3 +45,29 @@ def test_pclk_pad_skipped_when_jinck_takes_other_source(L):
     lift.apply_pclk_pad_conns(dsu, pc)
     kc = lift._global_family_key(0, 0, "G_JPCLKT01")
     assert dsu.find(kc) != dsu.find(lift.pad_fabric_node(0, 11, "A", "in"))
+
+
+@pytest.mark.parametrize("row,col,pio,fn,mux_rc", [
+    (9, 0, "A", "3_0", (6, 0)), (0, 11, "A", "0_1", (0, 12)), (12, 10, "A", "2_1", (12, 12)),
+    (5, 21, "C", "1_0", (6, 21))])
+def test_pclk_pad_chain_nodes_join_pad_net(L, row, col, pio, fn, mux_rc):
+    """JPADDI<k>/JINCK<k> of the edge clock-mux tile are nodes of the pad -> JPCLKT connection (#109)."""
+    ML, lift = L
+    dsu = ML.DSU()
+    lift.apply_pclk_pad_conns(dsu, types.SimpleNamespace(arcs=[]))
+    k = fn[-1]
+    pad = dsu.find(lift.pad_fabric_node(row, col, pio, "in"))
+    for w in (f"JPADDI{k}", f"JINCK{k}"):
+        assert dsu.find(lift.gkey(*mux_rc, w)) == pad, w
+
+
+def test_device_link_applies_once_both_ends_are_live(L):
+    ML, lift = L
+    import db_overrides
+    a, b = db_overrides.DEVICE_LINKS["LCMXO2-1200"][0]
+    dsu = ML.DSU()
+    dsu.find(tuple(a))
+    assert lift.apply_device_links(dsu) == 0        # PLL end not live: no bridge
+    dsu.find(tuple(b))
+    assert lift.apply_device_links(dsu) == 1
+    assert dsu.find(tuple(a)) == dsu.find(tuple(b))
