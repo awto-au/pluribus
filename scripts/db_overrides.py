@@ -93,6 +93,41 @@ def _add_lv_drive_codes(tt, bitgroup):
         tt.enums[name] = (defval, new)
 
 
+def _guard_input_base_types(tt, bitgroup):
+    """INPUT_* BASE_TYPE options require the output-enable bit clear (#204).
+
+    Their 2-3 bits are a subset of DRIVE 4 / LV_G, which out-ranks the 1-bit OUTPUT_LVTTL33 in the
+    most-bits tie-break, so an output at DRIVE 4 decoded as INPUT_PCI33 (F2B36 left unknown).
+    """
+    for name, (defval, options) in list(tt.enums.items()):
+        if not name.endswith(".BASE_TYPE") or "OUTPUT_LVTTL33" not in options:
+            continue
+        oe = {(f, b, False) for f, b, inv in options["OUTPUT_LVTTL33"] if not inv}
+        if len(oe) != 1:
+            continue
+        guard = {(f, b, True) for f, b, _ in oe}
+        tt.enums[name] = (defval, {o: (bits | guard if o.startswith("INPUT_") else bits)
+                                   for o, bits in options.items()})
+
+
+def _guard_opendrain_on(tt, bitgroup):
+    """OPENDRAIN ON requires DRIVE 16's remaining bits clear (#204).
+
+    ON = {F4B15, F4B21, F4B25}; DRIVE 16 plus PULLMODE NONE/UP sets all three, so every DRIVE 16 output
+    decoded OPENDRAIN=ON (40 specimens, Diamond OFF).  The guard bits are DRIVE 16's bits that neither
+    ON nor the low-voltage ON codes (LV_D, LV_G) use.
+    """
+    for name, (defval, options) in list(tt.enums.items()):
+        if not name.endswith(".OPENDRAIN") or "ON" not in options:
+            continue
+        drive = tt.enums.get(name[:-len("OPENDRAIN")] + "DRIVE")
+        if drive is None or not {"16", "LV_D", "LV_G"} <= set(drive[1]):
+            continue
+        pos = lambda o: {(f, b) for f, b, inv in drive[1][o] if not inv}  # noqa: E731
+        guard = pos("16") - {(f, b) for f, b, inv in options["ON"] if not inv} - pos("LV_D") - pos("LV_G")
+        tt.enums[name] = (defval, {**options, "ON": options["ON"] | {(f, b, True) for f, b in guard}})
+
+
 def mux_corrections(family, tiletype):
     """{sink: {src: bits-string | None}}; None removes the source."""
     return OVERRIDES.get(family, {}).get(tiletype, {}).get("muxes", {})
@@ -127,6 +162,8 @@ def apply_overrides(tt, family, tiletype, bitgroup):
             del tt.muxes[sink]
     if family == "MachXO2" and tiletype.startswith("PIC_"):
         _add_lv_drive_codes(tt, bitgroup)
+        _guard_input_base_types(tt, bitgroup)
+        _guard_opendrain_on(tt, bitgroup)
     ov = OVERRIDES.get(family, {}).get(tiletype)
     if not ov:
         return

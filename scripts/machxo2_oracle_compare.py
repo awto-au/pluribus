@@ -415,7 +415,8 @@ def extra_site_fields(C, O, pc, design, dnet_to_lift, res):
                     continue
                 prc = pads[comp["site"]]
                 fl = XF.pio_fields(comp, dbroot, pc, prc, lambda en: ML._correct_pio_iostandard(
-                    en, ML.bank_vccio(pc.enums, pc.tile_type, prc[0], prc[1])))
+                    en, ML.bank_vccio(pc.enums, pc.tile_type, prc[0], prc[1])),
+                    lambda pc_, r_, c_: ML.bank_vccio(pc_.enums, pc_.tile_type, r_, c_))
             elif t.endswith("IOLOGIC"):
                 rc = pio_of.get((comp["tile"], comp["site"][-1]))
                 if rc is None:
