@@ -48,7 +48,10 @@ def test_blackbox_regex_matches_parameterised_stub():
 TB = """module aw2_tb;
     reg spec_clk_main = 1'b0;
     reg FPGA_nCS = 1'b0;
-    aw2 dut ();
+    aw2 dut (
+        .FPGA_nCS(FPGA_nCS),
+        .x(x)
+    );
     always #4.0000 spec_clk_main = ~spec_clk_main;  // 125 MHz
     // ADC data: a rolling ramp
     initial begin

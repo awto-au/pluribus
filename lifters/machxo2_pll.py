@@ -104,9 +104,9 @@ def cells(pc, lift, design, resolve, dbroot, family="MachXO2", device=None, pack
             if params.get(f"{a}_TRIM_DELAY") == "_NONE_" and isinstance(params.get(f"{b}_TRIM_DELAY"), int) \
                     and params[f"{b}_TRIM_DELAY"] > 0:
                 params[f"{a}_TRIM_DELAY"] = 0
-        ins, outs = pin_table(dbroot, family, ttype)
         pins = {}
         side = "L" if ttype.endswith("L0") or "_L" in ttype else "R"
+        ins, outs = pin_table(dbroot, family, ttype)
         # outputs: the global-clock wire G_J<side>PLLCLK<n> is the PLL output root
         for out, n in OUT_PINS.items():
             net = None
@@ -115,6 +115,10 @@ def cells(pc, lift, design, resolve, dbroot, family="MachXO2", device=None, pack
                     net = resolve(ar, ac, sink)
                     if net:
                         break
+            if net is None and out in outs:
+                # unrouted global: the PLL output reaches fabric through its JF<n> fixed conn (#204)
+                dr, dc, wire = outs[out]
+                net = resolve(r + dr, c + dc, wire)
             pins[out] = {"dir": "out", "net": net}
         # reference clock: mux S1E1_REFCLK0 source
         refsrc = next((s for (ar, ac, sk, s) in pc.arcs if (ar, ac) == (r, c) and sk.endswith("REFCLK0")), None)
