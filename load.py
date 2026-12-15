@@ -1049,7 +1049,9 @@ def load(label, config_path, pins_tsv, device, package, nets_tsv=None, fuzz=Fals
                     "chip_ref": cref or None, "chip_pin": cpin_s or None,
                     "chip_signal": csig or None,
                 })
-                net = ni or no
+                # IOLOGIC-driven pad (ODDR): the fabric net on JA is the ODDR D input, not the pad signal
+                iol_out = pc.enums.get((row, col), {}).get(f"PIO{pio}.DATAMUX_ODDR") == "IOLDO"
+                net = ni or (None if iol_out else no)
                 if net:
                     net_names_insert_rows.append({
                         "bitstream": bs_id, "net": net, "name": label_p,
