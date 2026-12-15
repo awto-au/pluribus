@@ -109,6 +109,11 @@ corpus/machxo2/coverage3/*/*
 !corpus/machxo2/coverage3/*/src/
 !corpus/machxo2/coverage3/*/design.toml
 !corpus/machxo2/coverage3/*/placement.lpf
+!corpus/machxo2/coverage4/
+corpus/machxo2/coverage4/*/*
+!corpus/machxo2/coverage4/*/src/
+!corpus/machxo2/coverage4/*/design.toml
+!corpus/machxo2/coverage4/*/placement.lpf
 # Global-network designs (multi-clock, secondary control nets): same layout.
 !corpus/machxo2/globals/
 !corpus/machxo2/tlib_*/
@@ -137,6 +142,7 @@ corpus/machxo2/constructs/_*.json
 !corpus/machxo2/constructs/_skipped.json
 corpus/machxo2/coverage/_*.json
 corpus/machxo2/coverage3/_*.json
+corpus/machxo2/coverage4/_*.json
 corpus/machxo2/coverage2/_*.json
 corpus/machxo2/globals/_*.json
 corpus/machxo2/globals2/_*.json

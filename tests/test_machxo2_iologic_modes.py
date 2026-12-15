@@ -105,3 +105,35 @@ def test_verilog_emits_primitives(env):
         assert f"{prim} #(.GSR(" in text and f"module {prim} " in text, prim
     assert ".SP(1'b1)" in text and ".CD(1'b0)" in text
     assert data["oddr_pad_q"] == {"PIN": "oddr_r0c0_iologica_q"} or len(data["oddr_pad_q"]) == 1
+
+
+# ---- coverage4 specimens (#205): slot C gearing, input+output register slot, fabric CE, L/R edges ----
+def test_slot_c_gearing_lanes(env):
+    (c,), _ = cells(env, "gear_oddrx2e_C_T")
+    assert c["prim"] == "ODDRX2E" and c["name"].endswith("IOLOGICC")
+    for i, w in enumerate(["JD0", "JD1", "JD2", "JD3"]):
+        assert c["pins"][f"D{i}"]["net"].startswith(w + "@"), (i, w)
+    (c,), _ = cells(env, "gear_iddrx2e_C_B")
+    assert c["prim"] == "IDDRX2E"
+    for i, w in enumerate(["JQ4", "JQ5", "JQ6", "JQ7"]):
+        assert c["pins"][f"Q{i}"]["net"].startswith(w + "@"), (i, w)
+
+
+def test_slot_with_input_and_output_register(env):
+    cs, _ = cells(env, "both_L")
+    by = {c["name"].rsplit("_IOLOGIC", 1)[1]: c for c in cs}
+    assert sorted(by) == ["C", "C_IN"], sorted(by)
+    assert by["C"]["prim"].startswith("OFS1P3") and by["C_IN"]["prim"].startswith("IFS1P3")
+    assert by["C"]["pins"]["Q"]["pad_pin"] == "PIN"
+    assert by["C_IN"]["pins"]["Q"]["net"].startswith("JF")        # JIN on the left edge (JF3 W1_JIND)
+
+
+@pytest.mark.parametrize("name", ["ifsce_R", "ifsce_T"])
+def test_fabric_ce_input_register(env, name):
+    cs, _ = cells(env, name)
+    ifs = [c for c in cs if c["prim"].startswith("IFS1P3")]
+    ofs = [c for c in cs if c["prim"].startswith("OFS1P3")]
+    assert len(ifs) == 2 and len(ofs) == 2, [c["prim"] for c in cs]
+    for c in ifs:
+        assert c["pins"]["SP"]["net"] and c["pins"]["SP"].get("const") is None, c["name"]
+        assert c["pins"]["Q"]["net"], c["name"]      # Q wire resolved on the R edge too (JF3 E1_JIND)

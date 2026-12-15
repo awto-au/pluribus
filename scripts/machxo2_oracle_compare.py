@@ -387,9 +387,20 @@ def extra_site_fields(C, O, pc, design, dnet_to_lift, res):
             plls.append({**cl, "side": "L" if tt.endswith("L0") or "_L" in tt else "R"})
     io_cells = {}
     if any(t.endswith("IOLOGIC") for t in types):
-        for cl in machxo2_ioddr.cells(pc, resolve, lambda *_a: None, lambda *_a: None, dbroot):
-            m = re.match(r"^R(\d+)C(\d+)_IOLOGIC([A-D])$", cl["name"])
-            io_cells[(int(m.group(1)), int(m.group(2)), m.group(3))] = cl
+        pin_of = {v: k for k, v in pads.items()}
+
+        def _pad_net(rr, cc, lt, d):
+            # an input pad feeding only an IOLOGIC has no JQ arc: load.py gives it the boundary net pad_<pin>
+            n = ML.pad_net(design, L, rr, cc, lt, d)
+            return n if n is not None or d != "in" or (rr, cc, lt) not in pin_of else f"pad_{pin_of[(rr, cc, lt)]}"
+        for cl in machxo2_ioddr.cells(
+                pc, resolve, lambda *_a: None, _pad_net, dbroot):
+            m = re.match(r"^R(\d+)C(\d+)_IOLOGIC([A-D])(?:_IN)?$", cl["name"])
+            io_cells.setdefault((int(m.group(1)), int(m.group(2)), m.group(3)), []).append(cl)
+    d2l = dict(dnet_to_lift)     # the boundary net pad_<pin> is the lift's name for a PADDI net it has no node for
+    for comp in O["comps"]:
+        if comp["type"] == "PIO" and comp["pins"].get("PADDI") and d2l.get(comp["pins"]["PADDI"]) is None:
+            d2l[comp["pins"]["PADDI"]] = f"pad_{comp['site']}"
     for comp in O["comps"]:
         t = comp["type"]
         if t == "SLICE":
@@ -410,7 +421,7 @@ def extra_site_fields(C, O, pc, design, dnet_to_lift, res):
                 if rc is None:
                     fl = [XF.rec("IOL.tile", "ORACLE_ONLY", comp["site"], "no twin PIO", "decode")]
                 else:
-                    fl = XF.iol_fields(comp, dbroot, pc, rc, io_cells)
+                    fl = XF.iol_fields(comp, dbroot, pc, rc, io_cells, d2l)
             elif t == "EFB":
                 fl = XF.efb_fields(comp, pc)
             else:

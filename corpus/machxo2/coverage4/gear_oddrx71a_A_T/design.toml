@@ -1,0 +1,3 @@
+top = "top"
+purpose = "coverage4 IOLOGIC pin specimen: ODDRX71A slot A, distinct net per lane (#205)"
+profile = "iolpin"
