@@ -456,6 +456,21 @@ def cell_pin_index(C, O, pc, design):
                 for (pr, pc_), cl in plls.items():
                     if cl["name"] == f"R{m.group(1)}C{m.group(2)}":
                         refcs[(pr, pc_)] = rec
+    # config-block prims + EFB: pin wires sit in the CIB_CFG0 tile (J<pin>_<PRIM>; PCNTR/SED also bare <pin>_<PRIM>)
+    cfg0 = next(((r, c) for (r, c), t in sorted(pc.tile_type.items()) if t == "CIB_CFG0"), None)
+    if cfg0 and {"OSC", "PCNTR", "SED", "JTAG"} & types:
+        from lifters import machxo2_cfgprims
+        for rec in machxo2_cfgprims.cells(pc, dbroot, resolve=resolve):
+            suf = machxo2_cfgprims._PINS[rec["prim"]][1]
+            for pin, v in rec["pins"].items():
+                for w in (f"J{pin}_{suf}", f"{pin}_{suf}"):
+                    idx[(*cfg0, w)] = v["net"]
+    if cfg0 and "EFB" in types:
+        # port nodes are unioned with the fabric wire by the lift; the fixed pip is physical, whether or not
+        # the peripheral is enabled
+        for port in getattr(design, "efb_resolved", {}):
+            root = design.dsu.find(port)
+            idx[(*cfg0, f"{port}_EFB")] = design.net_name.get(root)
     return idx, plls, refcs
 
 
