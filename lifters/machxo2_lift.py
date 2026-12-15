@@ -1625,15 +1625,22 @@ class MachXO2Lift:
                 continue
             path = os.path.join(db_root, "MachXO2", "tiledata", t, "bits.db")
             with open(path) as fh:
-                for line in fh:
-                    parts = line.split()
-                    if (len(parts) == 3 and parts[0] == ".fixed_conn"
-                            and parts[1].endswith("JGSR_GSR")):
-                        k = self.gkey(r, c, parts[2])
-                        if k is None:
-                            return None
-                        dsu.union(k, "GSR_IN")
-                        return {"key": k, "mode": mode}
+                lines = [ln.split() for ln in fh]
+            conns = [p for p in lines if len(p) == 3 and p[0] == ".fixed_conn"]
+            for parts in conns:
+                if parts[1].endswith("JGSR_GSR"):
+                    k = self.gkey(r, c, parts[2])
+                    if k is None:
+                        return None
+                    dsu.union(k, "GSR_IN")
+                    rec = {"key": k, "mode": mode}
+                    # SYNC mode: CLK pin = fixed conn JCLK_GSR <- CIB JCLK0 (pin only, no DSU union)
+                    if pc.enums.get((r, c), {}).get("GSR.SYNCMODE") == "SYNC":
+                        for p in conns:
+                            if p[1].endswith("JCLK_GSR"):
+                                rec["clk_key"] = self.gkey(r, c, p[2])
+                                rec["clk_pin"] = (r, c, p[1])
+                    return rec
         return None
 
     def load_plc_fixed_conns(self, dbroot=None):
