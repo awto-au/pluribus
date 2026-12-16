@@ -1,0 +1,470 @@
+{
+ "_doc": "scripts/machxo2_cell_twins.py --record; read by machxo2_oracle_compare.py (#216)",
+ "proofs": [
+  {
+   "set": "coverage6",
+   "design": "dll_eclk",
+   "cell": "ECLKSYNCA",
+   "nets": [
+    "dq",
+    "e0"
+   ],
+   "twin": "cell replaced by assign, same LPF",
+   "config_identical": true,
+   "n_bytes_differ": 6,
+   "differing_bytes": [
+    224,
+    225,
+    227,
+    228,
+    230,
+    231
+   ],
+   "date": "2026-12-16"
+  },
+  {
+   "set": "coverage8",
+   "design": "cdiv_T1_0_cdiv1_2p0",
+   "cell": "ECLKSYNCA",
+   "nets": [
+    "e0",
+    "ec_c"
+   ],
+   "twin": "cell replaced by assign, same LPF",
+   "config_identical": true,
+   "n_bytes_differ": 6,
+   "differing_bytes": [
+    224,
+    225,
+    227,
+    228,
+    230,
+    231
+   ],
+   "date": "2026-12-16"
+  },
+  {
+   "set": "coverage8",
+   "design": "cdiv_T1_0_cdivx_2p0",
+   "cell": "ECLKSYNCA",
+   "nets": [
+    "e0",
+    "ec_c"
+   ],
+   "twin": "cell replaced by assign, same LPF",
+   "config_identical": true,
+   "n_bytes_differ": 6,
+   "differing_bytes": [
+    224,
+    225,
+    227,
+    228,
+    230,
+    231
+   ],
+   "date": "2026-12-16"
+  },
+  {
+   "set": "coverage8",
+   "design": "cdiv_T1_0_cdivx_3p5",
+   "cell": "ECLKSYNCA",
+   "nets": [
+    "e0",
+    "ec_c"
+   ],
+   "twin": "cell replaced by assign, same LPF",
+   "config_identical": true,
+   "n_bytes_differ": 6,
+   "differing_bytes": [
+    224,
+    225,
+    227,
+    228,
+    230,
+    231
+   ],
+   "date": "2026-12-16"
+  },
+  {
+   "set": "coverage8",
+   "design": "cdiv_T1_0_cdivx_4p0",
+   "cell": "ECLKSYNCA",
+   "nets": [
+    "e0",
+    "ec_c"
+   ],
+   "twin": "cell replaced by assign, same LPF",
+   "config_identical": true,
+   "n_bytes_differ": 6,
+   "differing_bytes": [
+    224,
+    225,
+    227,
+    228,
+    230,
+    231
+   ],
+   "date": "2026-12-16"
+  },
+  {
+   "set": "coverage8",
+   "design": "cdiv_T2_0_cdiv1_2p0",
+   "cell": "ECLKSYNCA",
+   "nets": [
+    "e0",
+    "ec_c"
+   ],
+   "twin": "cell replaced by assign, same LPF",
+   "config_identical": true,
+   "n_bytes_differ": 6,
+   "differing_bytes": [
+    224,
+    225,
+    227,
+    228,
+    230,
+    231
+   ],
+   "date": "2026-12-16"
+  },
+  {
+   "set": "coverage8",
+   "design": "cdiv_T2_0_cdivx_2p0",
+   "cell": "ECLKSYNCA",
+   "nets": [
+    "e0",
+    "ec_c"
+   ],
+   "twin": "cell replaced by assign, same LPF",
+   "config_identical": true,
+   "n_bytes_differ": 6,
+   "differing_bytes": [
+    224,
+    225,
+    227,
+    228,
+    230,
+    231
+   ],
+   "date": "2026-12-16"
+  },
+  {
+   "set": "coverage8",
+   "design": "cdiv_T2_0_cdivx_3p5",
+   "cell": "ECLKSYNCA",
+   "nets": [
+    "e0",
+    "ec_c"
+   ],
+   "twin": "cell replaced by assign, same LPF",
+   "config_identical": true,
+   "n_bytes_differ": 6,
+   "differing_bytes": [
+    224,
+    225,
+    227,
+    228,
+    230,
+    231
+   ],
+   "date": "2026-12-16"
+  },
+  {
+   "set": "coverage8",
+   "design": "cdiv_T2_0_cdivx_4p0",
+   "cell": "ECLKSYNCA",
+   "nets": [
+    "e0",
+    "ec_c"
+   ],
+   "twin": "cell replaced by assign, same LPF",
+   "config_identical": true,
+   "n_bytes_differ": 5,
+   "differing_bytes": [
+    224,
+    225,
+    227,
+    228,
+    230
+   ],
+   "date": "2026-12-16"
+  },
+  {
+   "set": "coverage8",
+   "design": "cdiv_T2_1_cdiv1_2p0",
+   "cell": "ECLKSYNCA",
+   "nets": [
+    "e0",
+    "ec_c"
+   ],
+   "twin": "cell replaced by assign, same LPF",
+   "config_identical": true,
+   "n_bytes_differ": 6,
+   "differing_bytes": [
+    224,
+    225,
+    227,
+    228,
+    230,
+    231
+   ],
+   "date": "2026-12-16"
+  },
+  {
+   "set": "coverage8",
+   "design": "cdiv_T2_1_cdivx_2p0",
+   "cell": "ECLKSYNCA",
+   "nets": [
+    "e0",
+    "ec_c"
+   ],
+   "twin": "cell replaced by assign, same LPF",
+   "config_identical": true,
+   "n_bytes_differ": 6,
+   "differing_bytes": [
+    224,
+    225,
+    227,
+    228,
+    230,
+    231
+   ],
+   "date": "2026-12-16"
+  },
+  {
+   "set": "coverage8",
+   "design": "cdiv_T2_1_cdivx_3p5",
+   "cell": "ECLKSYNCA",
+   "nets": [
+    "e0",
+    "ec_c"
+   ],
+   "twin": "cell replaced by assign, same LPF",
+   "config_identical": true,
+   "n_bytes_differ": 6,
+   "differing_bytes": [
+    224,
+    225,
+    227,
+    228,
+    230,
+    231
+   ],
+   "date": "2026-12-16"
+  },
+  {
+   "set": "coverage8",
+   "design": "cdiv_T2_1_cdivx_4p0",
+   "cell": "ECLKSYNCA",
+   "nets": [
+    "e0",
+    "ec_c"
+   ],
+   "twin": "cell replaced by assign, same LPF",
+   "config_identical": true,
+   "n_bytes_differ": 6,
+   "differing_bytes": [
+    224,
+    225,
+    227,
+    228,
+    230,
+    231
+   ],
+   "date": "2026-12-16"
+  },
+  {
+   "set": "coverage8",
+   "design": "cdiv_T3_0_cdiv1_2p0",
+   "cell": "ECLKSYNCA",
+   "nets": [
+    "e0",
+    "ec_c"
+   ],
+   "twin": "cell replaced by assign, same LPF",
+   "config_identical": true,
+   "n_bytes_differ": 6,
+   "differing_bytes": [
+    224,
+    225,
+    227,
+    228,
+    230,
+    231
+   ],
+   "date": "2026-12-16"
+  },
+  {
+   "set": "coverage8",
+   "design": "cdiv_T3_0_cdivx_2p0",
+   "cell": "ECLKSYNCA",
+   "nets": [
+    "e0",
+    "ec_c"
+   ],
+   "twin": "cell replaced by assign, same LPF",
+   "config_identical": true,
+   "n_bytes_differ": 6,
+   "differing_bytes": [
+    224,
+    225,
+    227,
+    228,
+    230,
+    231
+   ],
+   "date": "2026-12-16"
+  },
+  {
+   "set": "coverage8",
+   "design": "cdiv_T3_0_cdivx_3p5",
+   "cell": "ECLKSYNCA",
+   "nets": [
+    "e0",
+    "ec_c"
+   ],
+   "twin": "cell replaced by assign, same LPF",
+   "config_identical": true,
+   "n_bytes_differ": 6,
+   "differing_bytes": [
+    224,
+    225,
+    227,
+    228,
+    230,
+    231
+   ],
+   "date": "2026-12-16"
+  },
+  {
+   "set": "coverage8",
+   "design": "cdiv_T3_0_cdivx_4p0",
+   "cell": "ECLKSYNCA",
+   "nets": [
+    "e0",
+    "ec_c"
+   ],
+   "twin": "cell replaced by assign, same LPF",
+   "config_identical": true,
+   "n_bytes_differ": 6,
+   "differing_bytes": [
+    224,
+    225,
+    227,
+    228,
+    230,
+    231
+   ],
+   "date": "2026-12-16"
+  },
+  {
+   "set": "coverage8",
+   "design": "cdiv_T3_1_cdiv1_2p0",
+   "cell": "ECLKSYNCA",
+   "nets": [
+    "e0",
+    "ec_c"
+   ],
+   "twin": "cell replaced by assign, same LPF",
+   "config_identical": true,
+   "n_bytes_differ": 6,
+   "differing_bytes": [
+    224,
+    225,
+    227,
+    228,
+    230,
+    231
+   ],
+   "date": "2026-12-16"
+  },
+  {
+   "set": "coverage8",
+   "design": "cdiv_T3_1_cdivx_2p0",
+   "cell": "ECLKSYNCA",
+   "nets": [
+    "e0",
+    "ec_c"
+   ],
+   "twin": "cell replaced by assign, same LPF",
+   "config_identical": true,
+   "n_bytes_differ": 6,
+   "differing_bytes": [
+    224,
+    225,
+    227,
+    228,
+    230,
+    231
+   ],
+   "date": "2026-12-16"
+  },
+  {
+   "set": "coverage8",
+   "design": "cdiv_T3_1_cdivx_3p5",
+   "cell": "ECLKSYNCA",
+   "nets": [
+    "e0",
+    "ec_c"
+   ],
+   "twin": "cell replaced by assign, same LPF",
+   "config_identical": true,
+   "n_bytes_differ": 6,
+   "differing_bytes": [
+    224,
+    225,
+    227,
+    228,
+    230,
+    231
+   ],
+   "date": "2026-12-16"
+  },
+  {
+   "set": "coverage8",
+   "design": "cdiv_T3_1_cdivx_4p0",
+   "cell": "ECLKSYNCA",
+   "nets": [
+    "e0",
+    "ec_c"
+   ],
+   "twin": "cell replaced by assign, same LPF",
+   "config_identical": true,
+   "n_bytes_differ": 6,
+   "differing_bytes": [
+    224,
+    225,
+    227,
+    228,
+    230,
+    231
+   ],
+   "date": "2026-12-16"
+  },
+  {
+   "set": "diamond-fuzz",
+   "design": "dcca",
+   "cell": "DCCA",
+   "nets": [
+    "clk_c",
+    "clko_w"
+   ],
+   "twin": "cell replaced by assign, same LPF",
+   "config_identical": true,
+   "n_bytes_differ": 10,
+   "differing_bytes": [
+    213,
+    214,
+    215,
+    217,
+    218,
+    219,
+    222,
+    225,
+    228,
+    230
+   ],
+   "date": "2026-12-16"
+  }
+ ]
+}
