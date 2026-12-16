@@ -224,6 +224,15 @@ def diamond_env():
     return os.path.join(root, "bin", "lin64", "diamondc"), env
 
 
+def mark_vendor_synth(fv):
+    """Prefix fuzz.v with `define PLURIBUS_VENDOR_SYNTH (hides verilog.py's sim-only const ties, #208).
+    PLURIBUS_VENDOR_KEEP_CONST=1 skips the define so the ties reach Diamond (v07_equiv, #135)."""
+    if os.environ.get("PLURIBUS_VENDOR_KEEP_CONST") == "1":
+        return
+    if fv.exists() and "PLURIBUS_VENDOR_SYNTH" not in fv.read_text()[:200]:
+        fv.write_text("`define PLURIBUS_VENDOR_SYNTH\n" + fv.read_text())
+
+
 def run_diamond(d, log, need_bit=True):
     """diamondc run.tcl in d, as a shared job beside other builds/compares (no-op inside an exclusive batch)."""
     with heavy_guard.shared_lock("diamond_build", log, heavy_guard.JOB_GB["diamond_build"]):
@@ -235,9 +244,7 @@ def _run_diamond(d, log, need_bit=True):
     import time
     exe, env = diamond_env()
     # Vendor synthesis must see simulation-only constant ties as undriven (verilog.py emit_wires, #208)
-    fv = d / "fuzz.v"
-    if fv.exists() and "PLURIBUS_VENDOR_SYNTH" not in fv.read_text()[:200]:
-        fv.write_text("`define PLURIBUS_VENDOR_SYNTH\n" + fv.read_text())
+    mark_vendor_synth(d / "fuzz.v")
     dlog = d / "diamond.log"
     t0 = time.monotonic()
     with open(dlog, "w") as fh:
