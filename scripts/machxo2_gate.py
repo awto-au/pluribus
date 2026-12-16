@@ -35,6 +35,7 @@ DIRS = {
     "coverage7": ("corpus/machxo2/coverage7",) * 2,
     "coverage8": ("corpus/machxo2/coverage8",) * 2,
     "bankvccio": ("corpus/machxo2/bankvccio",) * 2,
+    "coverage9": ("corpus/machxo2/coverage9",) * 2,
 }
 DEVICE = "LCMXO2-1200"
 

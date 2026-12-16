@@ -206,3 +206,19 @@ Lane = input pad -> `FD1S3AX` (LOCATEd slice) -> `FD1S3AX` (LOCATEd slice) -> ou
   - `JCE/JLSR <- G_HSBX`, `JCLK <- BRANCH_HPBX`, `H#E <- JF/JQ` in CIB_*/PIC_* types: sinks/sources are IO-logic / hard-IP pins not used by any primitive tried.
   - Corner tiles (ULC0/URC0/LLC0/LRC0): no logic site; only wire-turn arcs (see coverage6).
   - `N#_V#N# <- OFX#` etc. (~57 left): OFX0/1 reached only 14 arcs; the router prefers the in-slice DI path for wide-mux outputs, no constraint forces OFX onto a wire.
+
+## coverage9 (`scripts/machxo2_coverage9_specimens.py`, 140 designs, gate tag cov9-20261216)
+
+- Groups: `ofx_*` 36 (PFUMX at slice A-D, L6MUX21 as (p0,p1) = (B,A) / (D,C); 12 sinks at random 2-D offsets incl. diagonals), `lsrc_*` 24 (LUT4 / FF-Q at slice A-D, same fan-out), `slc_*` 16 (one slice, LUT->FF straight / crossed / shared), `sec_*` 36 (CE `FD1P3AX.SP`, sync clear `FD1P3IX.CD`, clock; 1-4 `USE SECONDARY NET` nets, 30 FFs each), `pc8_*` 14 (5-8 simultaneous primary clocks: pad PCLKs + EHXPLLJ outputs), `iol_*` 14 (IDDRXE/ODDRXE x4 per edge, fabric RST, with/without `USE SECONDARY NET`).
+- Build: 140/140 ok, 5 s each. par rejects L6MUX21 pairs other than (B,A) / (D,C).
+- Coverage (LCMXO2-1200): connections 7380 -> 8063 of 61693 (12.0 -> 13.1 %); distinct (dest,src) 3108 -> 3206 of 4672 (66.5 -> 68.6 %); never-exercised pairs 1564 -> 1466.
+- Gain by class: G_VPRXCLKI# 211 -> 190, PLC OFX# sources 54 pairs (PLC gaps 235 -> 181), CENTER*/other ~23.
+- New way in: `G_VPRXCLKI#` index >= 4 IS steerable by clock count (coverage8 claimed not): 8 primary clocks reach index 0-7 (`pc8_*`).
+- Gate (coverage9 only): pips 100444 / 100498, nets 10089 / 10104, reg_clock 7544 / 8030, ce/lsr/d 100 %, LUT 3305, WMUX 84, PLL 357, IOL 280, IOLP 200, PIO 13042, HIP 14 (all 100 %). Existing sets unchanged by the new set (no engine change); coverage8 nets read 5965 / 6005 (was 5943) from engine fixes merged since.
+- Faults: #221 secondary fabric clock decodes `VPRXCLKI0 <- JLPLLCLK0` with no PLL (13 designs, 13 nets, 390 FF clocks); #215 `JPCLKT31` shared bit (`pc8_2_7`, `pc8_10_7`: 2 nets, 96 FF clocks, 54 pips).
+- Not reached, and why:
+  - OFX#: still ~130 pairs (`H01E/H01W/V01N/V01S <- OFX*` per specific OFX index); the router keeps wide-mux outputs in-slice or picks a few wires; no constraint forces a wire.
+  - `DI# <- F#` (8), `CE#/LSR# <- G_HSBX#` (12), `CLK# <- G_HSBX#` (10): `slc_*` and `sec_*` produced no new pairs; Diamond picks the HSBX index, not steerable.
+  - `JCE/JLSR <- G_HSBX`, `JCLK <- BRANCH_HPBX`, `JM#` in PIC_* / CIB_*: `iol_*` RST on secondary added none.
+  - `G_VPRXCLKI# <- G_JRPLLCLK*` (20), `JPCLKT40/50` (no pad): unchanged from coverage8.
+  - Corner tiles: unchanged (coverage6).
