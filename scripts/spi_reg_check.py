@@ -8,7 +8,10 @@
   - Expectations: `expect` JSON-list column + bit_fields[].expect of board.toml [files] spi_registers.
   - Drive: SPI frames on the pads (CS/SCK/MOSI) -> the EFB instance the LIFT emits; the EFB is a
     behavioural model (scripts/efb_open_model.v): every result is a "model check".
-  - Kinds: 595_shift, pwm_duty, reset_when, level, ff_level.  Unknown kind -> X with reason.
+  - Kinds: 595_shift, pwm_duty, reset_when, level, ff_level, reset_derived (8-combo sweep of the listed inputs,
+    pad state truth table), dds_freq (AWG EBR read-address MSB period vs word*Fclk/2^32), no_effect
+    (FF-less bits: A/B sim with only those bits flipped, all regs + pads compared), read (READ bank via SPI).
+    Unknown kind -> X with reason.
 Out: tmp/spi_reg_check/<label>/report.{md,json}; log tmp/logs/spi_reg_check.log.
 """
 import argparse
@@ -29,6 +32,11 @@ KINDS = ("595_shift", "pwm_duty", "reset_when", "level", "ff_level")
 # Window lengths (ns): 595 = 8 clocks at the slowest plausible rate; others = a few settle times.
 WIN_SHIFT_NS, WIN_PWM_NS, WIN_LEVEL_NS = 40_000, 80_000, 20_000
 PWM_TOL = 0.05
+WIN_SWEEP_NS = 8000   # reset_derived: ENC pads settle after the 0x0e write (3 us frame + a few 250 MHz periods); last 6 us measured
+WIN_DDS_NS = 16000    # dds_freq: after the 0x18 frame (5.4 us); word 0x01000000 = 1.024 us cycle, >=3 cycles in the tail
+DDS_WORDS = (0x01000000, 0x03000000)
+DDS_TOL = 0.05
+AWG_EN = (0x02, 0x40)  # REG 0x02 bit 6 AWG_ENABLE (TSV); releases the DAC_CLK ODDR reset
 # Last SCK fall -> CS high. Fabric re-starts the 595 shift ~280 ns after CS rises (#214), so CS_H inside the
 # 8x64 ns shift glitches DS. 1 us = firmware GPIO CS_H after SPI-busy clear (assumed, no bench value).
 CS_HOLD_NS = 1000
@@ -100,9 +108,34 @@ def load_expectations(tsv_path):
             for f in fields:
                 for e in _expects(f.get("expect")):
                     items.append({**common, "bits": _bits(f.get("bit", f.get("bits"))), "expect": e,
-                                  "source": "board TSV bit_fields.expect"})
+                                  "lane": f.get("byte"), "desc": f.get("desc", ""), "source": "board TSV bit_fields.expect"})
         return items
     return parse(tsv_path, False)
+
+
+def load_reads(tsv_path):
+    """READ-bank rows -> [{addr, name, width, want}]; want = {byte index: value} from 'NN observed' / 'version (7' in
+    the lane desc (hardware-observed constants stated by the TSV), else {}."""
+    out = []
+    with open(tsv_path) as fh:
+        lines = [ln for ln in fh if not ln.startswith("#")]
+    for r in csv.DictReader(lines, delimiter="\t"):
+        if r["bank"] != "READ":
+            continue
+        try:
+            fields = json.loads(r.get("bit_fields") or "[]")
+        except json.JSONDecodeError:
+            fields = []
+        want = {}
+        for f in fields:
+            d = f.get("desc", "")
+            m = re.match(r"(0x[0-9a-fA-F]{2}) observed", d) or re.search(r"version \((\d+) = ", d)
+            if m and "byte" in f:
+                want[int(f["byte"])] = int(m.group(1), 0)
+        w = re.match(r"\d+", r.get("width") or "")
+        out.append({"addr": int(r["address"], 0), "name": r["name"], "width": int(w.group()) if w else 1,
+                    "want": want})
+    return out
 
 
 def load_pins(pins_tsv):
@@ -142,13 +175,43 @@ def phase_window_ns(items):
     return w
 
 
-def phases(items):
-    """[(sid, pattern, frames [(label, bytes)])]: one write per distinct register."""
+def ignored_bits(items, rtl):
+    """{(bank, base, width): {lane: mask}} for ff_level bits the TSV lists no (resolvable) FF for."""
+    out = {}
+    for it in items:
+        e = it["expect"]
+        if e.get("kind") != "ff_level":
+            continue
+        bits = it["bits"] if it["bits"] is not None else list(range(8))
+        for b in bits:
+            if not resolve_ff((e.get("ffs") or {}).get(str(b), ""), rtl):
+                lane = it.get("lane") or 0
+                out.setdefault((it["bank"], it["base"], it["width"]), {})
+                out[(it["bank"], it["base"], it["width"])][lane] = out[(it["bank"], it["base"], it["width"])].get(lane, 0) | 1 << b
+    return out
+
+
+def flip_groups(flips):
+    """[(group index >= 1, bank, base, width, lane, mask)]: one A/B group per (register, lane)."""
+    return [(i + 1, k[0], k[1], k[2], lane, m) for i, (k, lane, m)
+            in enumerate((k, lane, m) for k, d in sorted(flips.items()) for lane, m in sorted(d.items()))]
+
+
+def phases(items, flips=None):
+    """[(sid, pattern, frames [(label, byte exprs)])]: one write per distinct register.
+    Bytes are Verilog expressions; ignored bits are XORed with the +flip plusarg (A/B no-effect run)."""
     regs = sorted({(it["bank"], it["base"], it["width"]) for it in items if it["expect"].get("kind") in KINDS})
+    grp = {(b, a, lane): (g, m) for g, b, a, _w, lane, m in flip_groups(flips or {})}
     out = []
     for pat in PATTERNS:
-        frames = [(f"{b} 0x{a:02x}={pat:02x}x{w}", [LEAD_FRAME.get(b, 0xA8), a] + [pat] * w)
-                  for b, a, w in regs]
+        frames = []
+        for b, a, w in regs:
+            data = []
+            for lane in range(w):
+                g, m = grp.get((b, a, lane), (None, 0))
+                data.append(f"8'h{pat:02x} ^ ((flipsel == 0 || flipsel == {g}) ? 8'h{m:02x} : 8'h00)" if g
+                            else f"8'h{pat:02x}")
+            frames.append((f"{b} 0x{a:02x}={pat:02x}x{w}", [f"8'h{LEAD_FRAME.get(b, 0xA8):02x}", f"8'h{a:02x}"] + data))
         out.append((f"pat_{pat:02x}", pat, frames))
     return out
 
@@ -299,22 +362,52 @@ def efb_port_faults(rtl_gen, undriven):
 
 # ---------------------------------------------------------------- run
 
-def build_stim(phs, win_ns, ffs, pwm_clk=None, pwm_clks=0):
-    """pwm_clk: lifted net of the PWM clock; the window is then 3.2 PWM periods at the SIMULATED clock period."""
-    lines = ["        begin : spistim", "        realtime clk_t0, win_dyn;"]
+def build_stim(phs, win_ns, ffs, pwm_clk=None, pwm_clks=0, allregs=(), sweep=None, dds=None, reads=()):
+    """pwm_clk: lifted net of the PWM clock; the window is then 3.2 PWM periods at the SIMULATED clock period.
+    sweep: (addr, [value...]) written one per phase; dds: (addr_en, val_en, addr_word, [word...]); reads: [(name, addr, n)]."""
+    lines = ["        begin : spistim", "        realtime clk_t0, win_dyn;", "        integer flipsel;",
+             "        if (!$value$plusargs(\"flip=%d\", flipsel)) flipsel = -1;"]
     if not pwm_clk:
         lines.append(f"        win_dyn = {win_ns};")
     if pwm_clk:
         lines.append(f"        @(posedge dut.{pwm_clk}); clk_t0 = $realtime; @(posedge dut.{pwm_clk});")
         lines.append(f"        win_dyn = 3.2 * {pwm_clks} * ($realtime - clk_t0); if (win_dyn < {win_ns}) win_dyn = {win_ns};")
+
+    def frame(byts):
+        return "spi_begin; " + " ".join(f"spi_byte({b});" for b in byts) + " spi_end;"
+
     for sid, _pat, frames in phs:
         lines.append(f'        $display("MK {sid} S %0.3f", $realtime);')
         for lab, byts in frames:
-            lines.append("        spi_begin; " + " ".join(f"spi_byte(8'h{b:02x});" for b in byts)
-                         + f" spi_end;   // {lab}")
+            lines.append("        " + frame(byts) + f"   // {lab}")
         lines.append("        #(win_dyn);")
         lines.append(f'        $display("MK {sid} E %0.3f", $realtime);')
         lines += [f'        $display("SV {sid} {f} %b", dut.{f});' for f in sorted(ffs)]
+        lines += [f'        $display("AV {sid} {f} %b", dut.{f});' for f in allregs]
+    if sweep:
+        addr, vals = sweep
+        for v in vals:
+            lines.append(f'        $display("MK rd_{v} S %0.3f", $realtime);')
+            lines.append("        " + frame([f"8'ha8", f"8'h{addr:02x}", f"8'h{v:02x}"]))
+            lines.append(f"        #({WIN_SWEEP_NS});")
+            lines.append(f'        $display("MK rd_{v} E %0.3f", $realtime);')
+    if dds:
+        a_en, v_en, a_w, words = dds
+        for w in words:
+            lines.append(f'        $display("MK dds_{w:08x} S %0.3f", $realtime);')
+            lines.append("        mon_en = 1'b1;")
+            lines.append("        " + frame(["8'ha8", f"8'h{a_en:02x}", f"8'h{v_en:02x}"]))
+            lines.append("        " + frame(["8'ha8", f"8'h{a_w:02x}"] + [f"8'h{(w >> (8 * i)) & 255:02x}" for i in range(4)]))
+            lines.append(f"        #({WIN_DDS_NS});")
+            lines.append(f'        $display("MK dds_{w:08x} E %0.3f", $realtime);')
+            lines.append("        mon_en = 1'b0;")
+    for name, addr, n in reads:
+        lines.append(f'        $display("RDS {name}");')
+        lines.append("        spi_begin; spi_byte(8'ha0); " + f"spi_byte(8'h{addr:02x}); spi_byte(8'ha0);")
+        for i in range(n):
+            lines.append(f'        spi_byte(8\'hff); $display("RXB {name} {i} %02x", spi_rx);')
+        lines.append("        spi_end;")
+        lines.append(f'        $display("RDE {name}");')
     lines.append('        $display("EFBP ' + " ".join(f"{p}=%b" for p in EFB_IN_PORTS) + '", '
                  + ", ".join(f"dut.efb_inst.{p}" for p in EFB_IN_PORTS) + ");")
     lines.append("        end")
@@ -329,8 +422,77 @@ def resolve_ff(name, rtl):
     return None
 
 
-def pad_monitors(pads):
-    return "".join(f'    always @({p}) $display("EV %0.3f {p} %b", $realtime, {p});\n' for p in pads)
+def pad_monitors(pads, gated=()):
+    """EV lines for pads; gated = [(event name, dut net)] logged only while mon_en (DDS phases)."""
+    return ("".join(f'    always @({p}) $display("EV %0.3f {p} %b", $realtime, {p});\n' for p in pads)
+            + "".join(f'    always @(dut.{n}) if (mon_en) $display("EV %0.3f {nm} %b", $realtime, dut.{n});\n'
+                      for nm, n in gated))
+
+
+def awg_ebr_nets(rtl):
+    """(read-address MSB net, read clock net) of the AWG EBR: the PDPW8KC instance (9-bit read address ADR4..12)."""
+    m = re.search(r"PDPW8KC #\(.*?\) \w+ \((.*?)\n    \);", rtl, re.S)
+    if not m:
+        return None
+    c = dict(re.findall(r"\.(\w+)\(([^)]*)\)", m.group(1)))
+    return (c["ADR12"].strip(), c["CLKR"].strip()) if "ADR12" in c and "CLKR" in c else None
+
+
+def eval_reads(out, reads):
+    """[(addr, name, byte, status, detail)]: MISO bytes of each READ frame vs the bytes the fabric wrote to TXDR
+    (WB write a=59) during the frame, and vs hardware-observed constants stated in the TSV (want)."""
+    rx, pres, cur = {}, {}, None
+    for ln in out.splitlines():
+        m = re.match(r"RDS (\S+)", ln)
+        if m:
+            cur = m.group(1)
+            pres[cur] = []
+            continue
+        if ln.startswith("RDE "):
+            cur = None
+        m = re.match(r"RXB (\S+) (\d+) (\S+)$", ln)
+        if m:
+            rx.setdefault(m.group(1), {})[int(m.group(2))] = m.group(3)
+        m = re.match(r"WB t=\S+ WR a=59 d=(\w+)", ln)
+        if m and cur:
+            pres[cur].append(m.group(1).lower())
+    res = []
+    for r in reads:
+        got = [rx.get(r["name"], {}).get(i, "??").lower().zfill(2) for i in range(r["width"])]
+        p = [x.zfill(2) for x in pres.get(r["name"], [])]
+        matched = any(p[k:k + len(got)] == got for k in range(len(p) - len(got) + 1))
+        for i in range(r["width"]):
+            bad = []
+            if not matched:
+                bad.append(f"MISO {got} not a run of the TXDR bytes the fabric wrote {p}")
+            if i in r["want"] and int(got[i], 16) != r["want"][i] if got[i] != "??" else False:
+                bad.append(f"MISO 0x{got[i]} want 0x{r['want'][i]:02x} (TSV-observed)")
+            res.append((r["addr"], r["name"], i, "FAIL" if bad else "PASS",
+                        "; ".join(bad) or f"MISO {got[i]} = fabric TXDR run {p}"
+                        + (f"; = observed 0x{r['want'][i]:02x}" if i in r["want"] else "")))
+    return res
+
+
+def parse_av(out):
+    av = {}
+    for m in re.finditer(r"^AV (\S+) (\S+) (\S+)$", out, re.M):
+        av[(m.group(1), m.group(2))] = m.group(3)
+    return av
+
+
+def flip_diff(base, alt, pats, pads):
+    """Names (regs, 'pad:<net>') whose value/events differ between the base run and a flipped run in the pattern phases."""
+    (av0, ev0, mk0), (av1, ev1, mk1) = base, alt
+    d = sorted({k[1] for k in set(av0) | set(av1) if av0.get(k) != av1.get(k)})
+    for sid in pats:
+        if sid not in mk0 or sid not in mk1:
+            d.append(f"missing-window:{sid}")
+            continue
+        for p in pads:
+            ev = lambda e, mk: [x for x in e.get(p, []) if mk[sid]["S"] <= x[0] <= mk[sid]["E"]]
+            if ev(ev0, mk0) != ev(ev1, mk1):
+                d.append(f"pad:{p}")
+    return sorted(set(d))
 
 
 def parse_out(out):
@@ -344,8 +506,77 @@ def parse_out(out):
     return ev, mk, sv
 
 
-def evaluate(items, pats, ev, mk, sv, pins, tb_nets, rtl):
-    """Per-bit result dicts.  `pats` = [(sid, pattern)]."""
+def pad_state(pad, w):
+    """'T' if the pad toggles in window w, else its held value."""
+    n = len(edges(pad, w[0], w[1], "rise")) + len(edges(pad, w[0], w[1], "fall"))
+    return "T" if n else value_at(pad, w[1])
+
+
+def eval_reset_derived(e, bits, ev, mk, padnet, vals):
+    """[(bit, status, detail)]: sweep every combination of e['inputs']; pad state per combination (T = toggling,
+    0/1 = held).  A listed input PASSES if flipping only it changes some pad state (the pads are a function of
+    it); no dependence = FAIL.  `exact: false` in the TSV: the function itself is reported, not asserted."""
+    pads = [padnet(p) for p in e.get("pads", [])]
+    if not vals or any(p is None for p in pads) or any(f"rd_{v}" not in mk for v in vals):
+        return [(b, "FAIL", "sweep windows or pad nets missing from sim output") for b in bits]
+    ins = e["inputs"]
+    sig = {}
+    for v in vals:
+        w = (mk[f"rd_{v}"]["S"] + SETTLE_NS, mk[f"rd_{v}"]["E"])
+        sig[tuple((v >> i) & 1 for i in ins)] = tuple(pad_state(ev.get(p, []), w) for p in pads)
+    table = " ".join("".join(map(str, k)) + ":" + "/".join(v) for k, v in sorted(sig.items()))
+    out = []
+    for b in bits:
+        k = ins.index(b)
+        dep = [(c, sig[c], sig[c[:k] + (1 - c[k],) + c[k + 1:]]) for c in sig if sig[c] != sig[c[:k] + (1 - c[k],) + c[k + 1:]]]
+        out.append((b, "PASS" if dep else "FAIL",
+                    f"inputs bits{ins} -> pads {e.get('pads')} (T=toggling) {table}"
+                    + ("" if dep else f"; bit {b} never changes the pad state")))
+    return out
+
+
+def eval_dds(ev, mk, words, nets):
+    """(status, detail): AWG EBR read-address MSB period over the last cycles vs 2^32/word x measured CLKR period."""
+    if not words or not nets or any(f"dds_{w:08x}" not in mk for w in words):
+        return "FAIL", "dds windows missing from sim output"
+    msb, clk = ev.get("dds_msb", []), ev.get("dds_clk", [])
+    bad, det = [], []
+    for w in words:
+        t0, t1 = mk[f"dds_{w:08x}"]["S"] + SETTLE_NS, mk[f"dds_{w:08x}"]["E"]
+        cr = edges(clk, t0, t1, "rise")
+        mr = edges(msb, t0, t1, "rise")
+        if len(cr) < 2 or len(mr) < 3:
+            bad.append(w)
+            det.append(f"{w:08x}: {len(mr)} MSB rises, {len(cr)} clk rises (no DDS cycling)")
+            continue
+        tclk = (cr[-1] - cr[0]) / (len(cr) - 1)
+        per = mr[-1] - mr[-2]
+        want = 2 ** 32 / w * tclk
+        ok = abs(per - want) <= DDS_TOL * want and abs((mr[-2] - mr[-3]) - per) <= DDS_TOL * want
+        if not ok:
+            bad.append(w)
+        det.append(f"{w:08x}: f={1e3 / per:.3f} MHz want {1e3 / want:.3f} (Fclk {1e3 / tclk:.1f} MHz, "
+                   f"+-{DDS_TOL:.0%}), {len(mr)} cycles")
+    return ("FAIL" if bad else "PASS"), "; ".join(det) + f" [{nets[0]} / {nets[1]}]"
+
+
+def eval_no_effect(it, bit, flip):
+    """(status, detail) for a bit with no listed FF, from the A/B flip run (flip = dict built in main)."""
+    lane = it.get("lane") or 0
+    d = (flip or {}).get("by_group", {}).get((it["bank"], it["base"], it["width"], lane))
+    if d is None:
+        return "X", "A/B flip run has no group for this bit"
+    if not d:
+        return "PASS", (f"no effect: flipping lane {lane} ignored bits changes none of {flip['nregs']} regs "
+                        f"or the pad events")
+    ign = "ignored" in (it.get("desc") or "")
+    return ("FAIL" if ign else "PASS"), (f"STORED: flipping lane {lane} ignored bits changes {len(d)} regs "
+                                         f"({', '.join(d[:6])}); TSV FF column missing")
+
+
+def evaluate(items, pats, ev, mk, sv, pins, tb_nets, rtl, ctx=None):
+    """Per-bit result dicts.  `pats` = [(sid, pattern)].  ctx: sweep/dds/flip data (see main)."""
+    ctx = ctx or {}
     res = []
     win = {sid: (mk[sid]["S"] + SETTLE_NS, mk[sid]["E"]) for sid, _ in pats if sid in mk}
 
@@ -361,10 +592,16 @@ def evaluate(items, pats, ev, mk, sv, pins, tb_nets, rtl):
         e = it["expect"]
         kind = e.get("kind")
         bits = it["bits"] if it["bits"] is not None else list(range(8))
+        if kind == "reset_derived":
+            for b, s, d in eval_reset_derived(e, bits, ev, mk, padnet, ctx.get("sweep_vals", [])):
+                add(it, b, s, d)
+            continue
+        if kind == "dds_freq":
+            s, d = eval_dds(ev, mk, ctx.get("dds_words", []), ctx.get("dds_nets"))
+            add(it, "31:0", s, d)
+            continue
         if kind not in KINDS:
-            add(it, "-", "X", f"kind {kind!r} not implemented: "
-                + ("derived function, no exact per-bit effect to assert" if kind == "reset_derived"
-                   else "needs spectral/DDS measurement, not a pad level"))
+            add(it, "-", "X", f"kind {kind!r} not implemented")
             continue
         if len(win) < len(pats):
             for b in bits:
@@ -380,7 +617,8 @@ def evaluate(items, pats, ev, mk, sv, pins, tb_nets, rtl):
                 ff = resolve_ff((e.get("ffs") or {}).get(str(b), ""), rtl)
                 if not ff:
                     n = (e.get("ffs") or {}).get(str(b))
-                    add(it, b, "X", f"FF {n!r} not in lifted netlist" if n else "no FF listed for this bit")
+                    s, d = eval_no_effect(it, b, ctx.get("flip"))
+                    add(it, b, s, (f"FF {n!r} not in lifted netlist; " if n else "no FF listed; ") + d)
                     continue
                 bad = [f"{pat:02x}: ff={sv.get((sid, ff), '?')} bit={(pat >> b) & 1}"
                        for sid, pat in pats if sv.get((sid, ff)) != str((pat >> b) & 1)]
@@ -463,10 +701,14 @@ def main():
     for p, r in faults:
         log.warning("LIFT FAULT %s: %s (%s)", p, r, LIFT_REF)
     tb_nets = set(re.findall(r"^\s*(?:wire|reg)\s+(?:\[[^\]]+\]\s*)?(\w+)", pr["tb_gen"], re.M))
-    pads = sorted({pins[n] for it in items for k in ("pad", "clk_pad", "latch_pad")
-                   if (n := it["expect"].get(k)) in pins and pins[n] in tb_nets})
+    pads = sorted({pins[n] for it in items for k in ("pad", "clk_pad", "latch_pad", "pads")
+                   for n in (it["expect"].get(k) if isinstance(it["expect"].get(k), list) else [it["expect"].get(k)])
+                   if n in pins and pins[n] in tb_nets})
     ffs = {resolve_ff(f, pr["rtl"]) for it in items for f in (it["expect"].get("ffs") or {}).values()} - {None}
-    phs = phases(items)
+    flips = ignored_bits(items, pr["rtl"])
+    groups = flip_groups(flips)
+    phs = phases(items, flips)
+    allregs = sorted(set(re.findall(r"^    reg (?:\[[^\]]+\]\s*)?(\w+)\s*(?:=|;)", pr["rtl"], re.M)))
     win_ns = phase_window_ns(items)
     pwm = [it["expect"] for it in items if it["expect"].get("kind") == "pwm_duty"]
     pclk = None
@@ -476,15 +718,31 @@ def main():
         if not pclk:
             log.warning("PWM clock %s not found on the lifted PLL; fixed window", pwm[0].get("clk"))
     pper = max((e.get("period_clks", 65536) for e in pwm), default=0)
-    stim = build_stim(phs, win_ns, ffs, pclk, pper)
+    rd = next((it for it in items if it["expect"].get("kind") == "reset_derived"), None)
+    sweep, sweep_vals = None, []
+    if rd:
+        ins = rd["expect"]["inputs"]
+        sweep_vals = sorted({sum(((c >> k) & 1) << b for k, b in enumerate(ins)) for c in range(1 << len(ins))})
+        sweep = (rd["base"], sweep_vals)
+    dd = next((it for it in items if it["expect"].get("kind") == "dds_freq"), None)
+    nets = awg_ebr_nets(pr["rtl"]) if dd else None
+    if dd and not nets:
+        log.warning("AWG EBR (PDPW8KC) read address/clock not found in the lift")
+    dds = (AWG_EN[0], AWG_EN[1], dd["base"], list(DDS_WORDS)) if dd and nets else None
+    rows = load_reads(resolve_board_path(board_dir, cfg["files"]["spi_registers"]))
+    stim = build_stim(phs, win_ns, ffs, pclk, pper, allregs, sweep, dds, [(r["name"], r["addr"], r["width"]) for r in rows])
     frames = sim.spi_script(board_dir)
     # frame time = bytes x 8 bits x 2 half-periods (+ CS setup/hold), summed over both phases
     frame_us = sum(((len(b) * 16 + 6) * args.sck_half_ns + CS_HOLD_NS) / 1000 for fr in [f for _s, _p, f in phs] + [frames] for _l, b in fr)
     # run-limit estimate only: PWM window at <= 16 ns per PWM clock (slowest PLL output)
     win_est_ns = max(win_ns, 3.2 * pper * 16 if pclk else 0)
-    total_us = 5 + len(phs) * win_est_ns / 1000 + frame_us + 50
+    extra_us = len(sweep_vals) * (4 + WIN_SWEEP_NS / 1000) + (len(DDS_WORDS) * (10 + WIN_DDS_NS / 1000) if dds else 0) \
+        + sum(((r["width"] + 3) * 16 + 6) * args.sck_half_ns / 1000 + 2 for r in rows)
+    total_us = 5 + len(phs) * win_est_ns / 1000 + frame_us + extra_us + 50
+    gated = [("dds_msb", nets[0]), ("dds_clk", nets[1])] if dds else []
     tb = sim.build_tb(pr["tb_gen"], pr["plan"], frames, 1000, pr["ff_names"], args.sck_half_ns,
-                      extra_stim=stim, monitors=pad_monitors(pads), cs_hold_ns=CS_HOLD_NS)
+                      extra_stim=stim, monitors=pad_monitors(pads, gated), cs_hold_ns=CS_HOLD_NS)
+    tb = tb.replace("    // ADC data:", "    reg mon_en = 1'b0;\n    // ADC data:", 1)   # before the stimulus block
     tb = tb.replace("$dumpvars(0, aw2_tb);", "")   # VCD unused here; ~1 GB per 100 us otherwise
     (work / "tb.v").write_text(tb)
     if not sim.compile_sim(work, log):
@@ -494,6 +752,29 @@ def main():
         return 1
     (work / "sim.out").write_text(out)
     ev, mk, sv = parse_out(out)
+    base = (parse_av(out), ev, mk)
+    pat_ids = [sid for sid, _p, _f in phs]
+    flip = None
+    if groups:
+        by_group = {}
+        alt_out = sim.run_vvp(work / "sim.vvp", work, total_us, log, extra=["+flip=0"])
+        if alt_out is None:
+            return 1
+        a_ev, a_mk, _ = parse_out(alt_out)
+        d_all = flip_diff(base, (parse_av(alt_out), a_ev, a_mk), pat_ids, pads)
+        log.info("A/B flip run (all ignored bits): %d differing names %s", len(d_all), d_all[:8])
+        for g, bank, a, wd, lane, m in groups:
+            if not d_all:
+                by_group[(bank, a, wd, lane)] = []
+                continue
+            g_out = sim.run_vvp(work / "sim.vvp", work, total_us, log, extra=[f"+flip={g}"])
+            if g_out is None:
+                return 1
+            g_ev, g_mk, _ = parse_out(g_out)
+            dg = flip_diff(base, (parse_av(g_out), g_ev, g_mk), pat_ids, pads)
+            log.info("A/B flip run group %d (%s 0x%02x lane %d mask 0x%02x): %d differing %s", g, bank, a, lane, m, len(dg), dg[:8])
+            by_group[(bank, a, wd, lane)] = dg
+        flip = {"by_group": by_group, "nregs": len(allregs)}
     wb = re.search(r"EFB wb_reads=(\d+) wb_writes=(\d+) spi_bytes=(\d+)", out)
     wb_reads, wb_writes, spi_bytes = (int(x) for x in wb.groups()) if wb else (0, 0, 0)
     ep = re.search(r"^EFBP (.*)$", out, re.M)
@@ -501,18 +782,27 @@ def main():
     note = (f"EFB saw {spi_bytes} SPI bytes, {wb_reads} WISHBONE reads, {wb_writes} writes"
             + ("" if wb_reads else f"; fabric never read RXDR so frames do not reach the fabric ({LIFT_REF})"))
     log.info(note)
+    ctx = {"sweep_vals": sweep_vals, "dds_words": list(DDS_WORDS) if dds else [], "dds_nets": nets, "flip": flip}
     results = evaluate(items, [(sid, pat) for sid, pat, _f in phs], ev, mk, sv, pins, tb_nets,
-                       pr["rtl"])
+                       pr["rtl"], ctx)
+    for addr, name, i, st, det in eval_reads(out, rows):
+        results.append({"reg": f"0x{addr:02x}", "name": name, "bit": f"byte{i}", "kind": "read", "status": st,
+                        "detail": det, "source": "READ bank via SPI vs fabric TXDR"})
     if not wb_reads:
         for r in results:
             if r["status"] == "FAIL":
                 r["detail"] += f"; frames do not reach fabric ({LIFT_REF})"
     cnt = {s: sum(1 for r in results if r["status"] == s) for s in ("PASS", "FAIL", "X")}
     headline = f"PASS {cnt['PASS']} / FAIL {cnt['FAIL']} / X {cnt['X']} of {len(results)} results; {note}"
+    kinds = {}
+    for r in results:
+        kinds.setdefault(r["kind"], {"PASS": 0, "FAIL": 0, "X": 0})[r["status"]] += 1
+    for k, c in sorted(kinds.items(), key=lambda kv: str(kv[0])):
+        log.info("kind %-14s PASS %3d FAIL %3d X %3d", k, c["PASS"], c["FAIL"], c["X"])
     outdir = REPO / "tmp" / "spi_reg_check" / args.label
     outdir.mkdir(parents=True, exist_ok=True)
     (outdir / "report.json").write_text(json.dumps(
-        {"label": args.label, "counts": cnt, "efb_activity": note, "lift_faults": faults,
+        {"label": args.label, "counts": cnt, "kinds": kinds, "efb_activity": note, "lift_faults": faults,
          "results": results}, indent=1))
     (outdir / "report.md").write_text(to_markdown(args.label, results, faults, headline))
     log.info(headline)
