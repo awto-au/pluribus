@@ -409,7 +409,7 @@ def _io_cells(O, pc, design, resolve, dbroot, pads):
     return io_cells
 
 
-def extra_site_fields(C, O, pc, design, dnet_to_lift, res):
+def extra_site_fields(C, O, pc, design, dnet_to_lift, res, twin_proven=False):
     """EBR / PLL / IOLOGIC / PIO / EFB / hard-IP field categories (machxo2_oracle_fields.py)."""
     L, dbroot = C.L, os.environ["TRELLIS_DBROOT"]
 
@@ -469,7 +469,8 @@ def extra_site_fields(C, O, pc, design, dnet_to_lift, res):
             elif t == "EFB":
                 fl = XF.efb_fields(comp, pc)
             else:
-                fl = XF.hip_fields(comp, pc, dbroot, resolve, d2l if t in ("DQSDLL", "DLLDEL") else dnet_to_lift, pad_net)
+                fl = XF.hip_fields(comp, pc, dbroot, resolve, d2l if t in ("DQSDLL", "DLLDEL") else dnet_to_lift, pad_net,
+                                  twin_proven)
         except Exception as e:  # noqa: BLE001 -- one bad comp must not hide the rest; recorded as a verdict
             fl = [XF.rec(f"{t}.extract_error", "ORACLE_ONLY", comp["site"], f"{type(e).__name__}: {e}", "lift")]
         res["sites"].append({"comp": comp["name"], "site": comp["site"], "type": t, "fields": fl})
@@ -601,19 +602,19 @@ def cell_pin_index(C, O, pc, design):
     return idx, plls, refcs
 
 
-TWIN_PROOFS = {}     # (set dir name, design) -> frozenset(fused net pair), tests/baselines/machxo2_cell_twin_proofs.json
+TWIN_PROOFS = {}     # (set dir name, design) -> frozenset of fused net pairs (frozensets), tests/baselines/machxo2_cell_twin_proofs.json
 SET_NAME = ""
 TWIN_PROOFS_PATH = os.path.join(os.path.dirname(SCRIPTS), "tests", "baselines", "machxo2_cell_twin_proofs.json")
 
 
 def load_twin_proofs(path=TWIN_PROOFS_PATH):
     with open(path) as fh:
-        return {(r["set"], r["design"]): frozenset(r["nets"]) for r in json.load(fh)["proofs"]}
+        return {(r["set"], r["design"]): frozenset(frozenset(p) for p in r["pairs"]) for r in json.load(fh)["proofs"]}
 
 
 def twin_proven_verdict(v, set_name, target, net, merged, n_roots, proofs):
     """MISMATCH -> UNDECIDABLE only for the exact fused pair of a design with a proof row (#216); still a fault."""
-    if v == "MISMATCH" and n_roots == 1 and frozenset([net, *merged]) == proofs.get((set_name, target)):
+    if v == "MISMATCH" and n_roots == 1 and frozenset([net, *merged]) in proofs.get((set_name, target), ()):
         return "UNDECIDABLE"
     return v
 
@@ -1231,7 +1232,7 @@ def compare_target(target, targets_dir, out_root):
         fields.extend(XF.slice_extra(comp, f, r, c, sl, design, dnet_to_lift, luts, ccu_by_name, pc, dprs))
         res["sites"].append({"comp": comp["name"], "site": comp["site"],
                              "fields": fields})
-    extra_site_fields(C, O, pc, design, dnet_to_lift, res)
+    extra_site_fields(C, O, pc, design, dnet_to_lift, res, (SET_NAME, target) in TWIN_PROOFS)
 
     PH.mark("sites")
     # ---- gkey workarounds ---------------------------------------------------

@@ -2,6 +2,98 @@
  "_doc": "scripts/machxo2_cell_twins.py --record; read by machxo2_oracle_compare.py (#216)",
  "proofs": [
   {
+   "set": "coverage10",
+   "design": "clkm_13_osch_pad_cdiv_pll",
+   "cell": "ECLKSYNCA",
+   "nets": [
+    "ec0_c",
+    "eo0",
+    "ec1_c",
+    "eo1"
+   ],
+   "pairs": [
+    [
+     "ec0_c",
+     "eo0"
+    ],
+    [
+     "ec1_c",
+     "eo1"
+    ]
+   ],
+   "n_cells": 2,
+   "twin": "cell replaced by assign, same LPF",
+   "config_identical": true,
+   "n_bytes_differ": 5,
+   "differing_bytes": [
+    225,
+    227,
+    228,
+    230,
+    231
+   ],
+   "date": "2026-12-16"
+  },
+  {
+   "set": "coverage10",
+   "design": "clkm_4_osch_pad_cdiv_pll",
+   "cell": "ECLKSYNCA",
+   "nets": [
+    "ec0_c",
+    "eo0"
+   ],
+   "pairs": [
+    [
+     "ec0_c",
+     "eo0"
+    ]
+   ],
+   "n_cells": 1,
+   "twin": "cell replaced by assign, same LPF",
+   "config_identical": true,
+   "n_bytes_differ": 5,
+   "differing_bytes": [
+    225,
+    227,
+    228,
+    230,
+    231
+   ],
+   "date": "2026-12-16"
+  },
+  {
+   "set": "coverage10",
+   "design": "clkm_5_dcma_osch_pad_pll_cdiv",
+   "cell": "ECLKSYNCA",
+   "nets": [
+    "ec0_c",
+    "eo0",
+    "ec1_c",
+    "eo1"
+   ],
+   "pairs": [
+    [
+     "ec0_c",
+     "eo0"
+    ],
+    [
+     "ec1_c",
+     "eo1"
+    ]
+   ],
+   "n_cells": 2,
+   "twin": "cell replaced by assign, same LPF",
+   "config_identical": true,
+   "n_bytes_differ": 4,
+   "differing_bytes": [
+    225,
+    227,
+    228,
+    231
+   ],
+   "date": "2026-12-16"
+  },
+  {
    "set": "coverage6",
    "design": "dll_eclk",
    "cell": "ECLKSYNCA",
@@ -20,7 +112,14 @@
     230,
     231
    ],
-   "date": "2026-12-16"
+   "date": "2026-12-16",
+   "pairs": [
+    [
+     "dq",
+     "e0"
+    ]
+   ],
+   "n_cells": 1
   },
   {
    "set": "coverage8",
@@ -41,7 +140,14 @@
     230,
     231
    ],
-   "date": "2026-12-16"
+   "date": "2026-12-16",
+   "pairs": [
+    [
+     "e0",
+     "ec_c"
+    ]
+   ],
+   "n_cells": 1
   },
   {
    "set": "coverage8",
@@ -62,7 +168,14 @@
     230,
     231
    ],
-   "date": "2026-12-16"
+   "date": "2026-12-16",
+   "pairs": [
+    [
+     "e0",
+     "ec_c"
+    ]
+   ],
+   "n_cells": 1
   },
   {
    "set": "coverage8",
@@ -83,7 +196,14 @@
     230,
     231
    ],
-   "date": "2026-12-16"
+   "date": "2026-12-16",
+   "pairs": [
+    [
+     "e0",
+     "ec_c"
+    ]
+   ],
+   "n_cells": 1
   },
   {
    "set": "coverage8",
@@ -104,7 +224,14 @@
     230,
     231
    ],
-   "date": "2026-12-16"
+   "date": "2026-12-16",
+   "pairs": [
+    [
+     "e0",
+     "ec_c"
+    ]
+   ],
+   "n_cells": 1
   },
   {
    "set": "coverage8",
@@ -125,7 +252,14 @@
     230,
     231
    ],
-   "date": "2026-12-16"
+   "date": "2026-12-16",
+   "pairs": [
+    [
+     "e0",
+     "ec_c"
+    ]
+   ],
+   "n_cells": 1
   },
   {
    "set": "coverage8",
@@ -146,7 +280,14 @@
     230,
     231
    ],
-   "date": "2026-12-16"
+   "date": "2026-12-16",
+   "pairs": [
+    [
+     "e0",
+     "ec_c"
+    ]
+   ],
+   "n_cells": 1
   },
   {
    "set": "coverage8",
@@ -167,7 +308,14 @@
     230,
     231
    ],
-   "date": "2026-12-16"
+   "date": "2026-12-16",
+   "pairs": [
+    [
+     "e0",
+     "ec_c"
+    ]
+   ],
+   "n_cells": 1
   },
   {
    "set": "coverage8",
@@ -187,7 +335,14 @@
     228,
     230
    ],
-   "date": "2026-12-16"
+   "date": "2026-12-16",
+   "pairs": [
+    [
+     "e0",
+     "ec_c"
+    ]
+   ],
+   "n_cells": 1
   },
   {
    "set": "coverage8",
@@ -208,7 +363,14 @@
     230,
     231
    ],
-   "date": "2026-12-16"
+   "date": "2026-12-16",
+   "pairs": [
+    [
+     "e0",
+     "ec_c"
+    ]
+   ],
+   "n_cells": 1
   },
   {
    "set": "coverage8",
@@ -229,7 +391,14 @@
     230,
     231
    ],
-   "date": "2026-12-16"
+   "date": "2026-12-16",
+   "pairs": [
+    [
+     "e0",
+     "ec_c"
+    ]
+   ],
+   "n_cells": 1
   },
   {
    "set": "coverage8",
@@ -250,7 +419,14 @@
     230,
     231
    ],
-   "date": "2026-12-16"
+   "date": "2026-12-16",
+   "pairs": [
+    [
+     "e0",
+     "ec_c"
+    ]
+   ],
+   "n_cells": 1
   },
   {
    "set": "coverage8",
@@ -271,7 +447,14 @@
     230,
     231
    ],
-   "date": "2026-12-16"
+   "date": "2026-12-16",
+   "pairs": [
+    [
+     "e0",
+     "ec_c"
+    ]
+   ],
+   "n_cells": 1
   },
   {
    "set": "coverage8",
@@ -292,7 +475,14 @@
     230,
     231
    ],
-   "date": "2026-12-16"
+   "date": "2026-12-16",
+   "pairs": [
+    [
+     "e0",
+     "ec_c"
+    ]
+   ],
+   "n_cells": 1
   },
   {
    "set": "coverage8",
@@ -313,7 +503,14 @@
     230,
     231
    ],
-   "date": "2026-12-16"
+   "date": "2026-12-16",
+   "pairs": [
+    [
+     "e0",
+     "ec_c"
+    ]
+   ],
+   "n_cells": 1
   },
   {
    "set": "coverage8",
@@ -334,7 +531,14 @@
     230,
     231
    ],
-   "date": "2026-12-16"
+   "date": "2026-12-16",
+   "pairs": [
+    [
+     "e0",
+     "ec_c"
+    ]
+   ],
+   "n_cells": 1
   },
   {
    "set": "coverage8",
@@ -355,7 +559,14 @@
     230,
     231
    ],
-   "date": "2026-12-16"
+   "date": "2026-12-16",
+   "pairs": [
+    [
+     "e0",
+     "ec_c"
+    ]
+   ],
+   "n_cells": 1
   },
   {
    "set": "coverage8",
@@ -376,7 +587,14 @@
     230,
     231
    ],
-   "date": "2026-12-16"
+   "date": "2026-12-16",
+   "pairs": [
+    [
+     "e0",
+     "ec_c"
+    ]
+   ],
+   "n_cells": 1
   },
   {
    "set": "coverage8",
@@ -397,7 +615,14 @@
     230,
     231
    ],
-   "date": "2026-12-16"
+   "date": "2026-12-16",
+   "pairs": [
+    [
+     "e0",
+     "ec_c"
+    ]
+   ],
+   "n_cells": 1
   },
   {
    "set": "coverage8",
@@ -418,7 +643,14 @@
     230,
     231
    ],
-   "date": "2026-12-16"
+   "date": "2026-12-16",
+   "pairs": [
+    [
+     "e0",
+     "ec_c"
+    ]
+   ],
+   "n_cells": 1
   },
   {
    "set": "coverage8",
@@ -439,7 +671,14 @@
     230,
     231
    ],
-   "date": "2026-12-16"
+   "date": "2026-12-16",
+   "pairs": [
+    [
+     "e0",
+     "ec_c"
+    ]
+   ],
+   "n_cells": 1
   },
   {
    "set": "diamond-fuzz",
@@ -464,7 +703,14 @@
     228,
     230
    ],
-   "date": "2026-12-16"
+   "date": "2026-12-16",
+   "pairs": [
+    [
+     "clk_c",
+     "clko_w"
+    ]
+   ],
+   "n_cells": 1
   }
  ]
 }

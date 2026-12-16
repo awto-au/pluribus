@@ -748,7 +748,7 @@ def lifted_cells(pc, dbroot, resolve=None):
     return machxo2_cfgprims.cells(pc, dbroot, resolve=resolve)
 
 
-def hip_fields(comp, pc, dbroot=None, resolve=None, dnet_to_lift=None, pad_net=None):
+def hip_fields(comp, pc, dbroot=None, resolve=None, dnet_to_lift=None, pad_net=None, twin_proven=False):
     # dbroot: bits.db defaults for config-block prims; resolve + dnet_to_lift: per-pin net check (#206)
     t = comp["type"]
     f = P.config_fields(comp["config"])
@@ -805,7 +805,7 @@ def hip_fields(comp, pc, dbroot=None, resolve=None, dnet_to_lift=None, pad_net=N
                                              {"net": d["net"], "const": 0 if d["net"] is None else None}))
         return out
     if t in _CLKPRIM:
-        return clkprim_fields(comp, pc, f)
+        return clkprim_fields(comp, pc, f, twin_proven)
     # no lifter record, no decoded enum surfaced by the lift for this primitive
     return [rec(f"HIP.{t}.present", "LIFT_MISSING", f.get("MODE", t), None, "lift")]
 
@@ -848,7 +848,7 @@ _CLKPRIM = {"TSALL": "TSALL", "START": "START", "DCC": "DCCA", "DCM": "DCMA", "E
 _SITE_MATCHED = {"DCC", "DCM", "ECLKSYNC", "ECLKBRIDGECS", "CLKFBBUF"}
 
 
-def clkprim_fields(comp, pc, f):
+def clkprim_fields(comp, pc, f, twin_proven=False):
     from lifters import machxo2_clkprim as K
     t = comp["type"]
     recs = K.cells(pc, None, os.environ["TRELLIS_DBROOT"])
@@ -866,6 +866,9 @@ def clkprim_fields(comp, pc, f):
             out.append(cmp_val("HIP.ECLKSYNC.STOP", stop, hit[0]["params"]["STOP"], "decode"))
         return out
     why = K.undecidable(t, comp["config"], pc, recs)
+    if t == "ECLKSYNC" and twin_proven and "STOP=0" in comp["config"]:
+        # cell/no-cell twin build has identical decoded.config (machxo2_cell_twin_proofs.json, #216)
+        why = "ECLKSYNCA STOP=0 site with no MODE bit: twin build without the cell is bit-identical"
     if why:
         return [rec(f"HIP.{t}.present", "UNDECIDABLE", comp["site"], why, "decode")]
     return [rec(f"HIP.{t}.present", "LIFT_MISSING", comp["site"], None, "decode")]

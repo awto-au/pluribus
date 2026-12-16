@@ -119,6 +119,16 @@ def test_scorer_verdicts(dbroot):
     assert XF.hip_fields(comp, pc)[0]["verdict"] == "MATCH"
 
 
+def test_eclksync_twin_proven_site_is_undecidable_not_missing(dbroot):
+    os.environ["TRELLIS_DBROOT"] = dbroot
+    import machxo2_oracle_fields as XF
+    pc = pc_of({(5, 5): "CENTER4"})
+    comp = {"type": "ECLKSYNC", "site": "TECLKSYNC0", "config": "MODE:ECLKSYNCA ECLKSYNCA::::STOP=0"}
+    assert XF.hip_fields(comp, pc, twin_proven=True)[0]["verdict"] == "UNDECIDABLE"
+    comp["config"] = "MODE:ECLKSYNCA ECLKSYNCA::::STOP=1"
+    assert XF.hip_fields(comp, pc, twin_proven=True)[0]["verdict"] == "LIFT_MISSING"
+
+
 def test_emit_clkprims_local_wires_for_fused_outputs():
     import verilog
     pins = {"ECLKI": {"dir": "in", "net": "n3"}, "STOP": {"dir": "in", "net": None},

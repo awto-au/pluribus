@@ -38,8 +38,13 @@ SPECS = {
 C8 = MAIN / "corpus/machxo2/coverage8"
 for _d in sorted(C8.glob("cdiv_*")):    # 20 cdiv_* designs: every one is twinned, not inferred from a sibling (#216)
     SPECS["c8_" + _d.name] = (_d, "src/top.v", "impl1/fuzz_impl1.bit")
+C10 = MAIN / "corpus/machxo2/coverage10"
+for _d in sorted(C10.glob("clkm_*")):   # clkm_* with an ECLKSYNCA -> CLKDIVC chain (1 or 2 cells, all removed in the twin)
+    if "ECLKSYNCA" in (_d / "src/top.v").read_text():
+        SPECS["c10_" + _d.name] = (_d, "src/top.v", "impl1/fuzz_impl1.bit")
 # name -> (scorer set = out-dir basename, design); proof rows are keyed by this
 SETINFO = {n: ("coverage8", n[3:]) for n in SPECS if n.startswith("c8_")}
+SETINFO.update({n: ("coverage10", n[4:]) for n in SPECS if n.startswith("c10_")})
 SETINFO.update({"old_dcca": ("diamond-fuzz", "dcca"), "old_eclksynca": ("diamond-fuzz", "eclksynca"),
                 "old_eclksynca_stop0": ("diamond-fuzz", "eclksynca_stop0"), "g2_ecs_sync": ("globals2", "ecs_sync"),
                 "c6_dll_eclk": ("coverage6", "dll_eclk"), "c6_dll_eclkclk_p86": ("coverage6", "dll_eclkclk_p86"),
@@ -77,8 +82,8 @@ def build(name, rebuild):
         txt = (src / rtl).read_text()
         new, n1 = ECS.subn(r"assign \2 = \1;", txt)
         new, n2 = DCC.subn(r"assign \2 = \1;", new)
-        if n1 + n2 != 1:
-            sys.exit(f"{name}: expected one cell replaced, got {n1 + n2}")
+        if n1 + n2 != (txt.count("ECLKSYNCA ") + txt.count("DCCA ")) or not n1 + n2 or (n1 + n2 > 1 and not name.startswith("c10_")):
+            sys.exit(f"{name}: cell replace count {n1 + n2} does not cover every cell")
         if name in LPF_EXTRA:    # no cell: ask for the same global net by preference
             lpf = w / "fuzz.lpf"
             lpf.write_text(lpf.read_text().rstrip("\n") + "\n" + LPF_EXTRA[name] + "\n")
@@ -102,12 +107,12 @@ def build(name, rebuild):
             "header_end": a.find(b"\xbd\xb3"), "len_cell": len(a), "len_twin": len(b), "differing_bytes": diff[:40], "n_diff": len(diff)}
 
 
-def fused_pair(name):
-    """The fused MISMATCH net pair of the cell design, from its compare.json (corpus/machxo2/<set>/<design>)."""
+def fused_pairs(name):
+    """Fused MISMATCH/UNDECIDABLE net pairs of the cell design, from its compare.json (one pair per removed cell)."""
     st, design = SETINFO[name]
     cj = MAIN / "corpus/machxo2" / st / design / "compare.json"
-    nets = sorted(n["net"] for n in json.loads(cj.read_text())["nets"] if n["verdict"] in ("MISMATCH", "UNDECIDABLE"))
-    return nets
+    return sorted({tuple(sorted([n["net"], *n.get("merged_with", [])])) for n in json.loads(cj.read_text())["nets"]
+                   if n["verdict"] in ("MISMATCH", "UNDECIDABLE")})
 
 
 def record(name, res):
@@ -121,7 +126,8 @@ def record(name, res):
     rows = json.loads(PROOFS.read_text())["proofs"] if PROOFS.exists() else []
     rows = [r for r in rows if (r["set"], r["design"]) != (st, design)]
     rows.append({"set": st, "design": design, "cell": "DCCA" if name == "old_dcca" else "ECLKSYNCA",
-                 "nets": fused_pair(name), "twin": "cell replaced by assign, same LPF",
+                 "nets": [x for pr in fused_pairs(name) for x in pr], "pairs": [list(pr) for pr in fused_pairs(name)],
+                 "n_cells": len(fused_pairs(name)), "twin": "cell replaced by assign, same LPF",
                  "config_identical": True, "n_bytes_differ": res["n_diff"], "differing_bytes": res["differing_bytes"],
                  "date": "2026-12-16"})
     rows.sort(key=lambda r: (r["set"], r["design"]))
