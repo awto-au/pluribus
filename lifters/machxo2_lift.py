@@ -1389,7 +1389,10 @@ class MachXO2Lift:
                         "name": f"r{r}c{c}_{sl}",
                         "init0": cc[0]["init"], "init1": cc[1]["init"],
                         "inject0": cc[0]["inject"], "inject1": cc[1]["inject"],
-                        "cin": cc[0]["fci"], "ins0": cc[0]["ins"], "ins1": cc[1]["ins"],
+                        "cin": cc[0]["fci"],
+                        # unrouted LUT input = constant 0: Diamond folds a tied 1 into INIT, never a pin bit (#219)
+                        "ins0": {p: v or "1'b0" for p, v in cc[0]["ins"].items()},
+                        "ins1": {p: v or "1'b0" for p, v in cc[1]["ins"].items()},
                         "s0": net_name.get(dsu.find(cc[0]["fkey"])),
                         "s1": net_name.get(dsu.find(cc[1]["fkey"])),
                         "cout": (net_name.get(dsu.find(cc[1]["fcokey"]))

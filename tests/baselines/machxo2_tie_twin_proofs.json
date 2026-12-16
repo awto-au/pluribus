@@ -1,0 +1,86 @@
+{
+ "_doc": "scripts/machxo2_tie_twins.py --record; a row = two Diamond builds, byte-identical .bit payload; read by machxo2_oracle_fields.py (#219)",
+ "proofs": [
+  {
+   "a": "e_cs1",
+   "b": "e_cs0_dec111",
+   "class": "EBR.CS",
+   "claim": "CS tied 1 + CSDECODE 0b000 == CS open (tie 0) + CSDECODE 0b111: the tie is folded into CSDECODE",
+   "bits_identical": true,
+   "config_identical": true,
+   "date": "2026-12-16"
+  },
+  {
+   "a": "e_ce0",
+   "b": "e_ceopen",
+   "class": "EBR.CE",
+   "claim": "CE/OCE tied 0 == CE/OCE open (both CEMUX/OCEMUX INV)",
+   "bits_identical": true,
+   "config_identical": true,
+   "date": "2026-12-16"
+  },
+  {
+   "a": "e_csopen",
+   "b": "e_base",
+   "class": "EBR.CS",
+   "claim": "CS open == CS tied 0",
+   "bits_identical": true,
+   "config_identical": true,
+   "date": "2026-12-16"
+  },
+  {
+   "a": "e_rstopen",
+   "b": "e_base",
+   "class": "EBR.RST",
+   "claim": "RST open == RST tied 0",
+   "bits_identical": true,
+   "config_identical": true,
+   "date": "2026-12-16"
+  },
+  {
+   "a": "e_webopen",
+   "b": "e_base",
+   "class": "EBR.WE",
+   "claim": "WEB open == WEB tied 0",
+   "bits_identical": true,
+   "config_identical": true,
+   "date": "2026-12-16"
+  },
+  {
+   "a": "e_ad0",
+   "b": "e_adopen",
+   "class": "EBR.AD",
+   "claim": "ADA/ADB 5..12 tied 0 == open",
+   "bits_identical": true,
+   "config_identical": true,
+   "date": "2026-12-16"
+  },
+  {
+   "a": "c_c0d0_open",
+   "b": "c_base",
+   "class": "CCU2",
+   "claim": "CCU2 C0/D0 open == tied 0",
+   "bits_identical": true,
+   "config_identical": true,
+   "date": "2026-12-16"
+  },
+  {
+   "a": "c_c1d1_open",
+   "b": "c_base",
+   "class": "CCU2",
+   "claim": "CCU2 C1/D1 open == tied 0",
+   "bits_identical": true,
+   "config_identical": true,
+   "date": "2026-12-16"
+  },
+  {
+   "a": "c_a1b1_open",
+   "b": "c_base",
+   "class": "CCU2",
+   "claim": "CCU2 A1/B1 open == tied 0",
+   "bits_identical": true,
+   "config_identical": true,
+   "date": "2026-12-16"
+  }
+ ]
+}
