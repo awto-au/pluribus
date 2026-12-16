@@ -33,6 +33,8 @@ sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "scripts"))
 PY = os.environ.get("PLURIBUS_PYTHON", "python3.15t")
 WORK = REPO / "tmp" / "v07_equiv"
+BLAB = "V07RT"           # board_loop label of lift B
+RT_DIR = "V07_prim"      # tmp/rt/<dir> holding the Diamond rebuild that B is lifted from
 LOG = REPO / "tmp" / "logs" / "v07_equiv.log"
 log = logging.getLogger("v07_equiv")
 
@@ -250,15 +252,26 @@ def run(cmd, what, overall_s, cwd=REPO, env=None, logfile=None, stall_s=60):
 
 # --------------------------------------------------------------------------- stages
 
+def _board_path(board, rel):
+    """Resolve a board.toml relative path; in a worktree the ../.. hops miss out-of-tree links, so retry from the main checkout."""
+    p = (board / rel).resolve()
+    if p.exists():
+        return p
+    common = subprocess.run(["git", "-C", str(REPO), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                            capture_output=True, text=True).stdout.strip()
+    alt = (Path(common).parent / board.resolve().relative_to(REPO) / rel).resolve()
+    return alt if alt.exists() else p
+
+
 def stage_lift(a, res):
     base = WORK / "board"
     base.mkdir(parents=True, exist_ok=True)
     board = Path(a.board).resolve()
     shutil.copyfile(board / "verilog_header.txt", base / "verilog_header.txt")
-    s = (board / "board.toml").read_text()
+    s = s_toml = (board / "board.toml").read_text()
     s = re.sub(r'^((?:pins_tsv|nets_tsv|spi_registers)\s*=\s*)"([^"]+)"',
-               lambda m: f'{m.group(1)}"{(board / m.group(2)).resolve()}"', s, flags=re.M)
-    s += f'\n[bitstreams.V07RT]\nbin    = "{WORK}/V07RT.bit"\nconfig = "{WORK}/V07RT.bit.config"\n'
+               lambda m: f'{m.group(1)}"{_board_path(board, m.group(2))}"', s, flags=re.M)
+    s += f'\n[bitstreams.{BLAB}]\nbin    = "{WORK}/{BLAB}.bit"\nconfig = "{WORK}/{BLAB}.bit.config"\n'
     (base / "board.toml").write_text(s)
     env = dict(os.environ, PLURIBUS_REPO=str(REPO))
     if not a.skip_lift:
@@ -266,12 +279,23 @@ def stage_lift(a, res):
                     "lift A + rebuild", 1800, env=env, stall_s=900)   # board_loop logs to tmp/logs/board_loop_*.log, quiet on stdout
         if rc:
             raise SystemExit("lift/rebuild of V07 failed; tmp/logs/board_loop_V07.log")
-        bit = REPO / "tmp" / "rt" / "V07_prim" / "impl1" / "fuzz_impl1.bit"
-        shutil.copyfile(bit, WORK / "V07RT.bit")
-        rc, _ = run([PY, "scripts/board_loop.py", "--board", str(base), "--label", "V07RT"], "lift B", 900, env=env, stall_s=600)
+        if RT_DIR != "V07_prim":
+            # keep-const rebuild (#135): same prim netlist, const ties visible to Diamond; separate work dir,
+            # so the board_loop --prim metric build in tmp/rt/V07_prim is not touched.  aw2_roundtrip takes
+            # the heavy lock itself (heavy_guard.heavy_lock) and waits for it.
+            cfg = str((board / tomllib.loads(s_toml)["bitstreams"]["V07"]["config"]).resolve())
+            renv = dict(env, PLURIBUS_VENDOR_KEEP_CONST="1", PLURIBUS_DB_BACKEND="sqlite",
+                        PLURIBUS_SQLITE_PATH=str(REPO / "tmp" / "board_loop" / "V07" / "pluribus.db"))
+            rc, _ = run([PY, "scripts/aw2_roundtrip.py", "--board", str(board), "--label", "V07", "--config", cfg,
+                         "--prim", "--work", RT_DIR], "keepconst rebuild", 3600, env=renv, stall_s=900)
+            if rc:
+                raise SystemExit(f"keep-const rebuild failed; tmp/logs/ and tmp/rt/{RT_DIR}/diamond.log")
+        bit = REPO / "tmp" / "rt" / RT_DIR / "impl1" / "fuzz_impl1.bit"
+        shutil.copyfile(bit, WORK / f"{BLAB}.bit")
+        rc, _ = run([PY, "scripts/board_loop.py", "--board", str(base), "--label", BLAB], "lift B", 900, env=env, stall_s=600)
         if rc:
-            raise SystemExit("lift of V07RT failed; tmp/logs/board_loop_V07RT.log")
-    for lab in ("V07", "V07RT"):
+            raise SystemExit("lift of V07RT failed; tmp/logs/board_loop_" + BLAB + ".log")
+    for lab in ("V07", BLAB):
         if not (REPO / "tmp" / "board_loop" / lab / f"{lab}.v").exists():
             raise SystemExit(f"missing tmp/board_loop/{lab}/{lab}.v (run without --skip-lift)")
     summ = json.loads((REPO / "tmp/board_loop/V07/summary.json").read_text())
@@ -281,17 +305,17 @@ def stage_lift(a, res):
 
 def stage_cut(res):
     infos = {}
-    for lab in ("V07", "V07RT"):
+    for lab in ("V07", BLAB):
         src = (REPO / "tmp" / "board_loop" / lab / f"{lab}.v").read_text()
         asserts_zero_init(src)
         v, info = cut(src, lab)
         (WORK / f"{lab}_cut.v").write_text(v)
         infos[lab] = info
-    ka, kb = set(infos["V07"]), set(infos["V07RT"])
+    ka, kb = set(infos["V07"]), set(infos[BLAB])
     res["hard_cells"] = {"A": len(ka), "B": len(kb), "only_A": sorted(ka - kb), "only_B": sorted(kb - ka)}
     diffs = []
     for k in sorted(ka & kb):
-        ca, cb = infos["V07"][k]["conns"], infos["V07RT"][k]["conns"]
+        ca, cb = infos["V07"][k]["conns"], infos[BLAB][k]["conns"]
         if set(ca) != set(cb):
             diffs.append((k, "connected port set differs", sorted(set(ca) ^ set(cb))))
         if k.startswith("BB_") and ca.get("B") != cb.get("B"):
@@ -299,7 +323,7 @@ def stage_cut(res):
     res["hard_cell_port_set_diffs"] = diffs
     log.info("hard cells matched by params: %d common, only-A %s, only-B %s, port-set diffs %s",
              len(ka & kb), sorted(ka - kb), sorted(kb - ka), diffs)
-    res["hard_cell_names"] = {k: [infos["V07"][k]["name"], infos["V07RT"][k]["name"]]
+    res["hard_cell_names"] = {k: [infos["V07"][k]["name"], infos[BLAB][k]["name"]]
                               for k in sorted(ka & kb)}
 
 
@@ -333,7 +357,7 @@ write_aiger -zinit -map {out}.map {out}.aig
 # scorr = sequential signal-correspondence reduction (registers matched by function, not name); dprove then
 # closes the reduced miter.  Output "UNSATISFIABLE" = no input sequence from the init state distinguishes A, B.
 PDR_T_S = 900          # pdr TimeMax: 3x the measured 275 s to a counterexample on the first run
-ABC_PROVE = "read_aiger {aig}\nprint_stats\nscorr -v\nprint_stats\npdr -v -T %d\n" % PDR_T_S
+ABC_PROVE = "read_aiger {aig}\nprint_stats\nscorr -v\nprint_stats\nwrite_aiger {red}\npdr -v -T %d\n" % PDR_T_S
 
 
 def yosys_miter(a_v, b_v, out, flags, what):
@@ -369,9 +393,15 @@ def proved(txt):
 def prove(a_v, b_v, tag):
     aig = yosys_miter(a_v, b_v, f"miter_{tag}", "", f"yosys miter {tag}")
     stat = (WORK / f"miter_{tag}.stat").read_text()
-    t = abc_run(ABC_PROVE.format(aig=aig), f"abc_{tag}")
+    red = WORK / f"miter_{tag}_red.aig"
+    t = abc_run(ABC_PROVE.format(aig=aig, red=red), f"abc_{tag}")
     lat = re.findall(r"(?:Latch|lat) = *(\d+)", t)
-    return proved(t), {"latches_before": int(lat[0]) if lat else None,
+    verdict = proved(t)
+    # scorr can reduce the miter to a constant output; PDR then prints UNDECIDED on the empty network.
+    if verdict == "?" and red.exists():
+        lits = aiger_outputs(red)
+        verdict = "UNSAT" if lits and all(x == 0 for x in lits) else ("SAT" if lits and all(x == 1 for x in lits) else "?")
+    return verdict, {"latches_before": int(lat[0]) if lat else None,
                        "latches_after_scorr": int(lat[1]) if len(lat) > 1 else None}
 
 
@@ -414,8 +444,8 @@ def stage_formal(res, controls=True):
     (WORK / "tiny.v").write_text("module t(input a, output b); assign b = ~a; endmodule\n")
     f = {}
     t0 = time.monotonic()
-    ports = len(re.findall(r"^\s+(?:output|input)\s", (WORK / "V07RT_cut.v").read_text().split("endmodule")[0], re.M))
-    v, info = prove(WORK / "V07_cut.v", WORK / "V07RT_cut.v", "ab")
+    ports = len(re.findall(r"^\s+(?:output|input)\s", (WORK / f"{BLAB}_cut.v").read_text().split("endmodule")[0], re.M))
+    v, info = prove(WORK / "V07_cut.v", WORK / f"{BLAB}_cut.v", "ab")
     f["verdict"] = "EQUIVALENT" if v == "UNSAT" else ("NOT EQUIVALENT" if v == "SAT" else "UNDECIDED")
     f.update(info, seconds=round(time.monotonic() - t0, 1), top_ports=ports)
     fr = re.findall(r"was asserted in frame (\d+)", (WORK / "abc_ab.log").read_text())
@@ -423,13 +453,13 @@ def stage_formal(res, controls=True):
         f["counterexample_frame"] = int(fr[-1])
     log.info("FORMAL A vs B: %s %s", f["verdict"], info)
     if v != "UNSAT":
-        f["not_proved_equal_outputs"] = attribute(WORK / "V07_cut.v", WORK / "V07RT_cut.v")
+        f["not_proved_equal_outputs"] = attribute(WORK / "V07_cut.v", WORK / f"{BLAB}_cut.v")
         log.info("outputs not proved equal by signal correspondence: %s", f["not_proved_equal_outputs"])
     if controls:
-        base = (WORK / "V07RT_cut.v").read_text()
+        base = (WORK / f"{BLAB}_cut.v").read_text()
         for kind in ("ccu2_init", "efb_wire_swap"):
-            (WORK / f"V07RT_mut_{kind}.v").write_text(mutate(base, kind))
-            vv, _ = prove(WORK / "V07_cut.v", WORK / f"V07RT_mut_{kind}.v", f"mut_{kind}")
+            (WORK / f"{BLAB}_mut_{kind}.v").write_text(mutate(base, kind))
+            vv, _ = prove(WORK / "V07_cut.v", WORK / f"{BLAB}_mut_{kind}.v", f"mut_{kind}")
             f.setdefault("negative_controls", {})[kind] = "detected" if vv == "SAT" else f"NOT DETECTED ({vv})"
             log.info("negative control %s: %s", kind, f["negative_controls"][kind])
     res["formal"] = f
@@ -660,7 +690,7 @@ def stage_cosim(a, res):
     board = Path(a.board).resolve()
     top_cfg = tomllib.loads((board / "board.toml").read_text())
     fin = float(top_cfg.get("pll", {}).get("fin_mhz", 25.0))
-    ra, rb = cosim_rtl("V07", "aw2_a"), cosim_rtl("V07RT", "aw2_b", a.b_src)
+    ra, rb = cosim_rtl("V07", "aw2_a"), cosim_rtl(BLAB, "aw2_b", a.b_src)
     if a.control:      # negative control: a one-signal change to B must be flagged
         if a.control == "efb_swap":
             m0, m1 = re.search(r"\.WBADRI0\(([^)]*)\)", rb), re.search(r"\.WBADRI1\(([^)]*)\)", rb)
@@ -687,15 +717,15 @@ def stage_cosim(a, res):
     (WORK / "B.v").write_text(rb)
     infos = {}
     dirs = stub_dirs((REPO / "tmp/board_loop/V07/V07.v").read_text())
-    for lab in ("V07", "V07RT"):
-        if a.b_raw and lab == "V07RT":
+    for lab in ("V07", BLAB):
+        if a.b_raw and lab == BLAB:
             continue
-        src = (Path(a.b_src) if (a.b_src and lab == "V07RT") else REPO / "tmp/board_loop" / lab / f"{lab}.v").read_text()
+        src = (Path(a.b_src) if (a.b_src and lab == BLAB) else REPO / "tmp/board_loop" / lab / f"{lab}.v").read_text()
         infos[lab] = {key_of(t, n, p, c): (t, n, c) for t, n, p, c, _ in find_instances(src, CUT_TYPES)}
     pairs = []
     for key in ([] if a.b_raw else sorted(infos["V07"])):
         t, na, ca = infos["V07"][key]
-        _t, nb, _cb = infos["V07RT"][key]
+        _t, nb, _cb = infos[BLAB][key]
         for port, d in dirs[t].items():
             if d == "input" and port in ca and t in ("EFB", "EHXPLLJ", "DP8KC", "PDPW8KC", "BB") and not (t == "BB" and port == "B"):
                 pairs.append((f"{key}.{port}", f"{na}.{port}", f"{nb}.{port}"))
@@ -813,7 +843,7 @@ def stage_corr(a, res):
     (WORK / "tiny.v").write_text("module t(input a, output b); assign b = ~a; endmodule\n")
     if not (a.skip_json and (WORK / "A.json").exists()):
         _yosys_json(WORK / "V07_cut.v", "A")
-        _yosys_json(WORK / ("V07RT_mut.v" if a.control == "corr_ccu2" else "V07RT_cut.v"), "B")
+        _yosys_json(WORK / (f"{BLAB}_mut.v" if a.control == "corr_ccu2" else f"{BLAB}_cut.v"), "B")
     if a.control == "corr_ccu2":
         pass
     A, B = vc.load(WORK / "A.json"), vc.load(WORK / "B.json")
@@ -844,8 +874,8 @@ def stage_corr(a, res):
 
 
 def mutate_for_corr():
-    src = (WORK / "V07RT_cut.v").read_text()
-    (WORK / "V07RT_mut.v").write_text(mutate(src, "ccu2_init"))
+    src = (WORK / f"{BLAB}_cut.v").read_text()
+    (WORK / f"{BLAB}_mut.v").write_text(mutate(src, "ccu2_init"))
 
 
 def main():
@@ -867,9 +897,16 @@ def main():
     ap.add_argument("--skip-json", action="store_true", help="corr stage: reuse tmp/v07_equiv/{A,B}.json")
     ap.add_argument("--b-src", help="cosim: simulate this netlist as B instead of the V07RT lift (e.g. tmp/rt/V07_prim/lifted_prim.v)")
     ap.add_argument("--b-raw", action="store_true", help="--b-src is a post-PAR netlist (ldbanno -n Verilog): no lift preprocessing, pads only")
+    ap.add_argument("--keepconst", action="store_true",
+                    help="build B from a Diamond rebuild with the const ties visible (PLURIBUS_VENDOR_KEEP_CONST=1); "
+                         "own dirs tmp/v07_equiv_keepconst + tmp/rt/V07_prim_keepconst, label V07RTK")
     ap.add_argument("--max-frames", type=int, default=0, help="debug: truncate the SPI frame list")
     ap.add_argument("--vvp-s-per-us", type=float, default=VVP_S_PER_US)
     a = ap.parse_args()
+    if a.keepconst:
+        global WORK, BLAB, RT_DIR, LOG
+        WORK, BLAB, RT_DIR = REPO / "tmp" / "v07_equiv_keepconst", "V07RTK", "V07_prim_keepconst"
+        LOG = REPO / "tmp" / "logs" / "v07_equiv_keepconst.log"
     WORK.mkdir(parents=True, exist_ok=True)
     LOG.parent.mkdir(parents=True, exist_ok=True)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s",
