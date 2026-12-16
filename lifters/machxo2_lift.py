@@ -598,6 +598,8 @@ class MachXO2Lift:
         if self.device != "LCMXO2-1200":
             return None
         base = name[:-4] if name.endswith("_B2T") else name
+        if base == "G_VSTX0700" and col >= self.chip.get_max_col():
+            return (ccol, crow, "G_VSRX0500")        # right edge: HSSX0500 -> VSTX0700 (#238)
         if base in self._VSTX_EDGE:
             return (ccol, crow, f"G_VSRX0{self._VSTX_EDGE[base]}00")
         mv = self._VSTX.fullmatch(name)
@@ -622,6 +624,8 @@ class MachXO2Lift:
                 return (0, row, f"G_HSBX{self._HSB_EDGE_TAP[base]}")
             if dc < 0 and res == 0:                          # 0101 / 0501 at the left edge
                 return (0, row, f"G_HSBX{self._HSB_EDGE_TAP0[base]}")
+            if dc > self.chip.get_max_col() and res == 0 and base == "0400":
+                return (self.chip.get_max_col(), row, "G_HSBX0500")   # right-edge tap -> 0501 (#238)
             return (dc, row, f"G_HSBX{base}") if 0 <= dc <= self.chip.get_max_col() else None
         return None
 

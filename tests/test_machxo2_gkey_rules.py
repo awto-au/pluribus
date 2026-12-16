@@ -88,6 +88,16 @@ def test_left_edge_tracks(L):
     assert L.gkey(3, 1, "G_HSBX0301") == (0, 3, "G_HSBX0000")
 
 
+def test_right_edge_secondary_taps(L):
+    # #238 Diamond iof_R_m1: R6C18_HSSX0500 -> R3C22_VSTX0700 -> R2C22_HSBX0500 -> R2C22_HSBX0501 -> H00L
+    from native_trellis.geometry import CENTER_MAP
+    crow, ccol = CENTER_MAP[(L.chip.get_max_row(), L.chip.get_max_col())]
+    mc = L.chip.get_max_col()
+    assert L.gkey(3, mc, "G_VSTX0700") == (ccol, crow, "G_VSRX0500")
+    assert L.gkey(3, 0, "G_VSTX0700") == (ccol, crow, "G_VSRX0600")     # left edge unchanged
+    assert L.gkey(2, mc, "G_HSBX0501") == L.gkey(2, mc, "G_HSBX0500") == (mc, 2, "G_HSBX0500")
+
+
 def test_density_prefix_is_stripped_only_for_this_device(L):
     assert L._density_name("1200_S5_JB5") == "S5_JB5"
     assert L._density_name("2000_S6_JB5") is None
