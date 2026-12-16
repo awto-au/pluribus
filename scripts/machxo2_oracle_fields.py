@@ -637,7 +637,8 @@ def pio_fields(comp, dbroot, pc, rc, ghostfix, ident_ctx=None, padkey=None):
         elif ours_bt is None:
             out.append(rec("PIO.dir", "LIFT_MISSING", want, None, "decode"))
         else:
-            have = ours_bt.split("_", 1)[0]
+            from lifters import machxo2_cfgprims
+            have = machxo2_cfgprims.config_pad_dir(pc, dbroot, "LCMXO2-1200", rc, ours_bt) or ours_bt.split("_", 1)[0]
             v = "MATCH" if have == want else "MISMATCH"
             if v == "MISMATCH" and (g := ident()) and want in g["dirs"]:
                 v = g["verdict"]
