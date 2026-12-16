@@ -191,6 +191,16 @@ def _resolve_od_drive(corrected, vccio):
             corrected[key] = table[corrected[key]]
 
 
+def _resolve_bidir_od(corrected):
+    """db_overrides._add_bidir_od_codes names: OPENDRAIN ON_BIDIR -> ON, DRIVE OD<n> -> <n> (#240)."""
+    for key in [k for k in corrected if k == "OPENDRAIN" or k.endswith(".OPENDRAIN")]:
+        if corrected[key] == "ON_BIDIR":
+            corrected[key] = "ON"
+    for key in [k for k in corrected if k == "DRIVE" or k.endswith(".DRIVE")]:
+        if str(corrected[key]).startswith("OD"):
+            corrected[key] = corrected[key][2:]
+
+
 def _resolve_lv_drive(corrected, vccio):
     """Rewrite low-voltage drive codes to (BASE_TYPE=OUTPUT_LVCMOS1x, DRIVE=n) for each PIO in the dict."""
     table = _LV_DRIVE.get(vccio)
@@ -250,6 +260,7 @@ def _correct_pio_iostandard(pio_enums: "dict[str, str]", vccio=None) -> "dict[st
     available for diagnostics.
     """
     corrected = dict(pio_enums)
+    _resolve_bidir_od(corrected)
     if vccio:
         _resolve_lv_drive(corrected, vccio)
         _resolve_lv12_default(corrected, vccio)

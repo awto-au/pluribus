@@ -430,6 +430,9 @@ Serial run of the compare over old (2,779), constructs (208), coverage (54), glo
 - #204 CLAMP / DRIVE (coverage7, `machxo2_pio_clamp_specimens.py`, 19 Diamond builds):
   - Output-pad CLAMP: ON / OFF / default are bit-identical for PCI33 and LVCMOS33 outputs (whole CRAM): output CLAMP is not in the bitstream (`PIO.CLAMP NOT_IN_BITSTREAM`, proof). Input CLAMP is `PIOD`-slot F5B41 (decoded: input pads MATCH).
   - OPENDRAIN=ON carries DRIVE in (bank VCCIO bits, pad drive code): LVCMOS33 / LVCMOS18 OD at DRIVE 4 / 8 / 12 / 16 have four distinct bit sets; Diamond folds them into the 1.2 / 1.8 / 2.5 V bank codes. DRIVE 16 = bank 2.5 V + code `LV_H` (14 / 14 specimens), LVCMOS25 DRIVE 24 = no bank bits + code `LV_I` (1 / 1); both lifted (`_resolve_od_drive`, only with OPENDRAIN ON).
+  - Bidir OPENDRAIN=ON (#240; `twins/pio/od_bi_{on,off}_LVCMOS33[_d4|_d12|_d16]`, `machxo2_rule_pairs.py`, 2026-12-16): ON sets DRIVE bit idx4 (F4B21), clears idx3 / idx5 (F4B19 / F4B23) and the PCI clamp F4B41; the other DRIVE bits still code the drive.
+    - Decode: `db_overrides._add_bidir_od_codes` (OPENDRAIN `ON_BIDIR`, DRIVE `OD<n>`, guarded by OE + RCV bits), mapped to ON / n in `_resolve_bidir_od`. Pair proofs feed `pio-opendrain-off` for bidir and output pads.
+    - Not decoded: LVCMOS18 DRIVE 8 ON (bank-1.8 V code, `od_bi_*_LVCMOS18_d8`); PULLMODE=UP (Diamond drops OPENDRAIN, builds bit-identical, `od_bi_*_LVCMOS33_up`).
   - Remaining DRIVE NOT_IN_BITSTREAM: 3 input pads with output enable clear (`bb_ts_high_*`), no drive bits exist.
 
 ## Left-edge PCLK pad + secondary taps (coverage4 ifsce_L, #109 #205)

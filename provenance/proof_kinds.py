@@ -46,7 +46,7 @@ RULES = {
     "pio-drive-input-no-oe": ("PIO.DRIVE", "NOT_IN_BITSTREAM", "statistical",
                               "INPUT_* pad with output enable clear: Diamond BIDIR with tri-state high carries no drive bits", None),
     "pio-opendrain-off": ("PIO.OPENDRAIN", "MATCH", "measured",
-                          "output pad: OPENDRAIN ON vs OFF builds differ in bits and ON decodes ON; OFF is the absence of an ON code", "encoded"),
+                          "output or bidir pad: OPENDRAIN ON vs OFF builds differ in bits and ON decodes ON; OFF is the absence of an ON code", "encoded"),
     "pio-opendrain-input": ("PIO.OPENDRAIN", "NOT_IN_BITSTREAM", "measured",
                             "input pad: OPENDRAIN ON vs OFF builds are bit-identical and Diamond reports OFF either way", "identical"),
     "pio-clamp-output-only": ("PIO.CLAMP", "NOT_IN_BITSTREAM", "statistical",

@@ -43,6 +43,10 @@ always @(posedge clk) out0_r <= jce1_w;
 assign out0 = out0_r;
 endmodule
 """
+# bidir OPENDRAIN sweep (#240): name -> IOBUF options besides OPENDRAIN
+BIDIR_VARIANTS = {"LVCMOS33_d4": "IO_TYPE=LVCMOS33 PULLMODE=NONE DRIVE=4", "LVCMOS33_d12": "IO_TYPE=LVCMOS33 PULLMODE=NONE DRIVE=12",
+                  "LVCMOS33_d16": "IO_TYPE=LVCMOS33 PULLMODE=NONE DRIVE=16", "LVCMOS33_up": "IO_TYPE=LVCMOS33 PULLMODE=UP DRIVE=8",
+                  "LVCMOS18_d8": "IO_TYPE=LVCMOS18 PULLMODE=NONE DRIVE=8"}
 JTAG_LPF = 'LOCATE COMP "clk" SITE "88";\nIOBUF PORT "clk" IO_TYPE=LVCMOS33;\nLOCATE COMP "out0" SITE "84";\nIOBUF PORT "out0" IO_TYPE=LVCMOS33;\n'
 JTAG_VARIANTS = {"jt_tie0": ".JTDO1(gnd), .JTDO2(gnd)", "jt_tie1": ".JTDO1(vcc), .JTDO2(vcc)",
                  "jt_open": ".JTDO1(), .JTDO2()", "jt_jtdo1_1": ".JTDO1(vcc), .JTDO2(gnd)"}
@@ -63,6 +67,11 @@ def specimens():
         s[("pio", f"od_bi_{od.lower()}_LVCMOS33")] = (
             BIDIR_TOP, lpf([("io0", "36", f"IO_TYPE=LVCMOS33 PULLMODE=NONE DRIVE=8 OPENDRAIN={od}"), ("q0", "35", "IO_TYPE=LVCMOS33")]),
             f"bidir pad 36 OPENDRAIN={od}")
+    for od in ("ON", "OFF"):
+        for name, opts in BIDIR_VARIANTS.items():
+            s[("pio", f"od_bi_{od.lower()}_{name}")] = (
+                BIDIR_TOP, lpf([("io0", "36", f"{opts} OPENDRAIN={od}"), ("q0", "35", "IO_TYPE=" + opts.split()[0].split("=")[1])]),
+                f"bidir pad 36 {opts} OPENDRAIN={od} (#240)")
     for n, ports in JTAG_VARIANTS.items():
         s[("jtag", n)] = (JTAG_TOP % ports, JTAG_LPF, f"JTAGF {ports}")
     return s
@@ -75,6 +84,8 @@ PAIRS = (
     + [("pio-opendrain-off", "PIO.OPENDRAIN", "coverage5/od16_LVCMOS33_d16", "coverage7/od_LVCMOS33_d16_off", "LVCMOS33 DRIVE=16 OPENDRAIN ON vs OFF"),
        ("pio-opendrain-off", "PIO.OPENDRAIN", "twins/pio/od_bi_on_LVCMOS33", "twins/pio/od_bi_off_LVCMOS33", "bidir pad OPENDRAIN ON vs OFF"),
        ("pio-opendrain-input", "PIO.OPENDRAIN", "twins/pio/od_in_on_LVCMOS33", "twins/pio/od_in_off_LVCMOS33", "input pad OPENDRAIN ON vs OFF")]
+    + [("pio-opendrain-off", "PIO.OPENDRAIN", f"twins/pio/od_bi_on_{n}", f"twins/pio/od_bi_off_{n}", f"bidir {n} OPENDRAIN ON vs OFF")
+       for n in BIDIR_VARIANTS if n in ("LVCMOS33_d4", "LVCMOS33_d12", "LVCMOS33_d16")]    # _up: Diamond drops OD with PULLMODE=UP (bit-identical); LVCMOS18_d8 ON undecoded (1.8 V bank code)
     + [("pio-drive-fixed", "PIO.DRIVE", f"diamond-fuzz/re_iostd_{t}_NONE_d4", f"diamond-fuzz/re_iostd_{t}_NONE_d16", f"{t} LPF DRIVE 4 vs 16")
        for t in ("HSTL18_I", "SSTL18_I", "PCI33")]
     + [("hip-jtag-tie-unrouted", "HIP.JTAG.tie", "twins/jtag/jt_tie0", f"twins/jtag/{b}", f"JTAGF JTDO1/2 tied 0 vs {b}")
