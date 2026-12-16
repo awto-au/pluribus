@@ -13,7 +13,7 @@ import threading
 import diamond_oracle_parse as P
 
 # class prefix -> gate headline label (machxo2_gate.py)
-CLASSES = ("LUT.", "CCU2.", "WMUX.", "EBR.", "PLL.", "IOL.", "IOLP.", "PIO.", "HIP.", "EFB.")
+CLASSES = ("LUT.", "CCU2.", "WMUX.", "EBR.", "PLL.", "IOL.", "IOLP.", "PIO.", "HIP.", "EFB.", "RAM.")
 _OFF = "#OFF"
 # BASE_TYPE -> DRIVE Diamond reports; re_iostd_* : the pad bits do not vary with LPF DRIVE 4/8/12/16
 _FIXED_DRIVE = {"OUTPUT_HSTL18_I": "8", "OUTPUT_SSTL18_I": "8", "OUTPUT_PCI33": "24"}
@@ -213,6 +213,24 @@ def const_rec(field, pin, tie, d):
 
 
 # ----------------------------------------------------------------- SLICE ---
+def wre_pol_rec(dval, pin):
+    """RAM.WREPOL: effective polarity of the net at the RAM WRE pin, not the mux enums (#227).
+    Diamond WREMUX: 'WRE' straight, 'WRE:::WRE=#INV' inverted, '0' tied 0, '0:::0=1' tied 1.
+    Ours = lifted pin record: const net "1'b0"/"1'b1", else net + inv."""
+    if dval.startswith("0"):
+        want = "const1" if dval.endswith("=1") else "const0"
+    else:
+        want = "inverted" if "#INV" in dval else "straight"
+    net = pin["net"]
+    if net in ("1'b0", "1'b1"):
+        have = "const" + net[-1]
+    elif net is None:
+        have = None
+    else:
+        have = "inverted" if pin.get("inv") else "straight"
+    return cmp_val("RAM.WREPOL", want, have, "lift")
+
+
 def ram_fields(f, r, c, sl, pc, dpr):
     """Distributed-RAM slice fields (RAMW slice C + DPRAM slices A/B = one lifted DPR16X4C, lifters/machxo2_dpram.py).
     WDO#/WADO# are the RAMW slice outputs (exist iff the RAMW mode decoded); WD#MUX/WAD#MUX = 0 iff the write-data /
@@ -254,6 +272,7 @@ def ram_fields(f, r, c, sl, pc, dpr):
         have = pc.slice_enum.get((r, c, "A"), {}).get("WREMUX", "INV")
         cls = lambda v: "straight" if v in ("0", "WRE") else "inverted"      # noqa: E731
         out.append(rec("RAM.WREMUX", "MATCH" if cls(f["WREMUX"]) == cls(have) else "MISMATCH", f["WREMUX"], have, "decode"))
+        out.append(wre_pol_rec(f["WREMUX"], pins["WRE"]))
         wre = pins["WRE"]["net"]
         if f["WREMUX"] == "0":      # WRE tied 0 (Diamond ties the pin, no WRE net)
             out.append(rec("RAM.WRE", "MATCH" if wre in (None, "1'b0") else "MISMATCH", "WRE=0", wre, "lift"))

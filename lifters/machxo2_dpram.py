@@ -3,7 +3,7 @@
 One RAMW slice (C) + two DPRAM slices (A, B) in a PLC tile are a DPR16X4C.  The pin table below is
 the Diamond oracle's (scripts/dpram_oracle.py, results in docs/lattice/machxo2/machxo2-diamond-oracle.md):
 
-  DI0..DI3  = wires A5..D5      WAD0..WAD3 = wires A4..D4      WRE = LSR2 (via WREMUX) WCK = CLK2
+  DI0..DI3  = wires A5..D5      WAD0..WAD3 = wires A4..D4      WRE = LSR2 (LSRMUX+WREMUX, below) WCK = CLK2
   RAD0..RAD3 = wires A..D of the DPRAM slices' LUT inputs (A0..D0, A1..D1, A2..D2, A3..D3: one net)
   DO0..DO3  = wires F0..F3      INITVAL nibble a = {B.K1, B.K0, A.K1, A.K0} bit a of the 16-bit INITs
 """
@@ -29,16 +29,22 @@ def cells(pc, resolve):
                 if v not in (None, "WRE", "WCK", "#OFF"):
                     nl.append(f"SLICE{x}.{k}={v}")
         for k, v in pc.enums.get((r, c), {}).items():
-            if k in ("LSR2.LSRMUX", "CLK2.CLKMUX") and v == "INV":
+            if k == "CLK2.CLKMUX" and v == "INV":
                 nl.append(f"{k}={v}: write-port polarity")
         pins = {}
         for i in range(4):
             pins[f"DI{i}"] = {"dir": "in", "net": resolve(r, c, _DI[i])}
             pins[f"WAD{i}"] = {"dir": "in", "net": resolve(r, c, _WAD[i])}
             pins[f"DO{i}"] = {"dir": "out", "net": resolve(r, c, _DO[i])}
-        # The WRE mux bit is SLICEA.WREMUX (bits.db; Diamond lists WREMUX on A and B, never C).  Default INV:
-        # WRE = !LSR2; WRE (== Diamond "0") is straight.  LSR2.LSRONMUX=0 forces LSR2 low.
-        inv = pc.slice_enum.get((r, c, "A"), {}).get("WREMUX", "INV") == "INV"
+        # WRE polarity = f(LSR2.LSRMUX, SLICEA.WREMUX), both set by Diamond together (#227, corpus/machxo2/wre1):
+        #   (LSRMUX INV, WREMUX WRE)  -> straight;  (LSRMUX default, WREMUX default INV) -> inverted.
+        # Other pairs never occur in Diamond output: inverted from WREMUX alone, flagged not lifted.
+        lsr_inv = pc.enums.get((r, c), {}).get("LSR2.LSRMUX") == "INV"
+        wre_inv = pc.slice_enum.get((r, c, "A"), {}).get("WREMUX", "INV") == "INV"
+        inv = wre_inv
+        if lsr_inv == wre_inv:
+            nl.append(f"LSR2.LSRMUX={'INV' if lsr_inv else 'LSR'} with SLICEA.WREMUX={'INV' if wre_inv else 'WRE'}: "
+                      "WRE polarity not seen in Diamond output")
         # LSRONMUX=0 is set with LSR2 routed too (dram_* coverage10, #222): tied only when LSR2 has no route.
         wre = resolve(r, c, "LSR2")
         if wre is None and pc.enums.get((r, c), {}).get("LSR2.LSRONMUX") == "0":
