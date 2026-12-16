@@ -981,7 +981,11 @@ def compare_target(target, targets_dir, out_root):
                     else:
                         v, why = "LIFT_MISSING", "pip_not_decoded"
                 elif kind == "fixed":
-                    if ia["dsu"] in dsu.p and ib["dsu"] in dsu.p:
+                    # hard-IP cell pin: only the cell_pin rule may MATCH (a closure through the HF/JF fixed conns would score a fault away)
+                    if dwire(a) in cpin or dwire(b) in cpin:
+                        v, why = ("MATCH", "fixed_cell_pin") if cell_pin_pip(a, b, ia, ib, n) else \
+                            ("ORACLE_ONLY", "fixed_outside_lift_dsu")
+                    elif ia["dsu"] in dsu.p and ib["dsu"] in dsu.p:
                         same = dsu.find(ia["dsu"]) == dsu.find(ib["dsu"])
                         v, why = ("MATCH", "fixed_same_dsu") if same else \
                             ("LIFT_MISSING", "fixed_not_unioned")
