@@ -465,7 +465,7 @@ def eval_reads(out, reads):
             bad = []
             if not matched:
                 bad.append(f"MISO {got} not a run of the TXDR bytes the fabric wrote {p}")
-            if i in r["want"] and int(got[i], 16) != r["want"][i] if got[i] != "??" else False:
+            if i in r["want"] and f"{r['want'][i]:02x}" != got[i]:
                 bad.append(f"MISO 0x{got[i]} want 0x{r['want'][i]:02x} (TSV-observed)")
             res.append((r["addr"], r["name"], i, "FAIL" if bad else "PASS",
                         "; ".join(bad) or f"MISO {got[i]} = fabric TXDR run {p}"
@@ -535,7 +535,7 @@ def eval_reset_derived(e, bits, ev, mk, padnet, vals):
     return out
 
 
-def eval_dds(ev, mk, words, nets):
+def eval_dds(ev, mk, words, nets, f_nom_mhz=None):
     """(status, detail): AWG EBR read-address MSB period over the last cycles vs 2^32/word x measured CLKR period."""
     if not words or not nets or any(f"dds_{w:08x}" not in mk for w in words):
         return "FAIL", "dds windows missing from sim output"
@@ -551,7 +551,7 @@ def eval_dds(ev, mk, words, nets):
             continue
         tclk = (cr[-1] - cr[0]) / (len(cr) - 1)
         per = mr[-1] - mr[-2]
-        want = 2 ** 32 / w * tclk
+        want = 2 ** 32 / w * (1e3 / f_nom_mhz if f_nom_mhz else tclk)   # TSV formula's clock, else the measured one
         ok = abs(per - want) <= DDS_TOL * want and abs((mr[-2] - mr[-3]) - per) <= DDS_TOL * want
         if not ok:
             bad.append(w)
@@ -597,7 +597,8 @@ def evaluate(items, pats, ev, mk, sv, pins, tb_nets, rtl, ctx=None):
                 add(it, b, s, d)
             continue
         if kind == "dds_freq":
-            s, d = eval_dds(ev, mk, ctx.get("dds_words", []), ctx.get("dds_nets"))
+            m = re.search(r"([\d.]+)e6", str(e.get("f_hz", "")))
+            s, d = eval_dds(ev, mk, ctx.get("dds_words", []), ctx.get("dds_nets"), float(m.group(1)) if m else None)
             add(it, "31:0", s, d)
             continue
         if kind not in KINDS:

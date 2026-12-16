@@ -269,7 +269,9 @@ def prepare(board_dir, label, config, work, log):
     r = subprocess.run(["python3.15t", "verilog.py", "--bitstream", label, "--out",
                         str(work / "rtl_gen.v"), "--top", board_cfg["board"]["top"],
                         "--header-note", str(board_dir / "verilog_header.txt"),
-                        "--tb-out", str(work / "tb_gen.v")], cwd=str(REPO),
+                        "--tb-out", str(work / "tb_gen.v")]
+                       + (["--pll-fin", str(board_cfg["pll"]["fin_mhz"])] if board_cfg.get("pll", {}).get("fin_mhz") else []),
+                       cwd=str(REPO),
                        capture_output=True, text=True)
     if r.returncode != 0:
         sys.exit(f"verilog.py failed:\n{r.stderr[-2000:]}")
