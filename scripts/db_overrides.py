@@ -66,6 +66,17 @@ OVERRIDES = {
             "PIOC.BASE_TYPE": {"FAILSAFE_RCV": "F4B39"},
             "PIOD.BASE_TYPE": {"FAILSAFE_RCV": "F5B39"},
         }},
+        # PIC_RS0 / PIC_LS0 lack the DELAYE DEL_VALUE words although every other IOLOGIC bit of slots A/B is
+        # bit-identical to PIC_R0 / PIC_L0.  Bits copied from those tiles; the oracle (coverage11 dly_e_R, PR3 A =
+        # DELAY31) left exactly PIC_R0's slot-A bits unknown.  LS0 inferred from the same layout identity (#205).
+        "PIC_RS0": {"words": {
+            "IOLOGICA.DELAY.DEL_VALUE": "F2B53 F2B54 F1B48 F0B53 F0B54",
+            "IOLOGICB.DELAY.DEL_VALUE": "F8B48 F8B49 F8B50 F7B49 F7B50",
+        }},
+        "PIC_LS0": {"words": {
+            "IOLOGICA.DELAY.DEL_VALUE": "F2B5 F2B4 F1B10 F0B5 F0B4",
+            "IOLOGICB.DELAY.DEL_VALUE": "F8B10 F8B9 F8B8 F7B9 F7B8",
+        }},
     },
 }
 
@@ -267,6 +278,10 @@ def _apply_ov(tt, ov, bitgroup):
             else:
                 arcs[src] = bitgroup(bits.split())
         tt.muxes[sink] = sorted(arcs.items(), key=lambda a: a[0])
+    for name, bits in ov.get("words", {}).items():
+        if name not in tt.words:         # one-bit-per-line token list, like a `.config NAME` block
+            groups = [bitgroup([b]) for b in bits.split()]
+            tt.words[name] = (tuple(False for _ in groups), groups)
     for enum_name, opts in ov.get("enum_options", {}).items():
         entry = tt.enums.get(enum_name)
         if entry is None:
