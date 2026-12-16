@@ -212,6 +212,20 @@ def _resolve_lv_drive(corrected, vccio):
             corrected[key] = table[corrected[key]]
 
 
+def _resolve_lv12_default(corrected, vccio):
+    """1.2 V bank, LVCMOS12 at its default DRIVE 6: DRIVE 6's bits (F5) on SSTL18_I's output bits (#218).
+
+    fbo_*_12_v1.2 vs fbo_*_S18_v1.8 (all pads, 4 edges): LVCMOS12 sets one more pad bit (the DRIVE 6 one);
+    SSTL18_I/HSTL18_I outputs never decode a DRIVE (13,655 corpus pads).
+    """
+    if vccio != "1.2":
+        return
+    for key in [k for k in corrected if k == "DRIVE" or k.endswith(".DRIVE")]:
+        pio = key[:-len("DRIVE")]
+        if corrected[key] == "6" and corrected.get(pio + "BASE_TYPE") in ("OUTPUT_SSTL18_I", "OUTPUT_HSTL18_I"):
+            corrected[pio + "BASE_TYPE"] = "OUTPUT_LVCMOS12"
+
+
 def _is_ghost(pm, bt):
     """PULLMODE bits (F4B25 for NONE and UP) alias the SSTL25_I BASE_TYPE; MIPI needs NONE (#204)."""
     return bt in _PULLMODE_NONE_GHOST_IOSTDS and (pm == 'NONE' or (pm == 'UP' and bt.endswith('SSTL25_I')))
@@ -238,6 +252,7 @@ def _correct_pio_iostandard(pio_enums: "dict[str, str]", vccio=None) -> "dict[st
     corrected = dict(pio_enums)
     if vccio:
         _resolve_lv_drive(corrected, vccio)
+        _resolve_lv12_default(corrected, vccio)
         _resolve_33_diff(corrected, vccio)
         _resolve_od_drive(corrected, vccio)
     # Handle both "PIOA.PULLMODE" (full-key form from pc.enums) and
