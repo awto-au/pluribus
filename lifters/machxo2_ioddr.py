@@ -211,7 +211,7 @@ def _strong_in(en, L, sinks, srcs, r, c, w):
     return jin or ce or pre + "FF.REGSET" in en or pre + "FF.INREGMODE" in en or pre + "CEIMUX" in en
 
 
-_INDD = re.compile(r"^INDD([A-D])_[BT]?S?IOLOGIC$")
+_INDD = re.compile(r"^(?:[NSEW]1_)?INDD([A-D])_[BTLR]?S?IOLOGIC$")
 
 
 def _delay_cell(pc, r, c, L, srcs, pad_pin, pad_net):
