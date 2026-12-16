@@ -358,6 +358,24 @@ cell_names = Table("cell_names", metadata,
     UniqueConstraint("bitstream", "cell"),
 )
 
+# Names applied by scripts/name_cones.py: one row per net/cell name, keyed by a STABLE anchor (#245).
+# anchor: net -> cell.Q | cell.F | pin:N | RrCc_WIRE; cell -> the cell id.  target = this lift's net/cell id.
+# prev = JSON of the net_names/cell_names row the name replaced (restored on re-run).
+name_anchors = Table("name_anchors", metadata,
+    Column("id",        Integer, primary_key=True, autoincrement=True),
+    Column("bitstream", Integer, ForeignKey("bitstreams.id", ondelete="CASCADE"), nullable=False),
+    Column("kind",        Text, nullable=False),    # net | cell
+    Column("anchor",      Text, nullable=False),
+    Column("target",      Text, nullable=False),
+    Column("name",        Text, nullable=False),
+    Column("source",      Text, nullable=False),    # spi | pads | structure | llm
+    Column("confidence",  Text, nullable=False),
+    Column("detail",      Text),
+    Column("alias",       Text),                    # name the target carried before (positional auto name)
+    Column("prev",        Text),
+    UniqueConstraint("bitstream", "kind", "anchor"),
+)
+
 spi_registers = Table("spi_registers", metadata,
     Column("id",        Integer, primary_key=True, autoincrement=True),
     Column("bitstream", Integer, ForeignKey("bitstreams.id", ondelete="CASCADE"), nullable=False),

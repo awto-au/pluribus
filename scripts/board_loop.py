@@ -77,6 +77,12 @@ def naming(label, board_cfg):
         out["nets_named_by_board"] = len(nets & board_named)
         out["ff_q_named_by_board"] = len(ff_q & board_named)
         out["net_names_not_in_nets"] = len(set(named) - nets)
+        # meaningful names: not auto_* (board TSV, name_cones anchored sources)
+        real = {n for n, s in named.items() if not (s or "").startswith("auto")}
+        out["nets_named_non_auto"] = len(nets & real)
+        out["ff_q_named_non_auto"] = len(ff_q & real)
+        out["cells_named_non_auto"] = q("select count(*) from name_anchors where bitstream=:b and kind='cell'").scalar()
+        out["names_by_anchor_source"] = dict(q("select source||':'||kind, count(*) from name_anchors where bitstream=:b group by 1").all())
         out["ff_q_total"], out["ff_q_named"] = len(ff_q), len(ff_q & named.keys())
         out["lut_z_total"], out["lut_z_named"] = len(lut_z), len(lut_z & named.keys())
         out["cell_names"] = q("select count(*) from cell_names where bitstream=:b").scalar()
@@ -182,6 +188,9 @@ def main():
     L = [f"== board_loop {a.label} ({board.name}) =="]
     L.append(f"named nets      {pct(nm['nets_named'], nm['nets_total'])}")
     L.append(f"  of which from board TSVs {pct(nm['nets_named_by_board'], nm['nets_total'])}")
+    L.append(f"non-auto names: nets {pct(nm['nets_named_non_auto'], nm['nets_total'])}, FF q "
+             f"{pct(nm['ff_q_named_non_auto'], nm['ff_q_total'])}, cells {pct(nm['cells_named_non_auto'], nm['cells_total'])}; "
+             f"anchored by source {nm['names_by_anchor_source']}")
     L.append(f"named FF q nets {pct(nm['ff_q_named'], nm['ff_q_total'])} "
              f"(board TSVs {pct(nm['ff_q_named_by_board'], nm['ff_q_total'])})")
     L.append(f"named LUT z nets {pct(nm['lut_z_named'], nm['lut_z_total'])}")

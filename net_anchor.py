@@ -2,14 +2,14 @@
 
 Net IDs (nNNNN) are lift-internal and change across lifts; an anchor names the net
 by what drives it.  Grammar of the nets.tsv `net` column:
-  ff_r7c15_A0.Q   FF output (ffs.q)        lut_r9c13_Ck0.F   LUT output (luts.z)
+  ff_r7c15_A0.Q   FF output (ffs.q)        lut_r9c13_Ck0.F   LUT-table cell output (luts.z; also dpram_*)
   pin:61          pad net (pad_map.net_in, else net_out)
   R7C15_Q0        tile wire, resolved through the lift's routing
   n2508           legacy lift-internal ID; only with the explicit opt-in
 """
 import re
 
-_CELLPIN = re.compile(r"^((?:ff|lut)_\w+)\.(Q|F|Z)$")
+_CELLPIN = re.compile(r"^([a-z][a-z0-9]*_\w+)\.(Q|F|Z)$")   # ff_*, lut_*, dpram_*, ...: luts.cell ids
 _PAD = re.compile(r"^pin:(\d+)$")
 _WIRE = re.compile(r"^R(\d+)C(\d+)_(\w+)$")
 _NETID = re.compile(r"^n\d+$")
