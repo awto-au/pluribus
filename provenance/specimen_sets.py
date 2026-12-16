@@ -43,6 +43,7 @@ SEED = [
     _g("coverage11", "machxo2_coverage11_specimens:main", order=15),
     _g("wre1", "machxo2_wre_specimens:main", issue="#227", order=16),
     _g("efbpad1", "machxo2_efbpad_specimens:main", issue="#228", order=17),
+    _g("delaye1", "machxo2_delaye1_specimens:main", issue="#244", order=18),
     # not gate members: proof builds (registered in corpus_builds) and twins
     _g("eclkiso", "machxo2_eclkiso_specimens:main", out_flag=False, issue="#216"),
     _g("eclkiso2", "machxo2_eclkiso2_specimens:main", out_flag=False, issue="#216"),

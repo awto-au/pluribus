@@ -12,6 +12,7 @@ bank-vccio    twin-identity "bank VCCIO 2.5 vs 3.3"         vccio|<tile prefix>|
 pio-identity  bit-group (raw pad CRAM bits)                 pio|<tile type>|<letter>|<pad bits>|<bank VCCIO bits>  (tier statistical: pad bits only, no whole-bitstream twin)
 rule          corpus-sample (scorer-fired designs)          rule|<id>   (no sample = unknown, rule inactive)
 lut-default   corpus-sample "lut-init-default" (#243)        lut-init|SLICE.K.INIT|absent  (no INIT word in the decoded config = Diamond INIT 0xFFFF; sample-backed, statistical)
+words-override corpus-sample "delaye-s-tile-words" (#244)   words|<tile type>|<word>  (db_overrides `words` bit order == Diamond value on one-hot specimens; delaye1)
 rule (pair)   twin-identity "rule pair", result.proves        rule|<id>   (RULES pair != None: only pair evidence makes the claim; no proving pair = unknown, rule inactive)
 Tiers: twin proofs and pair-backed rules 'measured' (two Diamond builds, status confirmed); sample-backed rules and pio-identity 'statistical' /
 'pattern-predicted', status open (no one-knob pair; the closed tier vocabulary has no 'sampled': that is a coverage name for verified-by-sampling patterns).
@@ -131,6 +132,13 @@ def derive(conn):
             add("lut-default", "lut-init|SLICE.K.INIT|absent",
                 {"verdict": "MATCH", "field": "SLICE.K.INIT", "absent_word_value": "0xFFFF", "n_const1_absent": x["n_const1_absent"],
                  "n_const0_explicit": x["n_const0_explicit"], "n_designs": x["n_designs"]}, "statistical", r.id)
+    for r in _ev(conn, "corpus-sample"):
+        x = r.result
+        if x.get("proof_kind") == "words-override" and x["n_ok"] == x["n_slots"]:
+            for wk, by_val in x["words"].items():
+                tt, fld = wk.split("|")
+                add("words-override", f"words|{tt}|{fld}",
+                    {"verdict": "MATCH", "tile_type": tt, "field": fld, "word_by_delay": by_val, "n_slots": x["n_slots"]}, "measured", r.id)
     for rid, (fld, verdict, tier, premise, pair) in RULES.items():
         evs = (proofs if pair else samples).get(rid)
         if evs:

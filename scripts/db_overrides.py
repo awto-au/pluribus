@@ -66,9 +66,8 @@ OVERRIDES = {
             "PIOC.BASE_TYPE": {"FAILSAFE_RCV": "F4B39"},
             "PIOD.BASE_TYPE": {"FAILSAFE_RCV": "F5B39"},
         }},
-        # PIC_RS0 / PIC_LS0 lack the DELAYE DEL_VALUE words although every other IOLOGIC bit of slots A/B is
-        # bit-identical to PIC_R0 / PIC_L0.  Bits copied from those tiles; the oracle (coverage11 dly_e_R, PR3 A =
-        # DELAY31) left exactly PIC_R0's slot-A bits unknown.  LS0 inferred from the same layout identity (#205).
+        # PIC_RS0 / PIC_LS0 lack the DELAYE DEL_VALUE words; bits copied from PIC_R0 / PIC_L0.
+        # Bit order proven on delaye1 one-hot specimens, both edges, slots A/B (#244, claims words|<tile>|<word>).
         "PIC_RS0": {"words": {
             "IOLOGICA.DELAY.DEL_VALUE": "F2B53 F2B54 F1B48 F0B53 F0B54",
             "IOLOGICB.DELAY.DEL_VALUE": "F8B48 F8B49 F8B50 F7B49 F7B50",
