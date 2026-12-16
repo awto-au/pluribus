@@ -4,9 +4,11 @@ simulate with iverilog.  Usage: ring_seed_sim.py <V07.v>  (log: tmp/logs/ring_se
 Ring = every FF in the clock-enabled always blocks with LSR=spec_reg_r7c13_q_4; each block's CE
 net (name varies with the board net TSV) is driven from one free `ce`.  PASS = exactly one stage high after reset and the
 token visits all 32 stages, one shift per enabled clock."""
-import re, subprocess, sys
+import re, sys
 from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO / "scripts"))
+import heavy_guard  # noqa: E402
 src = Path(sys.argv[1]).read_text()
 log = REPO / "tmp/logs/ring_seed_sim.log"
 log.parent.mkdir(parents=True, exist_ok=True)
@@ -33,7 +35,10 @@ tb += [body, "wire [31:0] v = {" + ",".join(regs) + "};",
        "endmodule"]
 d = REPO / "tmp/ring_sim"; d.mkdir(parents=True, exist_ok=True)
 (d / "t.v").write_text("\n".join(tb))
-subprocess.run(["iverilog", "-g2012", "-o", str(d / "t.vvp"), str(d / "t.v")], check=True)
-out = subprocess.run(["vvp", str(d / "t.vvp")], capture_output=True, text=True, check=True).stdout
+for cmd in (["iverilog", "-g2012", "-o", str(d / "t.vvp"), str(d / "t.v")], ["vvp", str(d / "t.vvp")]):
+    r = heavy_guard.guarded(cmd)   # #122, #236
+    if r.returncode:
+        sys.exit(f"{cmd[0]} failed (rc {r.returncode}): {r.stderr[-500:]}")
+out = r.stdout
 log.write_text(out); print(out)
 sys.exit(0 if "visited=32 of 32" in out else 1)
