@@ -8,7 +8,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 
 GATE = ["old", "constructs", "coverage", "globals", "coverage2", "coverage3", "globals2", "coverage4", "coverage5",
-        "coverage6", "coverage7", "coverage8", "bankvccio", "coverage9", "coverage10", "coverage11", "wre1", "efbpad1"]
+        "coverage6", "coverage7", "coverage8", "bankvccio", "coverage9", "coverage10", "coverage11", "wre1", "efbpad1", "delaye1"]
 
 
 @pytest.fixture
