@@ -46,4 +46,12 @@ def _parse(path):
 def load_tiletype(db_root, family, tiletype):
     """(muxes, fixed_conns) for a tiletype -- cached (static per install)."""
     path = os.path.join(db_root, family, "tiledata", tiletype, "bits.db")
-    return _parse(path)
+    muxes, fixed = _parse(path)
+    from db_overrides import fixed_corrections, mux_corrections
+    if family == "MachXO2" and fixed_corrections(family, tiletype):   # #237: the graph must know the wires added
+        for sink, srcs in mux_corrections(family, tiletype).items():
+            have = muxes.setdefault(sink, [])
+            have[:] = [s_ for s_ in have if s_ not in srcs or srcs[s_] is not None]
+            have.extend(s_ for s_, b in srcs.items() if b is not None and s_ not in have)
+        fixed.extend(p_ for p_ in fixed_corrections(family, tiletype) if p_ not in fixed)
+    return muxes, fixed

@@ -1013,6 +1013,13 @@ class MachXO2Lift:
         plc_conns = self.load_plc_fixed_conns()
         plc_tiles = [rc for rc, t in pc.tile_type.items() if t == "PLC"]
         d.plc_fc_applied = self.apply_plc_fixed_conns(dsu, plc_conns, plc_tiles)
+        # EBR-row CIB fast-connect JF -> HF (db_overrides, #237): an EBR DO fed back to an EBR input.
+        from db_overrides import fixed_corrections
+        for rc, t in pc.tile_type.items():
+            for snk, src in fixed_corrections("MachXO2", t):
+                ka, kb = self.gkey(rc[0], rc[1], snk), self.gkey(rc[0], rc[1], src)
+                if ka is not None and kb is not None:
+                    dsu.union(ka, kb)
 
         # Carry chain, at CCU2 tiles ONLY.  A carry chain exists only through
         # CCU2 slices, so restricting the unions to those tiles wires up every

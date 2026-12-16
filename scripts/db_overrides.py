@@ -70,6 +70,31 @@ OVERRIDES = {
 }
 
 
+# CIB_EBR0/1/2 lack the fast-connect (HF) wires every other CIB tile carries (#237): 16 mux sources and
+# 14 `.fixed_conn HF.. JF..`.  Mirrors CIB_PIC_B0 (same CIB silicon, identical bits); an EBR DO fed back
+# to an EBR input routes JF -> HF0W0000 -> JB5 (coverage11 ebl_*: bits F17B22 F19B20 left unknown at JB5).
+_HF_MUX = {"JA0": ("HF7E0001", "F21B8 F23B11"), "JA2": ("HF6E0001", "F21B27 F23B24"),
+           "JA3": ("HF7E0001", "F21B23 F23B25"), "JA7": ("E1_HF0W0000", "F17B23 F19B25"),
+           "JB0": ("HF6E0001", "F21B18 F23B21"), "JB1": ("HF7E0001", "F21B22 F23B20"),
+           "JB2": ("HF7E0001", "F17B17 F19B14"), "JB5": ("E1_HF0W0000", "F17B22 F19B20"),
+           "JB6": ("E1_HF0W0000", "F21B17 F23B14"), "JB7": ("E1_HF1W0000", "F21B13 F23B15"),
+           "JC0": ("HF4E0001", "F11B11 F9B8"), "JC1": ("HF5E0001", "F11B10 F9B12"),
+           "JD0": ("HF5E0001", "F11B21 F9B18"), "JD1": ("HF6E0001", "F11B20 F9B22"),
+           "JD6": ("E1_HF1W0000", "F11B14 F9B17"), "JD7": ("E1_HF2W0000", "F11B15 F9B13")}
+_HF_FIXED = [("E1_HF0W0000", "E1_JF0"), ("E1_HF1W0000", "E1_JF1"), ("E1_HF2W0000", "E1_JF2"),
+             ("E1_HF4E0001", "JF4"), ("E1_HF5E0001", "JF5"), ("E1_HF6E0001", "JF6"), ("E1_HF7E0001", "JF7"),
+             ("HF0W0000", "JF0"), ("HF1W0000", "JF1"), ("HF2W0000", "JF2"),
+             ("HF4E0001", "W1_JF4"), ("HF5E0001", "W1_JF5"), ("HF6E0001", "W1_JF6"), ("HF7E0001", "W1_JF7")]
+for _t in ("CIB_EBR0", "CIB_EBR1", "CIB_EBR2"):
+    OVERRIDES["MachXO2"][_t] = {"muxes": {k: {src: bits} for k, (src, bits) in _HF_MUX.items()},
+                                "fixed": list(_HF_FIXED)}
+
+
+def fixed_corrections(family, tiletype):
+    """[(sink, source)] `.fixed_conn` pairs the base DB lacks for this tile type."""
+    return OVERRIDES.get(family, {}).get(tiletype, {}).get("fixed", [])
+
+
 # Low-voltage (1.2/1.5/1.8 V) output drive codes the base DRIVE enum lacks (#204): the pad's 7 DRIVE
 # bits, as indices into the sorted DRIVE bit list.  Meaning depends on bank VCCIO (lifters.machxo2_lift).
 _LV_DRIVE_CODES = {"LV_B": {3, 6}, "LV_C": {0, 4, 6}, "LV_D": {0, 2, 4, 6}, "LV_E": {0, 3, 4, 5, 6},
