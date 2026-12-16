@@ -87,7 +87,7 @@ def route_through_tiles(pc):
     # internal feedback (FEEDBK_PATH INT_*) has no CLKFB arc either: V07's PLL is INT_DIVD
     return {rc for rc, tt in pc.tile_type.items()
             if "GPLL" in tt and (en := pc.enums.get(rc, {})).get("MODE") == "EHXPLLJ"
-            and en.get("OUTDIVIDER_MUXA2") == "REFCLK"
+            and any(en.get(f"OUTDIVIDER_MUX{x}2") == "REFCLK" for x in "ABCD")
             and not str(en.get("FEEDBK_PATH", "")).startswith("INT_")
             and not any((r, c) == rc and sink.endswith("CLKFB") for (r, c, sink, _s) in pc.arcs)}
 

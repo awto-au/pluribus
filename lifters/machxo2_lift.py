@@ -1993,6 +1993,7 @@ class MachXO2Lift:
                     m = self._DCC_IN.match(nm)
                     if m and int(m.group(1)) not in dcca:   # MODE=DCCA: the cell is the pass-through, CLKI/CLKO distinct nets
                         dcc.append((k, self.gkey(row, col, f"G_CLKO{m.group(1)}_DCC")))
+        applied += self._osc_route_through(dsu, nat, pc, sinks)
         for ki, ko in dcc:
             if ko is not None:
                 dsu.union(ki, ko)
@@ -2026,6 +2027,33 @@ class MachXO2Lift:
                 dsu.union(live[0], k)
                 applied += 1
         return applied + self.apply_clock_bridges(dsu, nat)
+
+    def _osc_route_through(self, dsu, nat, pc, sinks):
+        """OSCH -> GPLL REFCLK0 -> CLKI_PLL of a route-through PLL tile (no PLL cell, #206).
+        Only the tile's bit-less REFCLK0 default (JREFCLK0 <- G_JOSC_OSC) reaches CLKI_PLL; a tile with a
+        PLL cell keeps CLKI as its own input net, so the unconditional OSC fan-out stays unioned nowhere else."""
+        if pc is None or not any(en.get("OSCH.MODE") == "OSCH" for en in pc.enums.values()):
+            return 0
+        from native_trellis import tiledb
+        from lifters.machxo2_pll import route_through_tiles
+        n = 0
+        for rc in route_through_tiles(pc):
+            ttype = pc.tile_type[rc]
+            _m, fixed = tiledb.load_tiletype(nat.db_root, nat.family, ttype)
+            osc = next((d for d, s_ in fixed if self._OSC.match(s_) and d.endswith("JREFCLK0")), None)
+            if osc is None or any((*rc, k) in sinks for k in (osc[:-len("JREFCLK0")] + "REFCLK0",
+                                                              osc[:-len("JREFCLK0")] + "REFCLK1")):
+                continue
+            pfx = osc[:-len("JREFCLK0")]
+            keys = [self.gkey(*rc, "G_JOSC_OSC"), self.gkey(*rc, osc), self.gkey(*rc, pfx + "REFCLK0"),
+                    self.gkey(*rc, pfx + "CLKI_PLL")]
+            if keys[3] not in dsu.p or None in keys:
+                continue
+            for k in keys[1:]:
+                dsu.union(keys[0], k)
+                self.clock_pairs.add((keys[0], k))
+            n += 3
+        return n
 
     clock_pairs = frozenset()   # replaced per apply_clock_fixed_conns call
 
