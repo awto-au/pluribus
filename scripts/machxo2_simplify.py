@@ -2,7 +2,7 @@
 """MachXO2 simplification pass (#245 track 2, plan step B.3): structural lift -> readable RTL, proven equal.
 
     python3.15t scripts/machxo2_simplify.py --board boards/aw2-2d82auto --label V07 [--raw path/to/V07.v]
-        [--no-formal] [--survey path/to/gates.v] [--control]
+        [--no-formal] [--survey path/to/gates.v] [--control] [--names [names.anchored.tsv]]
 
   in   tmp/board_loop/<label>/<label>.v   (raw structural lift; main checkout is searched if absent here)
   out  tmp/stage/<label>/<label>_rtl.v  (regenerable) + <label>_rtl_report.json
@@ -13,6 +13,10 @@
          register D-cone, output pad and hard-IP input pin is one $equiv cell: proven / undecided.
          Output is emitted only if every cell is proven; else transforms are disabled one class at a time and
          the failing cell names are reported.
+  --names  apply name_cones anchored names (scripts/rtl_names.py): FF identifiers from sources with confidence != speculative
+         (analyst/spi/pads/structure); llm names in the declaration comment only.  The positional output is proven first,
+         then the named output is proven against the raw netlist renamed by the same bijection.  Report key `naming`
+         holds the FF metric (meaning-bearing / structure / llm / positional).
   --control  mutates one LUT INIT in the simplified netlist; the checker must flag it.
   --survey   stock yosys passes (extract_fa, alumacc, extract_counter, fsm_detect, abc, ...) on raw vs simplified
          cut netlists; what each pass recognises goes to the report.
@@ -239,6 +243,8 @@ def main():
     ap.add_argument("--no-formal", action="store_true")
     ap.add_argument("--control", action="store_true", help="also prove a mutated copy is rejected")
     ap.add_argument("--survey", action="store_true", help="stock-yosys pass survey on raw and simplified (cut) netlists")
+    ap.add_argument("--names", nargs="?", const="", metavar="TSV",
+                    help="apply anchored names (default tmp/stage/<label>/names.anchored.tsv)")
     ap.add_argument("--no-inline", action="store_true")
     ap.add_argument("--words", help="json list of FF word groups (HAL DANA, names with a _reg suffix)")
     a = ap.parse_args()
@@ -288,7 +294,36 @@ def main():
     outd = REPO / "tmp" / "stage" / a.label
     outd.mkdir(parents=True, exist_ok=True)
     outp = outd / f"{a.label}_rtl.v"
+    naming = None
+    if a.names is not None:
+        import rtl_names
+        names_tsv = Path(a.names) if a.names else outd / "names.anchored.tsv"
+        rows = rtl_names.read_rows(names_tsv)
+        rename, info, skipped = rtl_names.build(body, rows)
+        named = rtl_names.apply(body, rename, info)
+        after = rtl_names.classify(named, info, rename)
+        before = {k: 0 for k in after} | dict(total=after["total"], positional=after["total"])
+        naming = dict(names=str(names_tsv), renamed=len(rename), skipped=skipped, before=before, after=after)
+        if not a.no_formal:
+            eqn = check_equiv(rtl_names.rename_tokens(raw, rename), named, work, "equiv_named")
+            naming["equiv_named"] = eqn
+            log.info("equiv named: %s", {k: v for k, v in eqn.items() if k != "unproven"})
+            if not eqn["all_proven"]:
+                (work / "rejected_named.v").write_text(named)
+                log.error("named output not proven (%s); not written", eqn["unproven"][:8])
+                rep["naming"] = naming
+                (work / "report.json").write_text(json.dumps(rep, indent=1, default=str))
+                return 1
+        (work / f"{a.label}_rtl.positional.v").write_text(body)
+        body = named
+        log.info("naming: %d identifiers renamed; FFs %s -> %s", len(rename), before, after)
+        print(f"FF naming: total {after['total']}  meaning-bearing(spi|pads|analyst) {after['meaning_bearing']} "
+              f"(analyst {after['by_source_analyst']} spi {after['by_source_spi']} pads {after['by_source_pads']})  "
+              f"structure {after['structure']}  llm(comment only) {after['llm']}  positional {after['positional']}"
+              f"   [before: meaning {before['meaning_bearing']} structure {before['structure']} llm {before['llm']} positional {before['positional']}]")
     outp.write_text(body)
+    if naming:
+        rep["naming"] = naming
     rep.update(transforms=opts or "all", emit_stats=st, out_metrics=metrics(body), equiv=eq,
                chains=[dict(kind=c.kind, bits=c.width) for c in chains])
     if eq:

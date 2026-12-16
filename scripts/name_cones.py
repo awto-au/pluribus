@@ -1,13 +1,15 @@
 #!/usr/bin/env python3.15t
 """Readable names for a lifted netlist, keyed by stable anchors (#245, #210).  No board constants.
 
-  python3.15t scripts/name_cones.py --bitstream V07 [--out-dir tmp/stage/V07] [--llm [--llm-model M]]
+  python3.15t scripts/name_cones.py --bitstream V07 [--board boards/<b>] [--out-dir tmp/stage/V07] [--llm [--llm-model M]]
 
 Sources, strongest first (a stronger source wins a target; board-supplied names are never replaced):
   spi        spi_registers.bit_fields[].expect: ff_level/level/reset_when FFs -> <REG>_<FIELD>[_<bit>]; CE LUT -> <REG>_WR_EN
   pads       pad_map labels propagated through BUF LUTs, capture FFs, ODDR D0/D1/RST, output drivers
   structure  CDC synchroniser stages, shift chains, CCU2 counters, EBR buses
   llm        local Ollama proposals per unnamed register group; read from a cache file, called only with --llm
+  analyst    board file board.toml [files] annotations (analyst_anchors.py): portable anchors, top priority, never replaced.
+             Any annotation that is orphan/ambiguous in this lift -> report written, then die() listing them.
 Stores: name_anchors (anchor, source, confidence, detail, alias) + net_names/cell_names (what verilog.py reads).
   A replaced auto name is kept in name_anchors.prev and restored on re-run.
 Out: <out-dir>/names.anchored.tsv (all rows) and nets.anchored.tsv (nets.tsv format, loader-compatible).
@@ -30,8 +32,8 @@ sys.path.insert(0, str(REPO))
 log = logging.getLogger("name_cones")
 
 BOARD_SOURCES = ("pins_tsv", "fpga_nets_tsv")        # never replaced
-PRIORITY = {"spi": 90, "pads": 80, "structure": 60, "llm": 40}
-CONF = {"spi": "inferred", "pads": "inferred", "structure": "inferred", "llm": "speculative"}
+PRIORITY = {"analyst": 100, "spi": 90, "pads": 80, "structure": 60, "llm": 40}
+CONF = {"analyst": "inferred", "spi": "inferred", "pads": "inferred", "structure": "inferred", "llm": "speculative"}
 OLLAMA = "http://localhost:11434"
 # Per-call limit: cold model load measured 92 s (gpt-oss:20b, 2026-12-16), warm replies are far shorter; x1.6 of cold.
 # On expiry the group is logged and skipped (no cache row), the run continues.
@@ -67,8 +69,9 @@ class Proposal:
     kind: str            # net | cell
     target: str          # net id / cell id in this lift
     name: str
-    source: str          # spi | pads | structure | llm
+    source: str          # analyst | spi | pads | structure | llm
     detail: str = ""
+    alias: str = ""      # lift-time positional name this replaced (set by apply_names)
 
 
 @dataclass
@@ -87,6 +90,8 @@ class Lift:
     ebr_pins: list = field(default_factory=list)   # dict(block, pin, net)
     ebr_buses: list = field(default_factory=list)  # dict(block, bus_role, bit_index, port, net)
     ffs_by_d: dict = field(default_factory=lambda: defaultdict(list))
+    ffs_by_ce: dict = field(default_factory=lambda: defaultdict(list))
+    cone_hash: dict = field(default_factory=dict)  # ff cell -> cone hash (cone_hashes)
     luts_by_in: dict = field(default_factory=lambda: defaultdict(list))
     ff_by_q: dict = field(default_factory=dict)
     lut_by_z: dict = field(default_factory=dict)
@@ -94,10 +99,13 @@ class Lift:
 
     def index(self):
         self.ffs_by_d.clear()
+        self.ffs_by_ce.clear()
         self.luts_by_in.clear()
         for c, f in self.ffs.items():
             if f["d"]:
                 self.ffs_by_d[f["d"]].append(c)
+            if f["ce"]:
+                self.ffs_by_ce[f["ce"]].append(c)
         for c, f in sorted(self.ffs.items()):
             if f["q"]:
                 self.ff_by_q[f["q"]] = c
@@ -107,7 +115,7 @@ class Lift:
             for n in l["ins"]:
                 if n:
                     self.luts_by_in[n].append(c)
-        for v in self.ffs_by_d.values():
+        for v in (*self.ffs_by_d.values(), *self.ffs_by_ce.values()):
             v.sort()
         for v in self.luts_by_in.values():
             v.sort()
@@ -185,6 +193,48 @@ def collect_spi(lift):
                 nm = f"{reg}_WR_EN" if len(lst) == 1 else f"{reg}_{fn0}_WR_EN"
                 props.append(Proposal("net", z, nm, "spi", f"CE of {reg} register FFs (spi_registers expect.ce)"))
     return props
+
+
+def spi_bit_map(lift):
+    """{(bank, address, reg name, register bit): [ff cells]} from spi_registers ff_level expects (portable anchor source)."""
+    by_key = {old_key(n): c for c, n in lift.cell_names.items()}
+    out = defaultdict(list)
+    for r in lift.spi:
+        fields = r["bit_fields"] if isinstance(r["bit_fields"], list) else json.loads(r["bit_fields"] or "[]")
+        for f in fields:
+            for e in f.get("expect") or []:
+                if e.get("kind") != "ff_level":
+                    continue
+                for b, old in (e.get("ffs") or {}).items():
+                    cell = cell_for_old_name(lift, old, by_key)
+                    if cell is not None and cell in lift.ffs:
+                        out[(r["bank"], int(r["address"]), r["name"], int(b))].append(cell)
+    return out
+
+
+def collect_analyst(lift, rows):
+    """-> (proposals, report).  Report rows carry status resolved|ambiguous|orphan (+ note) per annotation."""
+    import analyst_anchors as AA
+    report = AA.resolve_all(lift, spi_bit_map(lift), rows)
+    props = []
+    for r in report:
+        if r["status"] != "resolved":
+            continue
+        det = " | ".join(x for x in (r["desc"], r["evidence"]) if x).replace("\t", " ")
+        if r["kind"] == "cell":
+            props.append(Proposal("cell", r["target"], r["name"], "analyst", det))
+            q = lift.ffs[r["target"]]["q"]
+            if q and not lift.is_board(q):
+                props.append(Proposal("net", q, r["name"] + "_q", "analyst", det))
+        elif lift.is_board(r["target"]):
+            r["note"] = f"net keeps its board name {lift.net_names[r['target']][0]!r}; description recorded here only"
+        else:
+            props.append(Proposal("net", r["target"], r["name"], "analyst", det))
+    return props, report
+
+
+def analyst_failures(report):
+    return [r for r in report if r["status"] != "resolved"]
 
 
 def _walk_bufs(lift, net, depth=3):
@@ -436,6 +486,8 @@ def resolve(lift, props):
     for k in sorted(best, key=lambda k: (-PRIORITY[best[k].source], k)):
         p = best[k]
         name = ident(p.name)
+        if p.source == "analyst" and name in used:
+            raise SystemExit(f"analyst name {name!r} ({p.detail}) collides with another name; analyst names are never altered")
         if name in used:
             name = f"{name}_{suffix_of(p.target) if p.kind == 'cell' else ident(anchor_tail(lift, p.target))}"
         if name in used:
@@ -470,6 +522,8 @@ def load_lift(conn, bs):
         L.ffs[cell] = {"clk": clk, "ce": ce, "d": d, "q": qn}
     for cell, a, b, c, d, z, fn in q("select cell,a,b,c,d,z,fn from luts where bitstream=:b"):
         L.luts[cell] = {"z": z, "fn": fn, "ins": [a, b, c, d]}
+    for cell, h in q("select ff_cell,cone_hash from cone_hashes where bitstream=:b"):
+        L.cone_hash[cell] = h
     for cell, ex in q("select lut_cell,expr from lut_symbolic where bitstream=:b"):
         L.exprs[cell] = ex
     for pin, label, dr, ni, no in q("select pin,label,direction,net_in,net_out from pad_map where bitstream=:b"):
@@ -561,6 +615,7 @@ def apply_names(conn, bs, lift, final, pins, wires):
                           "values(:b,:k,:a,:t,:n,:s,:c,:d,:al,:pv)"),
                      {"b": bs, "k": p.kind, "a": anchor, "t": p.target, "n": p.name, "s": p.source, "c": CONF[p.source],
                       "d": p.detail, "al": alias, "pv": json.dumps(prev_d) if prev_d else None})
+        p.alias = alias or ""
         rows.append((anchor, p))
     return rows
 
@@ -571,14 +626,39 @@ def write_tsvs(out_dir, label, rows):
     rows = sorted(rows, key=lambda r: (r[1].kind, r[0]))
     with open(out_dir / "names.anchored.tsv", "w") as fh:
         fh.write(f"# {label}: names keyed by stable anchors (name_cones.py).  net anchors: cell.Q | cell.F | pin:N | RrCc_WIRE; "
-                 "cell anchors: cell id.\n# anchor\tkind\tname\tsource\tconfidence\tdetail\n")
+                 "cell anchors: cell id.\n# anchor\tkind\tname\tsource\tconfidence\tdetail\talias\n")
         for a, p in rows:
-            fh.write(f"{a}\t{p.kind}\t{p.name}\t{p.source}\t{CONF[p.source]}\t{p.detail}\n")
+            fh.write(f"{a}\t{p.kind}\t{p.name}\t{p.source}\t{CONF[p.source]}\t{p.detail}\t{p.alias}\n")
     with open(out_dir / "nets.anchored.tsv", "w") as fh:
         fh.write(f"# {label}: nets.tsv-format rows (net, name, type, confidence, freq_mhz, hpbx, ff_count, notes), anchored; loader-compatible.\n")
         for a, p in rows:
             if p.kind == "net" and not a.startswith("unanchored:"):
                 fh.write(f"{a}\t{p.name}\tdata\t{CONF[p.source]}\t\t\t\t{p.source}: {p.detail}\n")
+
+
+def annotations_path(board, override):
+    if override:
+        return Path(override)
+    if not board:
+        return None
+    import tomllib
+    bd = Path(board)
+    rel = tomllib.loads((bd / "board.toml").read_text()).get("files", {}).get("annotations")
+    return (bd / rel).resolve() if rel else None
+
+
+def write_resolution(out_dir, label, ann, report):
+    """Per-lift resolution report: resolved / ambiguous / orphan per annotation (annotations.resolution.json)."""
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    cnt = defaultdict(int)
+    for r in report:
+        cnt[r["status"]] += 1
+    summ = {s: cnt.get(s, 0) for s in ("resolved", "ambiguous", "orphan")}
+    summ["version_local_anchors"] = sum(1 for r in report if r["version_local"])
+    (out_dir / "annotations.resolution.json").write_text(json.dumps(
+        {"label": label, "file": str(ann), "summary": summ, "annotations": report}, indent=1))
+    log.info("analyst annotations %s: %s", ann, summ)
 
 
 def named_counts(conn, bs):
@@ -600,6 +680,8 @@ def main():
     ap.add_argument("--no-llm-cache", action="store_true", help="ignore cached LLM names")
     ap.add_argument("--llm-model", default="gpt-oss:20b")
     ap.add_argument("--llm-cache")
+    ap.add_argument("--board", help="board dir; its board.toml [files] annotations = analyst annotation TSV (optional)")
+    ap.add_argument("--annotations", help="analyst annotation TSV (overrides the board.toml key)")
     a = ap.parse_args()
     (REPO / "tmp/logs").mkdir(parents=True, exist_ok=True)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s",
@@ -622,6 +704,17 @@ def main():
         for al, tgt in old_alias:
             lift.aliases[old_key(al)] = tgt
         props = collect_spi(lift) + collect_pads(lift) + collect_structure(lift)
+        ann = annotations_path(a.board, a.annotations)
+        report = []
+        if ann:
+            import analyst_anchors as AA
+            aprops, report = collect_analyst(lift, AA.read_annotations(ann))
+            props += aprops
+            write_resolution(a.out_dir or REPO / "tmp" / "stage" / a.bitstream, a.bitstream, ann, report)
+            bad = analyst_failures(report)
+            if bad:
+                raise SystemExit(f"{len(bad)}/{len(report)} analyst annotations do not resolve in {a.bitstream} ({ann}):\n" +
+                                 "\n".join(f"  {r['anchor']} -> {r['name']}: {r['status']}: {r['note']}" for r in bad))
         claimed = {p.target for p in props if p.kind == "cell"}
         props += [] if a.no_llm_cache else collect_llm(lift, claimed, cache, a.llm, a.llm_model)
         final = resolve(lift, props)
