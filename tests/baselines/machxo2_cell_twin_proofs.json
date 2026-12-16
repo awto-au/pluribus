@@ -711,6 +711,248 @@
     ]
    ],
    "n_cells": 1
+  },
+  {
+   "set": "eclkiso",
+   "design": "eclkiso_BE0_pad34",
+   "cell": "ECLKSYNCA",
+   "nets": [
+    "ec0_c",
+    "eo0"
+   ],
+   "pairs": [
+    [
+     "ec0_c",
+     "eo0"
+    ]
+   ],
+   "n_cells": 1,
+   "twin": "cell replaced by assign, same LPF",
+   "config_identical": true,
+   "n_bytes_differ": 2,
+   "differing_bytes": [
+    228,
+    231
+   ],
+   "date": "2026-12-16",
+   "shape_proof": true,
+   "chains": [
+    {
+     "eclksync": "BECLKSYNC0",
+     "src": "JINECK0",
+     "pad": "34",
+     "clkdiv": "BCLKDIV0",
+     "stop": 0
+    }
+   ]
+  },
+  {
+   "set": "eclkiso",
+   "design": "eclkiso_BE1_pad38",
+   "cell": "ECLKSYNCA",
+   "nets": [
+    "ec0_c",
+    "eo0"
+   ],
+   "pairs": [
+    [
+     "ec0_c",
+     "eo0"
+    ]
+   ],
+   "n_cells": 1,
+   "twin": "cell replaced by assign, same LPF",
+   "config_identical": true,
+   "n_bytes_differ": 2,
+   "differing_bytes": [
+    228,
+    231
+   ],
+   "date": "2026-12-16",
+   "shape_proof": true,
+   "chains": [
+    {
+     "eclksync": "BECLKSYNC1",
+     "src": "JINECK1",
+     "pad": "38",
+     "clkdiv": "BCLKDIV1",
+     "stop": 0
+    }
+   ]
+  },
+  {
+   "set": "eclkiso",
+   "design": "eclkiso_TE0_pad12",
+   "cell": "ECLKSYNCA",
+   "nets": [
+    "ec0_c",
+    "eo0"
+   ],
+   "pairs": [
+    [
+     "ec0_c",
+     "eo0"
+    ]
+   ],
+   "n_cells": 1,
+   "twin": "cell replaced by assign, same LPF",
+   "config_identical": true,
+   "n_bytes_differ": 3,
+   "differing_bytes": [
+    228,
+    230,
+    231
+   ],
+   "date": "2026-12-16",
+   "shape_proof": true,
+   "chains": [
+    {
+     "eclksync": "TECLKSYNC0",
+     "src": "JECLKCIB0",
+     "pad": "12",
+     "clkdiv": "TCLKDIV0",
+     "stop": 0
+    }
+   ]
+  },
+  {
+   "set": "eclkiso",
+   "design": "eclkiso_TE0_pad20",
+   "cell": "ECLKSYNCA",
+   "nets": [
+    "ec0_c",
+    "eo0"
+   ],
+   "pairs": [
+    [
+     "ec0_c",
+     "eo0"
+    ]
+   ],
+   "n_cells": 1,
+   "twin": "cell replaced by assign, same LPF",
+   "config_identical": true,
+   "n_bytes_differ": 3,
+   "differing_bytes": [
+    228,
+    230,
+    231
+   ],
+   "date": "2026-12-16",
+   "shape_proof": true,
+   "chains": [
+    {
+     "eclksync": "TECLKSYNC0",
+     "src": "JECLKCIB0",
+     "pad": "20",
+     "clkdiv": "TCLKDIV0",
+     "stop": 0
+    }
+   ]
+  },
+  {
+   "set": "eclkiso",
+   "design": "eclkiso_TE0_pad63",
+   "cell": "ECLKSYNCA",
+   "nets": [
+    "ec0_c",
+    "eo0"
+   ],
+   "pairs": [
+    [
+     "ec0_c",
+     "eo0"
+    ]
+   ],
+   "n_cells": 1,
+   "twin": "cell replaced by assign, same LPF",
+   "config_identical": true,
+   "n_bytes_differ": 2,
+   "differing_bytes": [
+    228,
+    230
+   ],
+   "date": "2026-12-16",
+   "shape_proof": true,
+   "chains": [
+    {
+     "eclksync": "TECLKSYNC0",
+     "src": "JECLKCIB0",
+     "pad": "63",
+     "clkdiv": "TCLKDIV0",
+     "stop": 0
+    }
+   ]
+  },
+  {
+   "set": "eclkiso",
+   "design": "eclkiso_TE1_pad12",
+   "cell": "ECLKSYNCA",
+   "nets": [
+    "ec0_c",
+    "eo0"
+   ],
+   "pairs": [
+    [
+     "ec0_c",
+     "eo0"
+    ]
+   ],
+   "n_cells": 1,
+   "twin": "cell replaced by assign, same LPF",
+   "config_identical": true,
+   "n_bytes_differ": 3,
+   "differing_bytes": [
+    228,
+    230,
+    231
+   ],
+   "date": "2026-12-16",
+   "shape_proof": true,
+   "chains": [
+    {
+     "eclksync": "TECLKSYNC1",
+     "src": "JECLKCIB1",
+     "pad": "12",
+     "clkdiv": "TCLKDIV1",
+     "stop": 0
+    }
+   ]
+  },
+  {
+   "set": "eclkiso",
+   "design": "eclkiso_TE1_pad20",
+   "cell": "ECLKSYNCA",
+   "nets": [
+    "ec0_c",
+    "eo0"
+   ],
+   "pairs": [
+    [
+     "ec0_c",
+     "eo0"
+    ]
+   ],
+   "n_cells": 1,
+   "twin": "cell replaced by assign, same LPF",
+   "config_identical": true,
+   "n_bytes_differ": 3,
+   "differing_bytes": [
+    228,
+    230,
+    231
+   ],
+   "date": "2026-12-16",
+   "shape_proof": true,
+   "chains": [
+    {
+     "eclksync": "TECLKSYNC1",
+     "src": "JECLKCIB1",
+     "pad": "20",
+     "clkdiv": "TCLKDIV1",
+     "stop": 0
+    }
+   ]
   }
  ]
 }

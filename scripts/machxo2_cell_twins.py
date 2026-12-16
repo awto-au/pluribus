@@ -20,6 +20,7 @@ sys.path.insert(0, str(REPO / "scripts"))
 import efb_oracle  # noqa: E402
 import native_config  # noqa: E402
 import toolchain  # noqa: E402
+import machxo2_eclk_shapes as eclk_shapes  # noqa: E402
 
 os.environ.setdefault("TRELLIS_DBROOT", toolchain.trellis_dbroot())
 
@@ -42,9 +43,13 @@ C10 = MAIN / "corpus/machxo2/coverage10"
 for _d in sorted(C10.glob("clkm_*")):   # clkm_* with an ECLKSYNCA -> CLKDIVC chain (1 or 2 cells, all removed in the twin)
     if "ECLKSYNCA" in (_d / "src/top.v").read_text():
         SPECS["c10_" + _d.name] = (_d, "src/top.v", "impl1/fuzz_impl1.bit")
+ISO = REPO / "corpus/machxo2/eclkiso"
+for _d in sorted(ISO.glob("eclkiso_*")):   # isolated single-chain specimens (#216): the shape proofs
+    SPECS["iso_" + _d.name] = (_d, "src/top.v", "impl1/fuzz_impl1.bit")
 # name -> (scorer set = out-dir basename, design); proof rows are keyed by this
 SETINFO = {n: ("coverage8", n[3:]) for n in SPECS if n.startswith("c8_")}
 SETINFO.update({n: ("coverage10", n[4:]) for n in SPECS if n.startswith("c10_")})
+SETINFO.update({n: ("eclkiso", n[4:]) for n in SPECS if n.startswith("iso_")})
 SETINFO.update({"old_dcca": ("diamond-fuzz", "dcca"), "old_eclksynca": ("diamond-fuzz", "eclksynca"),
                 "old_eclksynca_stop0": ("diamond-fuzz", "eclksynca_stop0"), "g2_ecs_sync": ("globals2", "ecs_sync"),
                 "c6_dll_eclk": ("coverage6", "dll_eclk"), "c6_dll_eclkclk_p86": ("coverage6", "dll_eclkclk_p86"),
@@ -84,6 +89,9 @@ def build(name, rebuild):
         new, n2 = DCC.subn(r"assign \2 = \1;", new)
         if n1 + n2 != (txt.count("ECLKSYNCA ") + txt.count("DCCA ")) or not n1 + n2 or (n1 + n2 > 1 and not name.startswith("c10_")):
             sys.exit(f"{name}: cell replace count {n1 + n2} does not cover every cell")
+        if name.startswith("iso_"):    # the removed cell's LOCATE has no comp in the twin
+            tcl = w / "run.tcl"
+            tcl.write_text("".join(ln for ln in tcl.read_text().splitlines(True) if 'LOCATE COMP "ue0"' not in ln))
         if name in LPF_EXTRA:    # no cell: ask for the same global net by preference
             lpf = w / "fuzz.lpf"
             lpf.write_text(lpf.read_text().rstrip("\n") + "\n" + LPF_EXTRA[name] + "\n")
@@ -110,9 +118,16 @@ def build(name, rebuild):
 def fused_pairs(name):
     """Fused MISMATCH/UNDECIDABLE net pairs of the cell design, from its compare.json (one pair per removed cell)."""
     st, design = SETINFO[name]
+    if st == "eclkiso":
+        return [tuple(sorted(c["pair"])) for c in sorted(_chains(name).values(), key=lambda c: c["pair"])]
     cj = MAIN / "corpus/machxo2" / st / design / "compare.json"
     return sorted({tuple(sorted([n["net"], *n.get("merged_with", [])])) for n in json.loads(cj.read_text())["nets"]
                    if n["verdict"] in ("MISMATCH", "UNDECIDABLE")})
+
+
+def _chains(name):
+    st, design = SETINFO[name]
+    return eclk_shapes.chains(json.loads((SPECS[name][0] / "oracle.json").read_text()))
 
 
 def record(name, res):
@@ -130,6 +145,9 @@ def record(name, res):
                  "n_cells": len(fused_pairs(name)), "twin": "cell replaced by assign, same LPF",
                  "config_identical": True, "n_bytes_differ": res["n_diff"], "differing_bytes": res["differing_bytes"],
                  "date": "2026-12-16"})
+    if st == "eclkiso":    # shape proof: applies to any design chain with exactly this footprint (scorer, #216)
+        rows[-1]["shape_proof"] = True
+        rows[-1]["chains"] = [{k: v for k, v in c.items() if k != "pair"} for c in _chains(name).values()]
     rows.sort(key=lambda r: (r["set"], r["design"]))
     PROOFS.parent.mkdir(exist_ok=True)
     PROOFS.write_text(json.dumps({"_doc": "scripts/machxo2_cell_twins.py --record; read by machxo2_oracle_compare.py (#216)",
