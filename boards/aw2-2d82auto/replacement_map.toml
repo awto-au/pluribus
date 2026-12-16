@@ -1,0 +1,138 @@
+# C (awto-2000 fpga/hantek/replacement/aw2_scope.v, CAND-A) port map onto A (the V07 lift top `aw2`).
+# Read by scripts/replacement_diff.py; pin numbers come from V07.v's header and aw2-pins.tsv, not from here.
+# kind: pad    C port is the same wire as an A pad (bus: c/a use {i})
+#       a_out  C input driven from an A output pad (A produces it, C consumes it)
+#       tap    C input driven from an internal A net (hard-IP boundary)
+#       reg    C input is the shadow of an SPI register (adapter, applied at frame end)
+#       tb     C input with no A counterpart; the testbench supplies a constant
+
+[[port]]
+kind = "tap"
+c = "clk_250"
+a = "spec_clk_1"
+note = "PLL CLKOP 250 MHz (A: EHXPLLJ pll_r0c0). C has no PLL; shared boundary = clock rails."
+
+[[port]]
+kind = "tap"
+c = "clk_125"
+a = "spec_clk_main"
+note = "PLL CLKOS 125 MHz"
+
+[[port]]
+kind = "tap"
+c = "clk_625"
+a = "n3213"
+note = "PLL CLKOS2 62.5 MHz"
+
+[[port]]
+kind = "tb"
+c = "rst_n"
+value = "released 1 us after power-up"
+note = "A has GSR and no reset pad; no counterpart"
+
+[[port]]
+kind = "pad"
+dir = "in"
+c = "adc_a[{i}]"
+a = "ADC_D{i}A"
+width = 8
+
+[[port]]
+kind = "pad"
+dir = "in"
+c = "adc_b[{i}]"
+a = "ADC_D{i}B"
+width = 8
+
+[[port]]
+kind = "a_out"
+c = "enc"
+a = "ADC_ENCB"
+note = "C expects an encode phase select input; in A it is an output clock (ODDR, shared net with DAC_CLK)"
+
+[[port]]
+kind = "reg"
+c = "capture"
+reg = "CTRL 0x07 ARM_CAPTURE"
+lead = 0xC8
+addr = 0x07
+expr = "byte0 != 0"
+
+[[port]]
+kind = "reg"
+c = "awg_mode"
+reg = "WRITE 0x02 TRIG_MODE_AWG bit 6 (AWG enable)"
+lead = 0xA8
+addr = 0x02
+expr = "(byte0 >> 6) & 1"
+
+[[port]]
+kind = "reg"
+c = "phase_inc[23:0]"
+reg = "WRITE 0x18 AWG_FREQ (32-bit LE) [31:8]"
+lead = 0xA8
+addr = 0x18
+expr = "le32 >> 8"
+note = "A runs a 32-bit word; C a 24-bit accumulator. Same fraction of a full turn per 250 MHz clock."
+
+[[port]]
+kind = "tb"
+c = "play_en"
+value = "1 (scope playback running)"
+note = "C-only read sequencer (off-fabric in A); no register"
+
+[[port]]
+kind = "tb"
+c = "ring_sel[2:0]"
+value = "0 (R6C7 ramp block)"
+note = "C-only; no register"
+
+[[port]]
+kind = "pad"
+dir = "in"
+c = "spi_sck"
+a = "spi_sck"
+[[port]]
+kind = "pad"
+dir = "in"
+c = "spi_cs_n"
+a = "FPGA_nCS"
+[[port]]
+kind = "pad"
+dir = "in"
+c = "spi_mosi"
+a = "spi_mosi"
+
+[[port]]
+kind = "pad"
+dir = "out"
+c = "dac[{i}]"
+a = "DAC_D{i}"
+width = 12
+
+[[port]]
+kind = "pad"
+dir = "out"
+c = "dac_clk"
+a = "DAC_CLK"
+
+# Per-block comparison policy.
+[[block]]
+a = "EHXPLLJ pll_r0c0"
+c = "none (clocks are ports)"
+policy = "boundary: A PLL outputs are tapped and fed to C, so both sides share one set of rails"
+
+[[block]]
+a = "EFB (SPI slave + WISHBONE) + fabric register decode"
+c = "spi_cmd_slave (cmd 0x50 only)"
+policy = "black-box at the SPI pads; C is fed the same raw SPI wires, plus a testbench shadow of three register writes (C has no register file)"
+
+[[block]]
+a = "7 x EBR (6 ramp blocks + R6C20 AWG table)"
+c = "ramp_ebr x6 + awg_ebr (behavioural)"
+policy = "simulated on both sides, compared only at the pads (no internal matching)"
+
+[[block]]
+a = "AWG datapath (CCU2D multiplier/adder chains, DPR16X4C)"
+c = "dds + 12-bit slice of the table word"
+policy = "simulated on both sides, compared at DAC_D0..11"
