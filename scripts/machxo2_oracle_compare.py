@@ -1402,6 +1402,8 @@ def main():
             os.path.abspath(__file__),
             data_paths=(os.path.join(dbr, "devices.json"), os.path.join(dbr, "MachXO2"),
                         "tests/baselines/machxo2_pio_identity.json", TWIN_PROOFS_PATH,
+                        "tests/baselines/machxo2_tie_twin_proofs.json",
+                        "tests/baselines/machxo2_bank_vccio_proofs.json",
                         os.path.join(toolchain.diamond_root(), "cae_library", "synthesis", "verilog", "machxo2.v")),
             env_names=("PLURIBUS_TRELLIS_BACKEND", "PLURIBUS_IMMORTAL", "TRELLIS_DBROOT"))
         CACHE["dec_fp"] = gate_cache.code_fingerprint(
