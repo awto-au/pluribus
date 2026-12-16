@@ -459,6 +459,7 @@ def extra_site_fields(C, O, pc, design, dnet_to_lift, res):
                 fl = XF.pio_fields(comp, dbroot, pc, prc, lambda en: ML._correct_pio_iostandard(
                     en, ML.bank_vccio_exact(pc.enums, pc.tile_type, prc[0], prc[1])),
                     lambda pc_, r_, c_: ML.bank_vccio_exact(pc_.enums, pc_.tile_type, r_, c_))
+                fl += XF.pio_pins(comp, prc, L, design, d2l, io_cells)
             elif t.endswith("IOLOGIC"):
                 rc = pio_of.get((comp["tile"], comp["site"][-1]))
                 if rc is None:
@@ -1174,6 +1175,16 @@ def compare_target(target, targets_dir, out_root):
             else:
                 v = "MATCH"
             fld(f"FF{j}.lift.d", v, dnet, ff["d"] + (f" [{ff['d_fault']}]" if ff.get("d_fault") else ""))
+            # SD=1 (F->DI): the D verdict above is unconditional; score the DI pin net against the lifted D (#220)
+            if sd == "1" and comp["pins"].get(f"DI{j}"):
+                dn = comp["pins"][f"DI{j}"]
+                fld(f"FF{j}.lift.di", "ORACLE_ONLY" if dn not in dnet_to_lift else
+                    ("MATCH" if dnet_to_lift[dn] == ff["d"] else "MISMATCH"), dn, ff["d"])
+            # Q output net
+            qn = comp["pins"].get(f"Q{j}")
+            if qn:
+                fld(f"FF{j}.lift.q", "ORACLE_ONLY" if qn not in dnet_to_lift else
+                    ("MATCH" if dnet_to_lift[qn] == ff["q"] else "MISMATCH"), qn, ff["q"])
             for pin, key, const in (("CLK", "clk", "1'b0"), ("CE", "ce", "1'b1"),
                                     ("LSR", "lsr", "1'b0")):
                 dnet = comp["pins"].get(pin)

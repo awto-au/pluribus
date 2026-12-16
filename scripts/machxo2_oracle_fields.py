@@ -172,6 +172,16 @@ def _depends(init, i):
     return any(((init >> a) & 1) != ((init >> (a ^ (1 << i))) & 1) for a in range(16))
 
 
+def const_rec(field, pin, tie, d):
+    """Diamond ties `pin` to constant `tie`; d = lifted pin record {net, const, inv}.  A routed net, an unset
+    constant mux or a different constant is a fault (LIFT_MISSING / MISMATCH), never skipped."""
+    const = d.get("const")
+    ours = f"{pin}={const}" if const is not None else f"{pin}=net:{d.get('net')}"
+    if const is None:
+        return rec(field, "LIFT_MISSING", f"{pin}={tie}", ours, "lift")
+    return rec(field, "MATCH" if str(const) == tie else "MISMATCH", f"{pin}={tie}", ours, "lift")
+
+
 # ----------------------------------------------------------------- SLICE ---
 def slice_extra(comp, f, r, c, sl, design, dnet_to_lift, luts, ccu_by_name):
     """LUT pin nets, wide-mux presence/pins, CCU2 primitive cell for one Diamond SLICE."""
@@ -230,6 +240,11 @@ def slice_extra(comp, f, r, c, sl, design, dnet_to_lift, luts, ccu_by_name):
                     x = net_rec("CCU2.pin", f"{pin}{k}", pins.get(f"{pin}{k}"), ins.get(pin), dnet_to_lift)
                     if x:
                         out.append(x)
+            for pin, tv in sorted(segs(f.get("CCU2", ""))[2].items()):
+                if re.match(r"^[ABCD][01]$", pin) and tv in ("0", "1"):
+                    ours = cc[f"ins{pin[1]}"].get(pin[0])
+                    out.append(const_rec("CCU2.tie", pin, tv, {
+                        "const": int(ours[-1]) if ours and ours.startswith("1'b") else None, "net": ours}))
             x = net_rec("CCU2.pin", "FCO", pins.get("FCO"), cc["cout"], dnet_to_lift)
             if x:
                 out.append(x)
@@ -286,6 +301,12 @@ def ebr_fields(comp, blocks, dnet_to_lift):
         x = net_rec("EBR.pin", pin, dn, d["net"], dnet_to_lift) if d["dir"] == "in" or dn else None
         if x:
             out.append(x)
+    # ports Diamond ties to a constant (4th config segment): the lifted constant mux, else LIFT_MISSING
+    for pin, tv in sorted(_t.items()):
+        d = b["pins"].get(pin)
+        if d is None or tv not in ("0", "1"):
+            continue
+        out.append(const_rec("EBR.tie", pin, tv, d))
     return out
 
 
@@ -342,6 +363,8 @@ def iol_fields(comp, dbroot, pc, rc, io_cells, dnet_to_lift=None):
     gsr = f.get("GSR")
     if gsr and gsr != _OFF:
         out.append(enum_rec(dbroot, tt, tenum, "IOL.GSR", pre + "GSR", gsr))
+    if f.get("SRMODE", _OFF) != _OFF:      # top-level IOLOGIC SRMODE (ASYNC / LSR_OVER_CE), distinct from the per-register one
+        out.append(enum_rec(dbroot, tt, tenum, "IOL.SRMODE", pre + "SRMODE", f["SRMODE"]))
     mname = f.get("MODE")
     if mname in f:
         _a, mp, _t = segs(f[mname])
@@ -357,6 +380,11 @@ def iol_fields(comp, dbroot, pc, rc, io_cells, dnet_to_lift=None):
             out.append(enum_rec(dbroot, tt, tenum, f"IOL.{reg}.SRMODE", pre + "SRMODE", rp["SRMODE"]))
     cells = io_cells.get((r, c, letter)) or []
     cell = cells[0] if cells else None
+    if f.get("DELAY", _OFF) != _OFF:      # DEL<k> tie bits are the binary DEL_VALUE (FINE=FDEL<n> repeats it)
+        ties = segs(f["DELAY"])[2]
+        dv = sum(int(v) << int(k[3:]) for k, v in ties.items() if re.match(r"^DEL\d$", k))
+        dl = [x for x in cells if x["prim"] == "DELAYE"]
+        out.append(cmp_val("IOL.DELAY.DEL_VALUE", dv, dl[0]["params"].get("DEL_VALUE") if dl else None, "lift"))
     mode = f.get("MODE")
     if cell is None:
         out.append(rec("IOL.cell", "LIFT_MISSING", mode, None, "lift"))
@@ -457,6 +485,8 @@ def pio_fields(comp, dbroot, pc, rc, ghostfix, ident_ctx=None):
             if x["verdict"] == "LIFT_MISSING":
                 x = rec("PIO.OPENDRAIN", "MATCH", "OFF", "(no ON option decoded)", "decode")
             out.append(x)
+    if "BANK_VCCIO" in ib and ident_ctx is not None:
+        out.append(cmp_val("PIO.BANK_VCCIO", ib["BANK_VCCIO"], ident_ctx(pc, r, c), "decode"))
     if ib.get("HYSTERESIS", "NA") != "NA":
         out.append(enum_rec(dbroot, tt, tenum, "PIO.HYSTERESIS", pre + "HYSTERESIS", ib["HYSTERESIS"]))
     if "CLAMP" in ib and ib["CLAMP"] in ("ON", "PCI") and f.get("PADDI", _OFF) == _OFF \
@@ -519,6 +549,28 @@ def pio_fields(comp, dbroot, pc, rc, ghostfix, ident_ctx=None):
     return out
 
 
+def pio_pins(comp, rc, lift, design, d2l, io_cells):
+    """PIO.pin: the net on each pad pin (PADDI = pad -> fabric, PADDO = fabric -> pad) vs the lift's net at the
+    pad's fabric joint node (JQ in / JA out)."""
+    r, c, letter = rc
+    out = []
+    for pin, direction in (("PADDI", "in"), ("PADDO", "out")):
+        dn = comp["pins"].get(pin)
+        if not dn:
+            continue
+        key = lift.pad_fabric_node(r, c, letter, direction)
+        ours = design.net_name.get(design.dsu.find(key)) if key is not None and key in design.dsu.p else None
+        dl = [x for x in io_cells.get(rc) or [] if x["prim"] == "DELAYE"]
+        if dl and direction == "in":
+            ours = dl[0]["pins"]["A"]["net"]      # PADDI is the DELAYE input; the JQ node is its delayed output
+        elif ours is None and direction == "in":
+            ours = d2l.get(dn)           # pad boundary net, named by package pin
+        x = net_rec("PIO.pin", pin, dn, ours, d2l)
+        if x:
+            out.append(x)
+    return out
+
+
 # ------------------------------------------------------- hard IP / config ---
 # Diamond comp type -> (enum prefix | None, {Diamond param: decoded enum suffix}, vendor module)
 _HIP = {
@@ -552,6 +604,9 @@ def hip_fields(comp, pc, dbroot=None, resolve=None, dnet_to_lift=None, pad_net=N
     if t == "GSR":
         have = all_enums(pc, "GSR")
         out.append(cmp_val("HIP.GSR.GSRMODE", f.get("GSRMODE"), have.get("GSRMODE"), "decode"))
+        if f.get("SYNCMODE"):     # decoded enums list only non-default options: absent = bits.db default
+            dflt = tile_enums(dbroot, "CFG0").get("GSR.SYNCMODE", (None,))[0] if dbroot else None
+            out.append(cmp_val("HIP.GSR.SYNCMODE", f["SYNCMODE"], have.get("SYNCMODE", dflt), "decode"))
         return out
     if t.endswith("CLKDIV"):
         have = all_enums(pc, comp["site"])
