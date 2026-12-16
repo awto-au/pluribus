@@ -936,8 +936,10 @@ class MachXO2Lift:
 
         self.resolve_pclk_ties(pc)
         self.prune_unloaded_clock_arcs(pc)
+        from lifters.machxo2_pll import route_through_tiles
+        route_thru = route_through_tiles(pc)
         for (r, c, sink, source) in pc.arcs:
-            if self._PLL_BYPASS.search(sink) and source.endswith("_PLL"):
+            if self._PLL_BYPASS.search(sink) and source.endswith("_PLL") and (r, c) not in route_thru:
                 continue    # OUTDIVIDER_MUXA2=REFCLK: CLKI_PLL -> JCLKOP_PLL is inside the PLL bel (input and output are two nets)
             ks = self.gkey(r, c, sink)
             kd = self.gkey(r, c, source)
@@ -1403,6 +1405,7 @@ class MachXO2Lift:
                     # straight to the paired LUT's F output key.
                     sd = senum.get(f"REG{j}.SD", "1")
                     d_default = "1'b0"
+                    di_const_z = None
                     if ff_d_source(senum, j) == "F":
                         dkey = bels.get(f"SLICE{sl}.K{j}", {}).get("F")
                         # An explicit DI<-OFX arc moves D off the F->DI default.
@@ -1438,6 +1441,11 @@ class MachXO2Lift:
                                 and not di_arc
                                 and senum.get("MODE") not in ("DPRAM", "RAMW", "CCU2")):
                             dkey, d_default = None, "1'b1"
+                            fk = bels.get(f"SLICE{sl}.K{j}", {}).get("F")
+                            if fk is None or dsu.find(fk) not in d.const_by_root:
+                                # bits.db default INIT 0xFFFF is still a LUT cell with an output net (#220)
+                                di_const_z = (net_of(fk) if fk is not None and connected(fk)
+                                              else internal_net(("di_const", r, c, sl, j)))
                     else:
                         dkey = pins.get("M")
 
@@ -1461,6 +1469,13 @@ class MachXO2Lift:
                         # No source resolved: D is an explicit undriven net, never a
                         # constant literal posing as recovered logic (#113).
                         d_net = internal_net(("unresolved_d", r, c, sl, j))
+                    elif di_const_z is not None:
+                        d_net = di_const_z
+                        d.luts.append({
+                            "name": f"lut_r{r}c{c}_{sl}k{j}", "init": "1" * 16,
+                            "a": None, "b": None, "c": None, "d": None,
+                            "z": di_const_z, "z_used": True,
+                        })
                     else:
                         d_net = net_or(dkey, d_default)
                     # RESET register with D = constant 0 never changes; the vendor
@@ -2036,7 +2051,7 @@ class MachXO2Lift:
     _PCLK_FN = re.compile(r"^(?:\w+/)?PCLKT(\d)_(\d)$")   # pad C of col 11 is SCL/PCLKT0_0
 
     _PCLK_TIE_SRC = re.compile(r"^G_JPCLKT(\d)(\d)$")
-    _PCLK_TIE_SINK = re.compile(r"G_VPRXCLKI\d")
+    _PCLK_TIE_SINK = re.compile(r"G_VPRXCLKI\d+")   # CENTER5 names its mux VPRXCLKI61 (#215)
 
     def resolve_pclk_ties(self, pc):
         """VSRX/VPRX mux sources sharing identical option bits (e.g. G_VSRX0100: JPCLKT31 and
