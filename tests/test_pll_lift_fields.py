@@ -11,7 +11,7 @@ DB = Path(__file__).resolve().parent.parent / "device-db"
 
 
 def lift(words=None, enums=None, arcs=()):
-    pc = SimpleNamespace(tile_type={(1, 1): "GPLL_L0"}, arcs=list(arcs),
+    pc = SimpleNamespace(tile_type={(1, 1): "GPLL_L0"}, arcs=[*arcs, (1, 1, "S1E1_CLKFB", "S1E1_CLKINTFB")],
                          enums={(1, 1): {"MODE": "EHXPLLJ", **(enums or {})}}, words={(1, 1): words or {}})
     seen = {w for a in arcs for w in a[2:]}  # real resolve_net: None for a wire no arc touched
     res = lambda r, c, w: f"n_{w}" if w in seen else None  # noqa: E731
@@ -44,3 +44,13 @@ def test_feedbk_path_from_clkfb_net():
     loaded = (1, 1, "G_JLPLLCLK0_SINK", "G_JLPLLCLK0")
     c = lift(arcs=[arc, loaded])
     assert c["params"]["FEEDBK_PATH"] == "USERCLOCK" and c["pins"]["CLKFB"]["net"] == "n_S1E1_JCLKFB1"
+
+
+def test_route_through_tile_is_not_a_cell():
+    """#221: pad -> REFCLK0 -> CLKI_PLL -> CLKOP bypass with no CLKFB arc is wire, not an EHXPLLJ."""
+    pc = SimpleNamespace(tile_type={(1, 1): "GPLL_L0"}, arcs=[(1, 1, "S1E1_JCLKOP_PLL", "S1E1_CLKI_PLL")],
+                         enums={(1, 1): {"MODE": "EHXPLLJ"}}, words={})
+    assert mp.route_through_tiles(pc) == {(1, 1)}
+    assert mp.cells(pc, SimpleNamespace(tile_rc={}), None, lambda r, c, w: None, DB) == []
+    pc.arcs.append((1, 1, "S1E1_CLKFB", "S1E1_CLKINTFB"))
+    assert mp.route_through_tiles(pc) == set()
