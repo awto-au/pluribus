@@ -79,6 +79,10 @@ bin    = "../../../awto-2000/fpga/hantek/v7/FPGA_V07.bin"
 config = "../../tmp/v7/FPGA_V07.bin.config"
 
 # scripts/board_release.py: free-text notes copied into the release manifest, per label.
+[release]
+# Release packs go straight into awto-2000 (Dan 2026-12-16), one versioned dir per run; awto-2000 commits them.
+dir = "../../../awto-2000/fpga/hantek/aw2/release"
+
 [release.V07]
 notes = [
   "Ship V07.v as the named structural netlist: nets and cells are mostly auto-named (counts in verilog.named_nets/named_cells); no simplified V07 exists yet.",

@@ -3,7 +3,7 @@
 
     python3.15t scripts/board_release.py --board boards/aw2-2d82auto --label V07 [--out DIR]
 
-Writes (default DIR = tmp/release/<label>/; regenerable):
+Writes (default DIR = board.toml [release] dir / <label> / <YYYYMMDD-HHMMSS>-<commit>/, a new versioned dir each run):
   pinout.tsv        one row per package pin: site, bank, status, direction, IO attrs, lifted net, role,
                     plus a provenance column per field (proven | not-in-bitstream | statistical | unscored)
   pinout_xcheck.tsv disagreements vs the board's annotation file ([files] pins_tsv): direction, site, IO type,
@@ -26,6 +26,7 @@ import sqlite3
 import subprocess
 import sys
 import tomllib
+from datetime import datetime
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -328,8 +329,14 @@ def main():
     if b.get("lifter") != "machxo2":
         sys.exit(f"board_release: lifter {b.get('lifter')!r} unsupported (machxo2 only)")
     loop = Path(a.loop_dir) if a.loop_dir else main_co / "tmp" / "board_loop" / a.label
-    out = Path(a.out) if a.out else REPO / "tmp" / "release" / a.label
-    out.mkdir(parents=True, exist_ok=True)
+    if a.out:
+        out = Path(a.out)
+    else:   # durable, versioned, in the board owner's tree; never tmp/ (Dan 2026-12-16)
+        rdir = cfg.get("release", {}).get("dir") or sys.exit("board_release: board.toml [release] dir unset; pass --out")
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        base = (main_co / os.path.relpath(board_dir, REPO) / rdir).resolve()   # main-checkout relative, may not exist yet
+        out = base / a.label / f"{stamp}-{git_head()[:9]}"
+    out.mkdir(parents=True, exist_ok=False)
     gate_db = a.gate_db or dbtools.family_db("machxo2")
 
     gate = gate_info(gate_db)
