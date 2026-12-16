@@ -49,8 +49,17 @@ def test_feedbk_path_from_clkfb_net():
 def test_route_through_tile_is_not_a_cell():
     """#221: pad -> REFCLK0 -> CLKI_PLL -> CLKOP bypass with no CLKFB arc is wire, not an EHXPLLJ."""
     pc = SimpleNamespace(tile_type={(1, 1): "GPLL_L0"}, arcs=[(1, 1, "S1E1_JCLKOP_PLL", "S1E1_CLKI_PLL")],
-                         enums={(1, 1): {"MODE": "EHXPLLJ"}}, words={})
+                         enums={(1, 1): {"MODE": "EHXPLLJ", "OUTDIVIDER_MUXA2": "REFCLK"}}, words={})
     assert mp.route_through_tiles(pc) == {(1, 1)}
     assert mp.cells(pc, SimpleNamespace(tile_rc={}), None, lambda r, c, w: None, DB) == []
     pc.arcs.append((1, 1, "S1E1_CLKFB", "S1E1_CLKINTFB"))
+    assert mp.route_through_tiles(pc) == set()
+
+
+def test_internal_feedback_pll_is_a_cell():
+    """V07: FEEDBK_PATH INT_DIVD has no CLKFB arc but is a real EHXPLLJ (regression from #221)."""
+    pc = SimpleNamespace(tile_type={(1, 1): "GPLL_L0"}, arcs=[],
+                         enums={(1, 1): {"MODE": "EHXPLLJ", "FEEDBK_PATH": "INT_DIVD"}}, words={})
+    assert mp.route_through_tiles(pc) == set()
+    pc.enums[(1, 1)] = {"MODE": "EHXPLLJ"}          # outputs not bypassed to REFCLK: still a PLL
     assert mp.route_through_tiles(pc) == set()
