@@ -419,9 +419,28 @@ def build_stim(phs, win_ns, ffs, pwm_clk=None, pwm_clks=0, allregs=(), sweep=Non
     return lines
 
 
+ALIASES = {}   # positional name the TSV uses -> [(new name, cell)] after name_cones.py (#245)
+
+
+def load_aliases(label):
+    """Fill ALIASES from name_anchors (cell rows that replaced a positional name)."""
+    import db
+    from sqlalchemy import text
+    from name_cones import old_key
+    with db.engine().connect() as conn:
+        for al, nm, cell in conn.execute(text(
+                "select a.alias,a.name,a.target from name_anchors a join bitstreams b on b.id=a.bitstream "
+                "where b.label=:l and a.kind='cell' and a.alias is not null"), {"l": label}):
+            ALIASES.setdefault(old_key(al), []).append((nm, cell))
+
+
 def resolve_ff(name, rtl):
-    """TSV FF name -> declared reg in the lift (name, or spec_<name> for unconfirmed-name FFs)."""
-    for c in (name, f"spec_{name}"):
+    """TSV FF name -> declared reg in the lift (name, spec_<name>, or the name_cones.py replacement)."""
+    from name_cones import old_key
+    cands = [name, f"spec_{name}"]
+    for nm, cell in ALIASES.get(old_key(name), ()):
+        cands += [nm, f"spec_{nm}", f"{nm}_{cell}", f"spec_{nm}_{cell}"]
+    for c in cands:
         if re.search(rf"^    reg {re.escape(c)}\b", rtl, re.M):
             return c
     return None
@@ -703,6 +722,7 @@ def main():
     log.info("%d expectation items", len(items))
     work = REPO / "tmp" / "sim" / f"{args.label}_spireg"
     pr = sim.prepare(board_dir, args.label, args.config, work, log)
+    load_aliases(args.label)
     faults = efb_port_faults((work / "rtl_gen.v").read_text(), pr["undriven"])
     for p, r in faults:
         log.warning("LIFT FAULT %s: %s (%s)", p, r, LIFT_REF)

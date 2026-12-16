@@ -227,6 +227,11 @@ def run_one(label, config, pins, package, raw_bin, skip_load, workers,
     for stage in analysis:
         run(stage, label, [PY, f"{stage}.py", "--bitstream", label])
 
+    # Anchored names (#245): SPI-register / pad / structure / cached-LLM names over the auto names.
+    if lifter == "machxo2":
+        run("name_cones", label, [PY, "scripts/name_cones.py", "--bitstream", label,
+                                  "--out-dir", os.path.join(REPO, "tmp", "release", label)])
+
     # Deliverables (NOT scratch): the report (led by the top-down Device
     # Configuration summary), recovered Verilog, and signal-chain report all go
     # to out/ so they survive a tmp cleanup.
