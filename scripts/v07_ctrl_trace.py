@@ -45,6 +45,9 @@ def frame(*b):
     return "spi_begin; " + " ".join(f"spi_byte(8'h{x:02x});" for x in b) + " spi_end;"
 
 
+READ_STATUS = frame(0xA0, 0x00, 0xA0, 0xFF)  # READ bank reg 0x00; spi_rx = last byte
+
+
 def build_tb(head_tb, arm, div, window_ns, reg02):
     prefill_ns, trig_wait_ns = waits_ns(arm, div)
     s = head_tb.read_text()
@@ -75,8 +78,10 @@ def build_tb(head_tb, arm, div, window_ns, reg02):
       ctrl = 0;
       #3000; n0 = nstb; w0 = wa; c0 = nclk; #{window_ns};
       $display("RATE div=%0d clk_main=%0d strobes=%0d wa_adv=%0d", {div}, nclk - c0, nstb - n0, (wa - w0 + 4096) % 4096);
-      #{prefill_ns}; t_step = $realtime; adc_ramp = 8'h90; #{trig_wait_ns};
+      #{prefill_ns}; {READ_STATUS} $display("STATUS pre=%02x", spi_rx);
+      t_step = $realtime; adc_ramp = 8'h90; #{trig_wait_ns};
       $display("TRIG reg02=%02x fired=%0d latency_ns=%0d", {reg02}, t_trg > 0, t_trg > 0 ? t_trg - t_step : -1);
+      #{prefill_ns}; {READ_STATUS} $display("STATUS post=%02x", spi_rx);
       $finish;
     end
 endmodule
@@ -127,6 +132,8 @@ def main():
     want_trg = not (a.reg02 & 0x02)
     log.info("%s (expect fired=%d)", trg.group(0) if trg else "TRIG missing", want_trg)
     ok &= trg is not None and int(trg.group(1)) == want_trg
+    for k, v in re.findall(r"^STATUS (pre|post)=(\w+)", out, re.M):
+        log.info("STATUS %s-step: %s (logged only; bit meanings unverified)", k, v)
     log.info("RESULT %s", "PASS" if ok else "FAIL")
     sys.exit(0 if ok else 1)
 
