@@ -115,6 +115,7 @@ def load_mux_bits(dbroot, ttype):
             else:
                 d[src] = tuple(bits.split())
         muxes[sink] = list(d.items())
+    fixed.extend(p_ for p_ in db_overrides.fixed_corrections("MachXO2", ttype) if p_ not in fixed)
     for sink, src in db_overrides.fixed_from_muxes(muxes):    # pad JDI wiring is fixed (#105)
         del muxes[sink]
         fixed.append((sink, src))
