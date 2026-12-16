@@ -212,6 +212,11 @@ def phases(items, flips=None):
                 data.append(f"8'h{pat:02x} ^ ((flipsel == 0 || flipsel == {g}) ? 8'h{m:02x} : 8'h00)" if g
                             else f"8'h{pat:02x}")
             frames.append((f"{b} 0x{a:02x}={pat:02x}x{w}", [f"8'h{LEAD_FRAME.get(b, 0xA8):02x}", f"8'h{a:02x}"] + data))
+        # Flush: rewrite (idempotent) the highest-address register with no flipped lane, so the RX-byte
+        # staging regs (hold the last bytes received) no longer hold a flipped byte at sampling time.
+        clean = [f for (b, a, wd), f in zip(regs, frames) if not any((b, a, ln) in grp for ln in range(wd))]
+        if grp and clean:
+            frames.append((clean[-1][0] + " flush", clean[-1][1]))
         out.append((f"pat_{pat:02x}", pat, frames))
     return out
 

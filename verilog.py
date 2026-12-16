@@ -3385,9 +3385,13 @@ def emit_testbench(data: dict, top_name: str) -> list[str]:
         seen.add(name)
         clocks.append((name, net_freq_map.get(clk_net) or 125.0))
 
-    for net in sorted(data.get("pll_input_nets", set())):      # PLL reference clock (CLKI)
+    # PLL reference clock (CLKI); one that arrives on an input pad is still driven as a clock
+    for net in sorted(set(data.get("pll_input_nets", set())) | pll_input_nets(data)):
         name = _sanitise(resolve_net(net, net_name_map, const_net_map))
-        if name not in seen:
+        if name in in_ports:
+            in_ports.remove(name)
+            clocks.append((name, data.get("pll_fin") or 50.0))
+        elif name not in seen:
             seen.add(name)
             clocks.append((name, data.get("pll_fin") or 50.0))
 
