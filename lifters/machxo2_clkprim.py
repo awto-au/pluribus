@@ -163,13 +163,16 @@ def cells(pc, resolve=None, dbroot=None, family="MachXO2", plls=()):
         tenums, fixed = _tile_db(dbroot, family, ttype)
         # TSALL: MODE bit (F5B10) is set only when the pin is not constant 0
         if en.get("TSALL.MODE") == "TSALL":
-            src = next((s for d, s in fixed if d.endswith("_TSALL") and "TSALLI" in d), None)
+            dst, src = next(((d, s) for d, s in fixed if d.endswith("_TSALL") and "TSALLI" in d), (None, None))
             net = None
+            ploc = None
             if src:
+                pdr, pdc, _pw = _loc(dst)
+                ploc = (r + pdr, c + pdc)
                 dr, dc, w = _loc(src)
                 net = _res(resolve, r + dr, c + dc, w)
             v = en.get("TSALL.TSALL", "TSALL")
-            res.append({"name": "TSALL", "prim": "TSALL", "params": {},
+            res.append({"name": "TSALL", "prim": "TSALL", "params": {}, "pin_loc": ploc,
                         "pins": {"TSALL": {"dir": "in", "net": net,
                                            "const": None if net else (1 if v in ("1", "INV") else 0),
                                            "inv": bool(net) and v == "INV"}},

@@ -39,10 +39,12 @@ def cells(pc, resolve):
         # The WRE mux bit is SLICEA.WREMUX (bits.db; Diamond lists WREMUX on A and B, never C).  Default INV:
         # WRE = !LSR2; WRE (== Diamond "0") is straight.  LSR2.LSRONMUX=0 forces LSR2 low.
         inv = pc.slice_enum.get((r, c, "A"), {}).get("WREMUX", "INV") == "INV"
-        if pc.enums.get((r, c), {}).get("LSR2.LSRONMUX") == "0":
+        # LSRONMUX=0 is set with LSR2 routed too (dram_* coverage10, #222): tied only when LSR2 has no route.
+        wre = resolve(r, c, "LSR2")
+        if wre is None and pc.enums.get((r, c), {}).get("LSR2.LSRONMUX") == "0":
             pins["WRE"] = {"dir": "in", "net": "1'b1" if inv else "1'b0"}
         else:
-            pins["WRE"] = {"dir": "in", "net": resolve(r, c, "LSR2"), "inv": inv}
+            pins["WRE"] = {"dir": "in", "net": wre, "inv": inv}
         pins["WCK"] = {"dir": "in", "net": resolve(r, c, "CLK2")}
         for i, letter in enumerate("ABCD"):
             cands = [resolve(r, c, f"{letter}{j}") for j in range(4)]
