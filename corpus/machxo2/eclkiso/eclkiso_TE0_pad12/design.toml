@@ -1,0 +1,3 @@
+top = "top"
+purpose = "isolated ECLKSYNCA TECLKSYNC0 (pad 12) -> CLKDIVC TCLKDIV0, 2 FFs (#216)"
+profile = "eclkiso"

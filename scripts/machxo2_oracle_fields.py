@@ -866,9 +866,9 @@ def clkprim_fields(comp, pc, f, twin_proven=False):
             out.append(cmp_val("HIP.ECLKSYNC.STOP", stop, hit[0]["params"]["STOP"], "decode"))
         return out
     why = K.undecidable(t, comp["config"], pc, recs)
-    if t == "ECLKSYNC" and twin_proven and "STOP=0" in comp["config"]:
-        # cell/no-cell twin build has identical decoded.config (machxo2_cell_twin_proofs.json, #216)
-        why = "ECLKSYNCA STOP=0 site with no MODE bit: twin build without the cell is bit-identical"
+    if t == "ECLKSYNC" and isinstance(twin_proven, dict) and comp["name"] in twin_proven:
+        # twin_proven: comp -> proof reason from machxo2_cell_twin_proofs.json (None = chain without a proof row, #216)
+        why = twin_proven[comp["name"]] if "STOP=0" in comp["config"] else None
     if why:
         return [rec(f"HIP.{t}.present", "UNDECIDABLE", comp["site"], why, "decode")]
     return [rec(f"HIP.{t}.present", "LIFT_MISSING", comp["site"], None, "decode")]

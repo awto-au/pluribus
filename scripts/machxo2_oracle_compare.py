@@ -35,6 +35,7 @@ import diamond_oracle_parse as P  # noqa: E402
 from db_overrides import mux_corrections  # noqa: E402
 import db_overrides  # noqa: E402
 import machxo2_oracle_fields as XF  # noqa: E402
+import machxo2_eclk_shapes as ES  # noqa: E402
 from machxo2_diamond_oracle import REPO, _Log  # noqa: E402
 from native_trellis.globalise import chip_prefix  # noqa: E402
 import heavy_guard  # noqa: E402
@@ -602,6 +603,7 @@ def cell_pin_index(C, O, pc, design):
     return idx, plls, refcs
 
 
+SHAPE_PROOFS = frozenset()
 TWIN_PROOFS = {}     # (set dir name, design) -> frozenset of fused net pairs (frozensets), tests/baselines/machxo2_cell_twin_proofs.json
 SET_NAME = ""
 TWIN_PROOFS_PATH = os.path.join(os.path.dirname(SCRIPTS), "tests", "baselines", "machxo2_cell_twin_proofs.json")
@@ -610,6 +612,30 @@ TWIN_PROOFS_PATH = os.path.join(os.path.dirname(SCRIPTS), "tests", "baselines", 
 def load_twin_proofs(path=TWIN_PROOFS_PATH):
     with open(path) as fh:
         return {(r["set"], r["design"]): frozenset(frozenset(p) for p in r["pairs"]) for r in json.load(fh)["proofs"]}
+
+
+def load_shape_proofs(path=TWIN_PROOFS_PATH):
+    """Chain footprints (machxo2_eclk_shapes.key) proven bit-identical by an isolated-specimen twin (#216)."""
+    with open(path) as fh:
+        return frozenset(ES.key(c) for r in json.load(fh)["proofs"] if r.get("shape_proof") for c in r["chains"])
+
+
+def eclk_proofs(oracle, set_name, target, proofs, shapes):
+    """ECLKSYNC comp name -> proof reason (None = chain without proof: stays a LIFT_MISSING / MISMATCH fault).
+    Proof = the design's own twin row names the comp's net pair, or the chain footprint equals a proven isolated one."""
+    rows = proofs.get((set_name, target), frozenset())
+    ch = ES.chains(oracle)
+    out = {}
+    for c in oracle["comps"]:
+        if c["type"] != "ECLKSYNC":
+            continue
+        pair = frozenset([c["pins"].get("ECLKI"), c["pins"].get("ECLKO")])
+        if pair in rows:
+            out[c["name"]] = "ECLKSYNCA STOP=0 site with no MODE bit: twin build without the cell is bit-identical"
+        elif c["name"] in ch:
+            out[c["name"]] = ("ECLKSYNCA STOP=0 site with no MODE bit: isolated single-chain twin of this exact "
+                              "footprint (site, ECLKI source, pad, CLKDIV) is bit-identical") if ES.key(ch[c["name"]]) in shapes else None
+    return out
 
 
 def twin_proven_verdict(v, set_name, target, net, merged, n_roots, proofs):
@@ -1015,6 +1041,9 @@ def compare_target(target, targets_dir, out_root):
     PH.mark("pips")
     # ---- nets ---------------------------------------------------------------
     root_nets = defaultdict(set)
+    eclk_proof = eclk_proofs(O, SET_NAME, target, TWIN_PROOFS, SHAPE_PROOFS)
+    eff_proofs = {(SET_NAME, target): frozenset(frozenset(c["pair"]) for nm, c in ES.chains(O).items() if eclk_proof.get(nm))
+                  | TWIN_PROOFS.get((SET_NAME, target), frozenset())}
     net_roots = {}
     for n in O["nets"]:
         roots = set()
@@ -1045,7 +1074,7 @@ def compare_target(target, targets_dir, out_root):
             v = "LIFT_MISSING"
         elif len(roots) > 1 or merged:
             v = "MISMATCH"
-            v = twin_proven_verdict(v, SET_NAME, target, n["name"], merged, len(roots), TWIN_PROOFS)
+            v = twin_proven_verdict(v, SET_NAME, target, n["name"], merged, len(roots), eff_proofs)
         else:
             v = "MATCH"
         res["net_verdicts"][v] += 1
@@ -1232,7 +1261,7 @@ def compare_target(target, targets_dir, out_root):
         fields.extend(XF.slice_extra(comp, f, r, c, sl, design, dnet_to_lift, luts, ccu_by_name, pc, dprs))
         res["sites"].append({"comp": comp["name"], "site": comp["site"],
                              "fields": fields})
-    extra_site_fields(C, O, pc, design, dnet_to_lift, res, (SET_NAME, target) in TWIN_PROOFS)
+    extra_site_fields(C, O, pc, design, dnet_to_lift, res, eclk_proof)
 
     PH.mark("sites")
     # ---- gkey workarounds ---------------------------------------------------
@@ -1354,6 +1383,8 @@ def main():
     global SET_NAME
     SET_NAME = os.path.basename(args.out.rstrip("/"))
     TWIN_PROOFS.update(load_twin_proofs())
+    global SHAPE_PROOFS
+    SHAPE_PROOFS = load_shape_proofs()
     os.makedirs(os.path.dirname(LOG_PATH), exist_ok=True)
     targets = args.only or sorted(
         t for t in os.listdir(args.out)
