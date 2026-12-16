@@ -19,7 +19,7 @@ import native_config  # noqa: E402
 import toolchain  # noqa: E402
 import machxo2_twin_common as TC  # noqa: E402
 
-D = Path("/mnt/2tb/git/pluribus") / "corpus/machxo2/bankvccio"   # gitignored builds live in the main checkout
+D = TC.MAIN / "corpus/machxo2/bankvccio"   # gitignored builds live in the main checkout
 LOG = REPO / "tmp/logs/machxo2_bank_vccio_pairs.log"
 EDGES = {"L": 3, "T": 0, "R": 1, "B": 2}
 

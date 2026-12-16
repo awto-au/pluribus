@@ -28,7 +28,8 @@ import machxo2_twin_common as TC  # noqa: E402
 
 os.environ.setdefault("TRELLIS_DBROOT", toolchain.trellis_dbroot())
 LOG = REPO / "tmp" / "logs" / "machxo2_tie_twins.log"
-MAIN = Path("/mnt/2tb/git/pluribus")
+import dbtools  # noqa: E402
+MAIN = Path(dbtools.MAIN)
 EBR_BASE = MAIN / "corpus/machxo2/constructs/dp8kc_vnd_1"
 CCU_BASE = MAIN / "corpus/machxo2/constructs/adder_vnd_1"
 FIFO_BASE = MAIN / "diamond-fuzz/targets/fifo8kb_x18"      # fuzz.v only: wrapped as a constructs-style project

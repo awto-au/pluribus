@@ -1,0 +1,3 @@
+top = "top"
+purpose = "coverage10 specimen: no EFB, unloaded input pads ['ufmsn'] on EFB sites, keep=load"
+profile = "coverage10"

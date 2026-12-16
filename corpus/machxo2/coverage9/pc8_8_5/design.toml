@@ -1,0 +1,3 @@
+top = "top"
+purpose = "coverage9 specimen: 5 primary clocks ['clk', 'gc0', 'gc1', 'gc2', 'gc3'] in regions ['ul', 'ur', 'ur', 'all', 'ur']"
+profile = "coverage9"

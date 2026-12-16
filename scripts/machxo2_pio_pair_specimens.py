@@ -12,6 +12,8 @@ Usage: python3.15t scripts/machxo2_pio_pair_specimens.py [--out DIR]     Log: tm
 import argparse
 import os
 
+import machxo2_specimen_common as SC  # noqa: E402
+
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LOG = os.path.join(REPO, "tmp", "logs", "machxo2_pio_pair_specimens.log")
 WINDOWS = ["2-4", "3-4", "42-43", "60-63", "61-63", "61-64", "62-63", "62-64", "62-65", "63-65", "63-66",
@@ -37,12 +39,7 @@ def lpf(items):
 
 
 def write(out, name, v, lp, note):
-    d = os.path.join(out, name)
-    os.makedirs(os.path.join(d, "src"), exist_ok=True)
-    open(os.path.join(d, "src", "top.v"), "w").write(v)
-    open(os.path.join(d, "placement.lpf"), "w").write(lp)
-    open(os.path.join(d, "design.toml"), "w").write(f'top = "top"\npurpose = "coverage PIO specimen: {note} (#204)"\nprofile = "pio"\n')
-    return name
+    return SC.write(out, name, v, lp, f"coverage PIO specimen: {note} (#204)", "pio")
 
 
 def main():

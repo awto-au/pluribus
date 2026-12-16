@@ -23,7 +23,8 @@ sys.path.insert(0, REPO)
 sys.path.insert(0, os.path.join(REPO, "scripts"))
 log = logging.getLogger("cycloneiv_clean_lift_ready")
 LOG = os.path.join(REPO, "tmp", "logs", "cycloneiv_clean_lift_ready.log")
-DB = os.path.join(REPO, "databases", "cycloneiv", "gx150.db")
+import dbtools  # noqa: E402
+DB = dbtools.family_db("cycloneiv")
 OUT = os.path.join(REPO, "tmp", "cycloneiv_clean")
 TSV = os.path.join(REPO, "reference", "lift_ready.tsv")
 GATE_CATS = ("pips", "nets", "lut_init", "register_clock")        # source: gate_results.category values of gate run 26

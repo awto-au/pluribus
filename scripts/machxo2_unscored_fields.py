@@ -18,7 +18,7 @@ from collections import Counter, defaultdict
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import machxo2_gate as G  # noqa: E402  (DIRS)
+import machxo2_gate as G  # noqa: E402  (dirs)
 
 LOG = os.path.join(REPO, "tmp", "logs", "machxo2_unscored_fields.log")
 OFF = "#OFF"
@@ -143,7 +143,7 @@ def norm_key(k):
 
 
 def design_dirs():
-    for name, (_a, b) in G.DIRS.items():  # noqa: B007
+    for name, (_a, b) in G.dirs().items():  # noqa: B007
         base = os.path.join(REPO, b)      # oracle.json lives in the out dir (old: corpus/machxo2/diamond-fuzz)
         for p in sorted(glob.glob(os.path.join(base, "*", "oracle.json"))):
             yield name, p

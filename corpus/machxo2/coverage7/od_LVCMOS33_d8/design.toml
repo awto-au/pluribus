@@ -1,0 +1,3 @@
+top = "top"
+purpose = "coverage PIO specimen: LVCMOS33 OPENDRAIN=ON DRIVE=8 (#204)"
+profile = "pio"

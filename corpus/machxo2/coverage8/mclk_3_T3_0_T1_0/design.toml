@@ -1,0 +1,3 @@
+top = "top"
+purpose = "coverage8 specimen: 2 PCLK pad clocks T3_0,T1_0 regions ur,ll"
+profile = "coverage8"

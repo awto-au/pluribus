@@ -13,9 +13,12 @@ import logging
 import os
 import re
 import sqlite3
+import sys
 import tomllib
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, REPO)
+import dbtools  # noqa: E402
 ROOT = os.path.join(REPO, "corpus", "cycloneiv")
 OUT = os.path.join(REPO, "reference", "corpus_catalog.tsv")
 LOG = os.path.join(REPO, "tmp", "logs", "cycloneiv_corpus_catalog.log")
@@ -56,13 +59,13 @@ def main():
         info[d] = rec
     extra = {d for v in sha.values() if len(v) > 1 for d in sorted(v)[1:]}
     ev, gate = set(), set()
-    snap = os.path.join(REPO, "databases", "cycloneiv", "gx150.db.rebuild")
+    snap = dbtools.family_db("cycloneiv") + ".rebuild"
     if os.path.exists(snap):
         c = sqlite3.connect(snap)
         names = dict(c.execute("select id, design from corpus_builds"))
         for b, s in c.execute("select build_base, build_spec from evidence where kind='specimen-pair'"):
             ev.update(names[x] for x in (b, s) if x in names)
-    c = sqlite3.connect(os.path.join(REPO, "databases", "cycloneiv", "gx150.db"))
+    c = sqlite3.connect(dbtools.family_db("cycloneiv"))
     gate = {r[0].split("@")[0] for r in c.execute(
         "select cm.name from gate_results g join corpus_members cm on cm.id = g.member_id where g.run_id = ?", (RUN,))}
     scripts = {f: open(os.path.join(REPO, "scripts", f), errors="replace").read() for f in os.listdir(os.path.join(REPO, "scripts")) if f.endswith(".py")}

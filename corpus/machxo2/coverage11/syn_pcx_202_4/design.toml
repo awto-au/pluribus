@@ -1,0 +1,4 @@
+top = "top"
+purpose = "coverage11 specimen: 4 clock sources ['dx1', 'dv0', 'gc0', 'dx0']; 4 EBR on clock"
+profile = "coverage11"
+synth = "synplify"

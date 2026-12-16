@@ -1,0 +1,3 @@
+top = "top"
+purpose = "coverage8 specimen: ECLKSYNCA pad 12 -> CLKDIVC DIV 2.0 -> CDIVX to fabric"
+profile = "coverage8"

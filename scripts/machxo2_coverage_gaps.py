@@ -29,7 +29,7 @@ def wclass(w):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--sets", nargs="*", default=list(G.DIRS))
+    ap.add_argument("--sets", nargs="*", default=list(G.dirs()))
     ap.add_argument("--corpus-root", default=REPO, help="dir holding corpus/machxo2/<set> (a worktree lacks built outputs)")
     ap.add_argument("--dump", help="write every never-exercised (type, dest, src) as TSV")
     ap.add_argument("--top", type=int, default=30)
@@ -42,7 +42,7 @@ def main():
     db = C.restrict(C.load_db(os.path.join(REPO, "device-db", "MachXO2")), G.DEVICE)
     cfgs = []
     for n in a.sets:
-        cfgs += glob.glob(os.path.join(a.corpus_root, G.DIRS[n][1], "*", "decoded.config"))
+        cfgs += glob.glob(os.path.join(a.corpus_root, G.dirs()[n][1], "*", "decoded.config"))
     used, unknown = C.exercised(cfgs, db)
     anyused = set().union(*used.values()) if used else set()
     typed = sorted(t for t in db if db[t])

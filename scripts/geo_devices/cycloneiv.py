@@ -26,7 +26,10 @@ UI = dict(
 
 
 def db_path(path=None):
-    return path or os.environ.get("PLURIBUS_SQLITE_PATH") or str(REPO / "databases/cycloneiv/gx150.db")
+    import sys
+    sys.path.insert(0, str(REPO))
+    import dbtools
+    return path or dbtools.family_db("cycloneiv")
 
 
 def tiles(opts=None):

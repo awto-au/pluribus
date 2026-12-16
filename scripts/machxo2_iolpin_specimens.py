@@ -13,6 +13,8 @@ import argparse
 import json
 import os
 
+import machxo2_specimen_common as SC  # noqa: E402
+
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DB = os.path.join(REPO, "device-db", "MachXO2", "LCMXO2-1200")
 JTAG = {"90", "91", "94", "95"}  # TMS TCK TDI TDO: reserved by sysCONFIG
@@ -43,14 +45,8 @@ def other_pads(e, n):
 
 
 def write(out, name, v, lp, note):
-    d = os.path.join(out, name)
-    os.makedirs(os.path.join(d, "src"), exist_ok=True)
-    open(os.path.join(d, "src", "top.v"), "w").write(v)
-    open(os.path.join(d, "placement.lpf"), "w").write(
-        "\n".join(f'LOCATE COMP "{p}" SITE "{s}";\nIOBUF PORT "{p}" IO_TYPE=LVCMOS33;' for p, s in lp) + "\n")
-    open(os.path.join(d, "design.toml"), "w").write(
-        f'top = "top"\npurpose = "coverage4 IOLOGIC pin specimen: {note} (#205)"\nprofile = "iolpin"\n')
-    return name
+    lines = "\n".join(f'LOCATE COMP "{p}" SITE "{s}";\nIOBUF PORT "{p}" IO_TYPE=LVCMOS33;' for p, s in lp) + "\n"
+    return SC.write(out, name, v, lines, f"coverage4 IOLOGIC pin specimen: {note} (#205)", "iolpin")
 
 
 def gear_out(out, kind, letter):

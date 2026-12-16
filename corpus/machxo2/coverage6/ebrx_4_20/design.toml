@@ -1,0 +1,3 @@
+top = "top"
+purpose = "coverage6 specimen: EBR_R6C4 -> EBR_R6C20 data crossing C13 (#204)"
+profile = "coverage6"

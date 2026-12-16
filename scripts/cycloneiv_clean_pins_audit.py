@@ -23,6 +23,7 @@ from lifters.cycloneiv_clean import io_decode as ID  # noqa: E402
 from lifters.cycloneiv_clean import io_fields as IF  # noqa: E402
 from lifters.cycloneiv_clean import tracer as T  # noqa: E402
 import cycloneiv_clean_gate as G  # noqa: E402
+import dbtools  # noqa: E402
 
 log = logging.getLogger("pins_audit")
 LOG = os.path.join(REPO, "tmp", "logs", "cycloneiv_clean_pins_audit.log")
@@ -66,7 +67,7 @@ def main():
     a = ap.parse_args()
     os.makedirs(os.path.dirname(LOG), exist_ok=True)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", handlers=[logging.StreamHandler(), logging.FileHandler(LOG)])
-    con = sqlite3.connect(os.path.join(REPO, "databases", "cycloneiv", "gx150.db"))
+    con = sqlite3.connect(dbtools.family_db("cycloneiv"))
     mem = json.loads(con.execute("select params from gate_runs where id=?", (a.members_run,)).fetchone()[0])["members"][:: a.stride]
     io = T.Io()
     dec = IF.Decoder(json.load(open(ID.DECODE_PATH)))

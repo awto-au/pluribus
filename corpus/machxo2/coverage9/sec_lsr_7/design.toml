@@ -1,0 +1,3 @@
+top = "top"
+purpose = "coverage9 specimen: 4 secondary lsr nets in ['lr', 'ur', 'all', 'ul']"
+profile = "coverage9"

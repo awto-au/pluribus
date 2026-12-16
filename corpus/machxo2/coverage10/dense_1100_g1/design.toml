@@ -1,0 +1,3 @@
+top = "top"
+purpose = "coverage10 specimen: 1100 LUT4+FF random network seed 12101 local=False ctl=False two_clk=False"
+profile = "coverage10"

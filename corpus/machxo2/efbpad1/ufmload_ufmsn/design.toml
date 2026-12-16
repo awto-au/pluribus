@@ -1,0 +1,3 @@
+top = "top"
+purpose = "coverage10 specimen: UFM-only EFB, all six EFB input pads LOCed, loaded into fabric: ['ufmsn']"
+profile = "coverage10"

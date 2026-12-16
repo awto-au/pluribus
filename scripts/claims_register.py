@@ -820,7 +820,7 @@ def register_machxo2(conn, commit):
     R = _lattice_common(conn, "machxo2", "MachXO2", ["LCMXO2-1200"], commit)
     sys.path.insert(0, str(REPO / "scripts"))
     import machxo2_gate as G
-    for name, (_, rel) in G.DIRS.items():  # one set list: the gate's
+    for name, (_, rel) in G.dirs().items():  # one set list: the gate's
         d = REPO / rel
         n = sum(1 for p in d.iterdir() if p.is_dir()) if d.is_dir() else 0
         C.ensure_member(conn, "machxo2", name, "oracle-build", commit, device="LCMXO2-1200", source_ref=rel,

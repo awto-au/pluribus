@@ -19,7 +19,9 @@ def repo():
 
 REPO = repo()
 LOG = REPO / "tmp/logs/cycloneiv_retire_db_rows.log"
-DB = REPO / "databases/cycloneiv/gx150.db"
+sys.path.insert(0, str(REPO))
+import dbtools  # noqa: E402
+DB = Path(dbtools.family_db("cycloneiv"))
 
 CLASSES = ("2a", "2b", "2h", "2h-fd", "2h-col")
 PATTERNS = ("afx-mirror-v1", "hop-shift-v1", "r4-framedist-v1", "r4-percol-v1")

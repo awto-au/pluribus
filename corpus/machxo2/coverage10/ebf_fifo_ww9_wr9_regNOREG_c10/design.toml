@@ -1,0 +1,3 @@
+top = "top"
+purpose = "coverage10 specimen: fifo {'ww': 9, 'wr': 9, 'reg': 'NOREG'} at EBR_R6C10, all pins fabric"
+profile = "coverage10"

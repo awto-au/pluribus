@@ -28,7 +28,7 @@ def say(msg):
 
 
 def profile(name, workers, extra=()):
-    tdir, out = G.DIRS[name]
+    tdir, out = G.dirs()[name]
     cmd = [sys.executable, os.path.join(REPO, "scripts", "machxo2_oracle_compare.py"),
            "--targets-dir", os.path.join(REPO, tdir), "--out", os.path.join(REPO, out),
            "--workers", str(workers), *extra]
@@ -66,7 +66,7 @@ def profile(name, workers, extra=()):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--sets", nargs="*", default=list(G.DIRS))
+    ap.add_argument("--sets", nargs="*", default=list(G.dirs()))
     ap.add_argument("--workers", type=int, default=4)
     a = ap.parse_args()
     say(f"== {time.strftime('%Y-%m-%dT%H:%M:%S%z')} profile sets={a.sets}")

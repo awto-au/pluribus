@@ -1,0 +1,3 @@
+top = "top"
+purpose = "coverage10 specimen: hard pins ['pur', 'gsr', 'osch', 'jtag', 'tsall'] fabric-driven"
+profile = "coverage10"

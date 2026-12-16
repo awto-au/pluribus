@@ -26,7 +26,9 @@ def repo():
 
 REPO = repo()
 LOG = REPO / "tmp/logs/cycloneiv_retire_other_dies.log"
-DB = Path(os.environ.get("PLURIBUS_SQLITE_PATH") or REPO / "databases/cycloneiv/gx150.db")
+sys.path.insert(0, str(REPO))
+import dbtools  # noqa: E402
+DB = Path(dbtools.family_db("cycloneiv"))
 KEEP_PREFIX = "EP4CGX150"
 OTHER_IMAGES = ("neptuno_menu", "neptuno_nes", "neptuno_minimig", "sidi_iremm92", "joker_tv", "ucore_ep4ce6",
                 "cam_isp_ep4ce6", "scope_ep4ce10", "basic52_ep4ce15", "bitcoin_de2_115", "d8m_tracker_de2_115",

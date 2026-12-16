@@ -8,7 +8,7 @@ on-disk source of truth; this table makes it queryable so builds are reused, not
   PLURIBUS_SQLITE_PATH=databases/machxo2/provenance.db python3.15t scripts/corpus_register.py --family machxo2 [--data-repo /mnt/2tb/git/pluribus]
 
 machxo2: design = "<set>/<dir>" (names collide across sets); upsert by design so ids stay stable (evidence rows FK to them).
-Sets = scripts/machxo2_gate.py DIRS inputs (old = diamond-fuzz/targets) + MACHXO2_EXTRA_SETS + corpus/machxo2/twins/<kind>/.
+Sets = the family DB's specimen_sets table (gate members read targets_dir, old = diamond-fuzz/targets).
 
 Log: tmp/logs/corpus_register.log
 """
@@ -44,8 +44,6 @@ def toolchain_of(d: Path):
     return None
 
 
-MACHXO2_EXTRA_SETS = ("eclkiso", "eclkiso2", "iologic")
-MACHXO2_TWIN_KINDS = ("cell", "tie", "efb", "pio", "jtag")
 MACHXO2_DEVICE = "LCMXO2-1200"
 
 
@@ -55,15 +53,10 @@ def _sha(p: Path):
 
 def machxo2_sets(data_repo: Path):
     """[(set name, dir relative to root, root)]: gate sets, extra specimen sets, twin kinds."""
-    sys.path.insert(0, str(REPO / "scripts"))
-    import machxo2_gate
-    sets = []
-    for n, (src, _out) in machxo2_gate.DIRS.items():
-        sets.append(("diamond-fuzz" if n == "old" else n, src))
-    sets += [(n, f"corpus/machxo2/{n}") for n in MACHXO2_EXTRA_SETS if n not in machxo2_gate.DIRS]
-    sets = [(n, d, data_repo) for n, d in sets]
-    # twin builds live in data_repo (the main checkout), sources + outputs
-    sets += [(f"twins/{k}", f"corpus/machxo2/twins/{k}", data_repo) for k in MACHXO2_TWIN_KINDS]
+    sys.path.insert(0, str(REPO))
+    from provenance import specimen_sets as SP
+    sets = [("diamond-fuzz" if r["name"] == "old" else r["name"], r["targets_dir" if r["gate_member"] else "corpus_dir"], data_repo)
+            for r in SP.load_rows("machxo2")]
     return [(n, d, r) for n, d, r in sets if (r / d).is_dir()]
 
 
