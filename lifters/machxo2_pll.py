@@ -83,9 +83,12 @@ def route_through_tiles(pc):
     """GPLL tiles that carry a clock through the REFCLK bypass without a PLL cell (#221).
     Diamond routes a USE SECONDARY NET fabric-pad clock pad -> REFCLK0 -> CLKI_PLL -> JCLKOP_PLL ->
     G_JLPLLCLK -> VPRXCLKI; the tile then holds only MODE/CLKOP_ENABLE/OUTDIVIDER_MUXA2=REFCLK and
-    no CLKFB arc.  Every EHXPLLJ cell routes its feedback (CLKFB arc).  Those tiles are wire, not a bel."""
+    no CLKFB arc.  A real EHXPLLJ either routes its feedback (CLKFB arc) or selects an internal one
+    (FEEDBK_PATH INT_DIV*, divider words).  Those route-through tiles are wire, not a bel."""
     return {rc for rc, tt in pc.tile_type.items()
             if "GPLL" in tt and pc.enums.get(rc, {}).get("MODE") == "EHXPLLJ"
+            and "FEEDBK_PATH" not in pc.enums.get(rc, {})
+            and "CLKFB_DIV" not in pc.words.get(rc, {})
             and not any((r, c) == rc and sink.endswith("CLKFB") for (r, c, sink, _s) in pc.arcs)}
 
 

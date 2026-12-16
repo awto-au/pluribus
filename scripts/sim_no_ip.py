@@ -63,10 +63,11 @@ def setup_logging():
     return log
 
 
-def track_rates(board_dir):
-    """{hpbx track: MHz} from the board's nets.tsv (modal rate per track)."""
+def track_rates(board_dir, board_cfg):
+    """{hpbx track: MHz} from the board's nets_tsv (modal rate per track)."""
+    from boardpath import resolve_board_path
     d = {}
-    for ln in (Path(board_dir) / "nets.tsv").read_text().splitlines():
+    for ln in resolve_board_path(board_dir, board_cfg["files"]["nets_tsv"]).read_text().splitlines():
         if ln.startswith("#") or not ln.strip():
             continue
         p = ln.split("\t")
@@ -102,8 +103,9 @@ def plan_clocks(board_cfg, board_dir, config_text, label, log):
     if pll is None:
         log.warning("no PLL tile in config: clocks keep the generated testbench rates")
         return None
-    rates = track_rates(board_dir)
-    fin = pll_decode.solve_fin(pll, set(rates.values()))
+    fin_cfg = board_cfg.get("pll", {}).get("fin_mhz")
+    rates = {} if fin_cfg else track_rates(board_dir, board_cfg)
+    fin = float(fin_cfg) if fin_cfg else pll_decode.solve_fin(pll, set(rates.values()))
     if fin is None:
         sys.exit("PLL config does not give a unique input frequency matching the board "
                  f"track rates {rates}; refusing to guess")
@@ -114,7 +116,7 @@ def plan_clocks(board_cfg, board_dir, config_text, label, log):
     for out, track in tracks.items():
         if track not in prim:
             continue
-        if abs(freqs[out] - rates[track]) > 1e-6:
+        if rates and abs(freqs[out] - rates[track]) > 1e-6:
             sys.exit(f"{out} decodes to {freqs[out]} MHz but track {track} is annotated "
                      f"{rates[track]} MHz")
         drive[prim[track]] = out

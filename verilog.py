@@ -173,6 +173,23 @@ def load_data(conn, bs_id: int, prim: bool = False) -> dict:
     # Pad map: (pin, label, direction, net_in, net_out)
     pads = q("SELECT pin, label, direction, net_in, net_out FROM pad_map WHERE bitstream=:bs_id ORDER BY pin")
 
+    # Bidir pad read path (JQ): load.py replaces pad_map.net_in with the driver, so recover the JQ
+    # net from the arcs with the same (row, row-1, row+1) site probing as load.py pad discovery.
+    bidir_sites = {(r[1], r[2], r[3]): r[0] for r in q(
+        "SELECT pin, row, col, pio FROM pad_map WHERE bitstream=:bs_id AND direction='bidir'")}
+    pad_rd = {}
+    if bidir_sites:
+        for tr, tc, sw, sn, srcw, srcn in q(
+                "SELECT tile_row, tile_col, sink_wire, sink_net, source_wire, source_net FROM arcs "
+                "WHERE bitstream=:bs_id AND (sink_wire LIKE 'JQ_' OR source_wire LIKE 'JQ_') ORDER BY id"):
+            wire, net = (sw, sn) if re.fullmatch(r"JQ\d", sw or "") else (srcw, srcn)
+            pio = chr(ord("A") + int(wire[2]))
+            for ar in (tr, tr - 1, tr + 1):
+                pin = bidir_sites.get((ar, tc, pio))
+                if pin is not None:
+                    pad_rd.setdefault(pin, net)
+                    break
+
     # Pad tristate (#208): pin -> (ts_net, tsmux).  TSMUX INV: pad drives when ts_net = 1.
     pad_ts = {pin: (ts_net, tsmux, drv_const) for pin, ts_net, tsmux, drv_const in
               q("SELECT pin, ts_net, tsmux, drv_const FROM pad_tristate WHERE bitstream=:bs_id")}
@@ -509,6 +526,7 @@ def load_data(conn, bs_id: int, prim: bool = False) -> dict:
         "alus":             alus,
         "pads":             pads,
         "pad_ts":           pad_ts,
+        "pad_rd":           pad_rd,
         "hard_in_nets":     _hard_in,
         "efb_ports":        efb_ports,
         "efb_config":       efb_config,
@@ -3252,6 +3270,11 @@ def emit_output_drives(data: dict) -> list[str]:
         base = _sanitise(label)
         port = f"pin{pin}" if (base == "_" or base in seen) else base
         seen.add(port)
+        rd_net = data.get("pad_rd", {}).get(pin)
+        rd = resolve_net(rd_net, net_name_map, const_net_map) if rd_net else None   # bidir pad read path (JQ)
+        if rd_net and net_out not in data.get("hard_in_nets", ()) and not (prim and _ts_drive_cond(data, pin) not in (None, True, False)):
+            if rd not in ("NC", port) and not rd.startswith("1'b"):
+                assigns.append(f"    assign {rd} = {port};   // pin {pin}  pad read-back (JQ)")
         cond = _ts_drive_cond(data, pin)
         if pin in data.get("oddr_pad_q", {}):          # pad driven by its IOLOGIC DDR register
             driver = data["oddr_pad_q"][pin]
@@ -3286,8 +3309,8 @@ def emit_output_drives(data: dict) -> list[str]:
         elif prim:
             # T is tristate-high; Diamond folds the inverter into TSMUX INV (coverage4 both_*).
             t = cond[1:] if cond.startswith("!") else f"!{cond}"
-            if net_out in data.get("hard_in_nets", ()):   # input read too: BB, input on its O pin
-                i_net = resolve_net(net_out, net_name_map, const_net_map)
+            if net_out in data.get("hard_in_nets", ()) or rd:   # input read too: BB, input on its O pin
+                i_net = resolve_net(net_out, net_name_map, const_net_map) if net_out in data.get("hard_in_nets", ()) else rd
                 assigns.append(f"    BB bb_{port} (.I({driver}), .T({t}), .O({i_net}), .B({port}));   // pin {pin}  TS pad (#208)")
             else:
                 assigns.append(f"    OBZ obz_{port} (.I({driver}), .T({t}), .O({port}));   // pin {pin}  TS pad (#208)")
