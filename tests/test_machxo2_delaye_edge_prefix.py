@@ -41,3 +41,23 @@ def test_s_tiles_carry_del_value_words():
             n = f"IOLOGIC{L}.DELAY.DEL_VALUE"
             assert n in a.words, (s_t, n)
             assert a.words[n][1] == b.words[n][1], (s_t, n)
+
+
+def test_s_tile_del_value_bit_order_is_oracle_proven():
+    """#244: delaye1 one-hot specimens proved the override bit order (4 words); claims live in the family DB, bits in db_overrides."""
+    import db_overrides as O
+    for t in ("PIC_RS0", "PIC_LS0"):
+        w = O.OVERRIDES["MachXO2"][t]["words"] if hasattr(O, "OVERRIDES") else None
+        assert w and all(len(v.split()) == 5 for v in w.values()), t
+    import dbtools
+    con = dbtools.open_ro(dbtools.family_db("machxo2"))
+    try:
+        rows = con.execute("select subject_key, meaning from claims where space='oracle-verdict' and subject_key like 'words|%'").fetchall()
+    finally:
+        con.close()
+    import json
+    got = {k: json.loads(m) for k, m in rows}
+    for t in ("PIC_RS0", "PIC_LS0"):
+        for L in "AB":
+            m = got[f"words|{t}|IOLOGIC{L}.DELAY.DEL_VALUE"]
+            assert m["word_by_delay"] == {"0": "absent", "1": "00001", "2": "00010", "4": "00100", "8": "01000", "16": "10000"}, (t, L)
