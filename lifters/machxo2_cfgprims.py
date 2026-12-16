@@ -8,6 +8,8 @@ relative to the tile), resolved to the net on that fabric wire; no routing arc n
 Dedicated pads (JTAG TCK/TMS/TDI/TDO), EFB-internal (PCNTR CFGWAKE/CFGSTDBY) and OSCH->SED STDBY wiring
 have no fabric wire and are reported in `not_lifted`.
 """
+import json
+import os
 import re
 from pathlib import Path
 
@@ -141,6 +143,30 @@ def persistent_pads(pc):
             if en.get(f"SYSCONFIG.{port}") == "ENABLE":
                 out |= pads
     return out
+
+
+_IODB_FN = {}
+
+
+def pad_function(dbroot, device, r, c, letter):
+    """sysCONFIG pad function ('MCLK', 'SO', 'SI', 'SN', 'CSSPIN') of the pad at (row, col, letter), else None (iodb pio_metadata)."""
+    if (dbroot, device) not in _IODB_FN:
+        with open(os.path.join(dbroot, "MachXO2", device, "iodb.json")) as fh:
+            md = json.load(fh)["pio_metadata"]
+        _IODB_FN[dbroot, device] = {(m["row"], m["col"], m["pio"]): m["function"].split("/")[0]
+                                    for m in md if m.get("function")}
+    return _IODB_FN[dbroot, device].get((r, c, letter))
+
+
+def config_pad_dir(pc, dbroot, device, rc, base_type):
+    """Direction of a pad owned by an enabled sysCONFIG port, else None (#241).
+
+    Bits: BASE_TYPE FAILSAFE_RCV (F4B39/F5B39 alone, no standard bits) + the CFG1 SPI port enable on that pad's function.
+    The port drives the pad both ways, which Diamond names BIDIR.
+    """
+    if base_type != "FAILSAFE_RCV":
+        return None
+    return "BIDIR" if pad_function(dbroot, device, *rc) in persistent_pads(pc) else None
 
 
 def cells(pc, dbroot, family="MachXO2", resolve=None):

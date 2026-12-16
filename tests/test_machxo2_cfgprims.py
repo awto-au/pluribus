@@ -117,3 +117,13 @@ def test_verilog_connects_pins(lifted):
             "net_name_map": {n: n for n in nets}, "const_net_map": {}}
     txt = "\n".join(verilog.emit_cfg_prims(data))
     assert f".CLK({cell['pins']['CLK']['net']})" in txt and ".CLRFLAG(1'b0)" in txt and ".SFLAG(" in txt
+
+
+def test_config_pad_dir_241():
+    """#241: FAILSAFE_RCV pad of an enabled sysCONFIG SPI port = BIDIR; other pads/types/disabled ports = None."""
+    on, off = pc(SYSCONFIG_SLAVE_SPI_PORT="ENABLE"), pc()
+    d = lambda p, rc, bt="FAILSAFE_RCV": C.config_pad_dir(p, DB, "LCMXO2-1200", rc, bt)
+    assert [d(on, rc) for rc in ((12, 5, "C"), (12, 5, "D"), (12, 19, "D"), (12, 19, "C"))] == ["BIDIR"] * 4
+    assert d(on, (12, 3, "C")) is None                          # CSSPIN: not a slave-port pad
+    assert d(off, (12, 5, "C")) is None                         # port disabled
+    assert d(on, (12, 5, "C"), "INPUT_LVTTL33") is None         # standard bits present: plain decode
