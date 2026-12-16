@@ -2,10 +2,12 @@
 """Cell-present vs cell-absent Diamond twin builds (MachXO2): is DCCA / ECLKSYNCA visible in the bitstream?
 
     python3.15t scripts/machxo2_cell_twins.py [--only NAME ...] [--rebuild] [--record]
+    --record: proof JSON rows + twin-identity evidence (PLURIBUS_SQLITE_PATH set; builds registered by corpus_register.py)
 
 Each specimen's RTL is copied with the cell replaced by an assign; same LPF.  Compares the two
 .bit files byte-wise (the 4 header-timestamp bytes are the only expected difference).
-Work dir tmp/twins/<name>/; log tmp/logs/machxo2_cell_twins.log; result tmp/twins/result.json (#216, #206).
+Work dir corpus/machxo2/twins/cell/<name>/ (sources tracked, outputs gitignored); log tmp/logs/machxo2_cell_twins.log;
+result tmp/twins/result.json (#216, #206, #232).
 """
 import argparse
 import os
@@ -21,6 +23,7 @@ import efb_oracle  # noqa: E402
 import native_config  # noqa: E402
 import toolchain  # noqa: E402
 import machxo2_eclk_shapes as eclk_shapes  # noqa: E402
+import machxo2_twin_common as TC  # noqa: E402
 
 os.environ.setdefault("TRELLIS_DBROOT", toolchain.trellis_dbroot())
 
@@ -31,10 +34,10 @@ SPECS = {
     "old_dcca": (MAIN / "diamond-fuzz/targets/dcca", "fuzz.v", "impl1/fuzz_impl1.bit"),
     "old_eclksynca": (MAIN / "diamond-fuzz/targets/eclksynca", "fuzz.v", "impl1/fuzz_impl1.bit"),
     "old_eclksynca_stop0": (MAIN / "diamond-fuzz/targets/eclksynca_stop0", "fuzz.v", "impl1/fuzz_impl1.bit"),
-    "g2_ecs_sync": (REPO / "corpus/machxo2/globals2/ecs_sync", "src/top.v", "impl1/fuzz_impl1.bit"),
-    "c6_dll_eclk": (REPO / "corpus/machxo2/coverage6/dll_eclk", "src/top.v", "impl1/fuzz_impl1.bit"),
-    "c6_dll_eclkclk_p86": (REPO / "corpus/machxo2/coverage6/dll_eclkclk_p86", "src/top.v", "impl1/fuzz_impl1.bit"),
-    "c6_dll_eclkclk_p88": (REPO / "corpus/machxo2/coverage6/dll_eclkclk_p88", "src/top.v", "impl1/fuzz_impl1.bit"),
+    "g2_ecs_sync": (MAIN / "corpus/machxo2/globals2/ecs_sync", "src/top.v", "impl1/fuzz_impl1.bit"),
+    "c6_dll_eclk": (MAIN / "corpus/machxo2/coverage6/dll_eclk", "src/top.v", "impl1/fuzz_impl1.bit"),
+    "c6_dll_eclkclk_p86": (MAIN / "corpus/machxo2/coverage6/dll_eclkclk_p86", "src/top.v", "impl1/fuzz_impl1.bit"),
+    "c6_dll_eclkclk_p88": (MAIN / "corpus/machxo2/coverage6/dll_eclkclk_p88", "src/top.v", "impl1/fuzz_impl1.bit"),
 }
 C8 = MAIN / "corpus/machxo2/coverage8"
 for _d in sorted(C8.glob("cdiv_*")):    # 20 cdiv_* designs: every one is twinned, not inferred from a sibling (#216)
@@ -43,10 +46,10 @@ C10 = MAIN / "corpus/machxo2/coverage10"
 for _d in sorted(C10.glob("clkm_*")):   # clkm_* with an ECLKSYNCA -> CLKDIVC chain (1 or 2 cells, all removed in the twin)
     if "ECLKSYNCA" in (_d / "src/top.v").read_text():
         SPECS["c10_" + _d.name] = (_d, "src/top.v", "impl1/fuzz_impl1.bit")
-ISO = REPO / "corpus/machxo2/eclkiso"
+ISO = MAIN / "corpus/machxo2/eclkiso"
 for _d in sorted(ISO.glob("eclkiso_*")):   # isolated single-chain specimens (#216): the shape proofs
     SPECS["iso_" + _d.name] = (_d, "src/top.v", "impl1/fuzz_impl1.bit")
-ISO2 = REPO / "corpus/machxo2/eclkiso2"
+ISO2 = MAIN / "corpus/machxo2/eclkiso2"
 for _d in sorted(ISO2.glob("iso2_*")):   # ECLKSYNCA -> CLKDIVC + FF/DQSDLLC.CLK specimens (#216 lever: CLKDIVC pins the twin on ECLKI)
     SPECS["iso2_" + _d.name[5:]] = (_d, "src/top.v", "impl1/fuzz_impl1.bit")
 # name -> (scorer set = out-dir basename, design); proof rows are keyed by this
@@ -79,7 +82,10 @@ class _L:   # heavy_guard logger shim
 
 def build(name, rebuild):
     src, rtl, bit = SPECS[name]
-    w = REPO / "tmp" / "twins" / name
+    if not (src / bit).exists():
+        log(f"{name}: cell build has no .bit ({src / bit}); skipped")
+        return None
+    w = TC.twin_dir("cell", name)
     if w.exists() and rebuild:
         shutil.rmtree(w)
     if not w.exists():
@@ -101,12 +107,14 @@ def build(name, rebuild):
             lpf.write_text(lpf.read_text().rstrip("\n") + "\n" + LPF_EXTRA[name] + "\n")
         (w / rtl).parent.mkdir(exist_ok=True)
         (w / rtl).write_text(new)
+        TC.write_design_toml(w, f"cell twin of {SETINFO[name][0]}/{SETINFO[name][1]}: cells replaced by assign, same LPF (#232)")
     twin_bit = w / bit
     if not twin_bit.exists():
         ok, el, detail = efb_oracle.run_diamond(w, _L)
         log(f"{name}: twin build ok={ok} {el:.0f}s {detail}")
         if not ok:
             return None
+    ident = TC.identity(src / bit, twin_bit)
     a, b = (src / bit).read_bytes(), twin_bit.read_bytes()
     diff = [i for i in range(min(len(a), len(b))) if a[i] != b[i]]
     cfg = {}
@@ -116,7 +124,7 @@ def build(name, rebuild):
     only_cell = sorted(set(cfg["cell"]) - set(cfg["twin"]))
     only_twin = sorted(set(cfg["twin"]) - set(cfg["cell"]))
     return {"config_identical": cfg["cell"] == cfg["twin"], "config_only_cell": only_cell[:30], "config_only_twin": only_twin[:30],
-            "header_end": a.find(b"\xbd\xb3"), "len_cell": len(a), "len_twin": len(b), "differing_bytes": diff[:40], "n_diff": len(diff)}
+            "header_end": a.find(b"\xbd\xb3"), "len_cell": len(a), "len_twin": len(b), "differing_bytes": diff[:40], "n_diff": len(diff), "ident": ident}
 
 
 def fused_pairs(name):
@@ -135,20 +143,28 @@ def _chains(name):
 
 
 def record(name, res):
-    """Add/replace the proof row for name when the twin proves the bitstream identical."""
-    ok = bool(res and res["config_identical"] and res["len_cell"] == res["len_twin"]
+    """Twin-identity evidence for name; add/replace the proof row (with evidence_id) when the twin proves the bitstream identical."""
+    if not res:
+        log(f"{name}: no build, nothing recorded")
+        return
+    ok = bool(res["config_identical"] and res["len_cell"] == res["len_twin"]
               and res["header_end"] > 0 and all(i < res["header_end"] for i in res["differing_bytes"]) and res["n_diff"] == len(res["differing_bytes"]))
+    st, design = SETINFO[name]
+    with TC.engine_conn() as conn:
+        eid = TC.record_pair(conn, f"{st}/{design}|{name}", f"{PROOFS.relative_to(REPO)}:{st}/{design}", "scripts/machxo2_cell_twins.py",
+                             f"{st}/{design}", f"twins/cell/{name}", {**res["ident"], "identical": ok},
+                             {"pair": "cell vs twin (cells replaced by assign)", "twin": name})
+    log(f"{name}: evidence {eid} identical={ok}")
     if not ok:
         log(f"{name}: NOT proven (no proof row)")
         return
-    st, design = SETINFO[name]
     rows = json.loads(PROOFS.read_text())["proofs"] if PROOFS.exists() else []
     rows = [r for r in rows if (r["set"], r["design"]) != (st, design)]
     rows.append({"set": st, "design": design, "cell": "DCCA" if name == "old_dcca" else "ECLKSYNCA",
                  "nets": [x for pr in fused_pairs(name) for x in pr], "pairs": [list(pr) for pr in fused_pairs(name)],
                  "n_cells": len(fused_pairs(name)), "twin": "cell replaced by assign, same LPF",
                  "config_identical": True, "n_bytes_differ": res["n_diff"], "differing_bytes": res["differing_bytes"],
-                 "date": "2026-12-16"})
+                 "evidence_id": eid, "date": "2026-12-16"})
     if st == "eclkiso":    # shape proof: applies to any design chain with exactly this footprint (scorer, #216)
         rows[-1]["shape_proof"] = True
         rows[-1]["chains"] = [{k: v for k, v in c.items() if k != "pair"} for c in _chains(name).values()]
@@ -170,6 +186,7 @@ def main():
         log(f"{n}: {out[n]}")
         if a.record:
             record(n, out[n])
+    (REPO / "tmp" / "twins").mkdir(parents=True, exist_ok=True)
     (REPO / "tmp" / "twins" / "result.json").write_text(json.dumps(out, indent=1))
 
 

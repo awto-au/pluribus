@@ -1,0 +1,3 @@
+top = "top"
+purpose = "cell twin of eclkiso/eclkiso_TE1_pad12: cells replaced by assign, same LPF (#232)"
+profile = "twin"

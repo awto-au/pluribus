@@ -5,7 +5,8 @@
 
 Pairs differ only in BANK n VCCIO (same pads, same IO_TYPE): x_<E>_in25_v{2.5,3.3}, x_<E>_in33_v{2.5,3.3},
 <E>_v3.3 vs <E>_nopref_v3.3.  Bytes before the 0xBDB3 preamble are the header (Date stamp) and ignored.
-Result: tmp/bank_vccio_pairs.json; --record writes tests/baselines/machxo2_bank_vccio_proofs.json (read by the oracle compare).
+Result: tmp/bank_vccio_pairs.json; --record writes tests/baselines/machxo2_bank_vccio_proofs.json (read by the oracle compare)
+and twin-identity evidence (PLURIBUS_SQLITE_PATH; builds registered as bankvccio/<name>), evidence_id on each proof row (#232).
 Log: tmp/logs/machxo2_bank_vccio_pairs.log
 """
 import json
@@ -16,8 +17,9 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "scripts"))
 import native_config  # noqa: E402
 import toolchain  # noqa: E402
+import machxo2_twin_common as TC  # noqa: E402
 
-D = REPO / "corpus/machxo2/bankvccio"
+D = Path("/mnt/2tb/git/pluribus") / "corpus/machxo2/bankvccio"   # gitignored builds live in the main checkout
 LOG = REPO / "tmp/logs/machxo2_bank_vccio_pairs.log"
 PROOFS = REPO / "tests/baselines/machxo2_bank_vccio_proofs.json"
 EDGES = {"L": 3, "T": 0, "R": 1, "B": 2}
@@ -78,13 +80,23 @@ def main():
             for ln in r["config_only_b"][:6]:
                 log(f"    + {ln}")
     rows = []
+    conn_cm = TC.engine_conn() if "--record" in sys.argv else None
+    conn = conn_cm.__enter__() if conn_cm else None
     for e, io, d, a, b in PROOF_SPECS:
         r = diff(a, b, root)
         ok = r["n_diff_after_header"] == 0 and not r["config_only_a"] and not r["config_only_b"] and r["header_end"] > 0
         log(f"PROOF {e} {io} {d}: {a} vs {b}: after_header {r['n_diff_after_header']} identical={ok}")
+        ev = None
+        if conn is not None:
+            res = TC.identity(D / a / "impl1/fuzz_impl1.bit", D / b / "impl1/fuzz_impl1.bit")
+            ev = TC.record_pair(conn, f"{a}|{b}", f"{PROOFS.relative_to(REPO)}:{a}|{b}", "scripts/machxo2_bank_vccio_pairs.py",
+                                f"bankvccio/{a}", f"bankvccio/{b}", res, {"pair": "bank VCCIO 2.5 vs 3.3", "edge": e, "io_type": io, "dir": d})
+            log(f"  evidence {ev} identical={res['identical']}")
         if ok:
             rows.append({"edge": e, "tile_prefix": EDGE_TILE[e], "io_type": io, "dir": d, "v2_5": a, "v3_3": b,
-                         "n_bytes_differ_after_header": 0, "config_identical": True})
+                         "n_bytes_differ_after_header": 0, "config_identical": True, **({"evidence_id": ev} if ev else {})})
+    if conn_cm:
+        conn_cm.__exit__(None, None, None)
     (REPO / "tmp").mkdir(exist_ok=True)
     (REPO / "tmp/bank_vccio_pairs.json").write_text(json.dumps(out, indent=1))
     if "--record" in sys.argv:

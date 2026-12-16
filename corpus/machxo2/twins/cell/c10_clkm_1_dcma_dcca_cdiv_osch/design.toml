@@ -1,0 +1,3 @@
+top = "top"
+purpose = "cell twin of coverage10/clkm_1_dcma_dcca_cdiv_osch: cells replaced by assign, same LPF (#232)"
+profile = "twin"

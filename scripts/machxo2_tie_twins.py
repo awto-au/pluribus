@@ -5,7 +5,8 @@
 
 Each variant is a base corpus design with ONLY the listed port connections changed (0 / 1 / open / routed).
 Per variant: Diamond build, oracle.json tie fields, native-decoded tile enums, byte/config diff vs the base.
-Work dir tmp/ties/<name>/; log tmp/logs/machxo2_tie_twins.log; result tmp/ties/result.json.
+Work dir corpus/machxo2/twins/tie/<name>/ (sources tracked, outputs gitignored); log tmp/logs/machxo2_tie_twins.log; result tmp/ties/result.json.
+--record also writes twin-identity evidence (PLURIBUS_SQLITE_PATH) and adds evidence_id to each proof row (#232).
 --record writes tests/baselines/machxo2_tie_twin_proofs.json (read by machxo2_oracle_compare.py).
 """
 import argparse
@@ -24,6 +25,7 @@ import toolchain  # noqa: E402
 import machxo2_diamond_oracle as DO  # noqa: E402
 import machxo2_oracle_fields as XF  # noqa: E402
 import diamond_oracle_parse as P  # noqa: E402
+import machxo2_twin_common as TC  # noqa: E402
 
 os.environ.setdefault("TRELLIS_DBROOT", toolchain.trellis_dbroot())
 LOG = REPO / "tmp" / "logs" / "machxo2_tie_twins.log"
@@ -137,7 +139,7 @@ def rewrite(txt, edits):
 
 def build(name, rebuild):
     src, edits = VARIANTS[name]
-    w = REPO / "tmp" / "ties" / name
+    w = TC.twin_dir("tie", name)
     if w.exists() and rebuild:
         shutil.rmtree(w)
     if not w.exists():
@@ -154,6 +156,7 @@ def build(name, rebuild):
             if (src / f).exists():
                 shutil.copy(src / f, w / f)
         (w / "src" / "top.v").write_text(rewrite(top.read_text(), edits))
+        TC.write_design_toml(w, f"tie twin {name}: {src.name} with only port ties/params changed (#219, #232)")
     bit = w / "impl1" / "fuzz_impl1.bit"
     if not bit.exists():
         ok, el, detail = efb_oracle.run_diamond(w, _L)
@@ -182,7 +185,7 @@ def build(name, rebuild):
         elif "CCU2:" in cfg and "CCU2::" in cfg:
             ties.update({c["site"] + ":" + p: v for p, v in XF.segs(P.config_fields(cfg).get("CCU2", ""))[2].items()})
             ties.update({"routed:" + c["site"] + ":" + p: n for p, n in c["pins"].items() if re.match(r"^[ABCD][01]$", p)})
-    return {"bit": str(bit.relative_to(REPO)), "ties": ties, "config": text, "bytes": bit.read_bytes()}
+    return {"bit": str(bit.relative_to(REPO)), "path": bit, "ties": ties, "config": text, "bytes": bit.read_bytes()}
 
 
 def tile_cfg(text):
@@ -215,11 +218,19 @@ def pair_identity(x, y):
     a, b = x["bytes"], y["bytes"]
     end = a.find(b"\xbd\xb3")
     return {"bits_identical": len(a) == len(b) and a[end:] == b[end:] and end > 0,
-            "config_identical": tile_cfg(x["config"]) == tile_cfg(y["config"])}
+            "config_identical": tile_cfg(x["config"]) == tile_cfg(y["config"]), "ident": TC.identity(x["path"], y["path"])}
 
 
 def record(pairs):
-    rows = [p for p in pairs if p["bits_identical"] and p["config_identical"]]
+    with TC.engine_conn() as conn:
+        for p in pairs:
+            ok = p["bits_identical"] and p["config_identical"]
+            p["evidence_id"] = TC.record_pair(
+                conn, f"{p['a']}|{p['b']}|{p['class']}", f"{PROOFS.relative_to(REPO)}:{p['a']}|{p['b']}|{p['class']}",
+                "scripts/machxo2_tie_twins.py", f"twins/tie/{p['a']}", f"twins/tie/{p['b']}", {**p["ident"], "identical": ok},
+                {"pair": "tie twin", "class": p["class"], "claim": p["claim"]})
+            log(f"evidence {p['evidence_id']}: {p['a']} vs {p['b']} [{p['class']}] identical={ok}")
+    rows = [{k: v for k, v in p.items() if k != "ident"} for p in pairs if p["bits_identical"] and p["config_identical"]]
     old = json.loads(PROOFS.read_text())["proofs"] if PROOFS.exists() else []
     keep = [r for r in old if (r["a"], r["b"], r["class"]) not in {(p["a"], p["b"], p["class"]) for p in rows}]
     rows = keep + [{**p, "date": "2026-12-16"} for p in rows]
@@ -234,9 +245,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", nargs="*")
     ap.add_argument("--rebuild", action="store_true")
+    ap.add_argument("--pairs", action="store_true", help="only the variants named in PAIRS (the proof pairs)")
     ap.add_argument("--record", action="store_true")
     a = ap.parse_args()
-    names = a.only or list(VARIANTS)
+    names = a.only or sorted({v for x, y, _c, _d in PAIRS for v in (x, y)}) if a.pairs else a.only or list(VARIANTS)
     need = sorted(set(names) | {BASE_OF[n] for n in names})
     B = {n: build(n, a.rebuild) for n in need}
     out = {}
@@ -252,9 +264,12 @@ def main():
         log(f"{n}: {json.dumps(r)[:3000]}")
     pairs = []
     for x, y, cls, claim in PAIRS:
+        if a.only and not (x in names or y in names):
+            continue
         if x in B and y in B and B[x] and B[y]:
             pairs.append({"a": x, "b": y, "class": cls, "claim": claim, **pair_identity(B[x], B[y])})
             log(f"pair {x} vs {y} [{cls}]: bits_identical={pairs[-1]['bits_identical']} config_identical={pairs[-1]['config_identical']}")
+    (REPO / "tmp" / "ties").mkdir(parents=True, exist_ok=True)
     (REPO / "tmp" / "ties" / "result.json").write_text(json.dumps({"variants": out, "pairs": pairs}, indent=1))
     if a.record:
         record(pairs)

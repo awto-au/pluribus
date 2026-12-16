@@ -3,6 +3,8 @@
   record_specimen(conn, family, device, name, base, only_spec, only_base, meta, source_ref,
                   generator, commit, bits_per_frame, kind="specimen-pair", stable=None)
   record_absence(conn, family, device, name, scope_id, record, commit)
+  record_twin_identity(conn, family, device, name, source_ref, generator, commit, build_base, build_spec,
+                       identical, result, sha256=None, tool_version=None)   upsert; returns evidence id
   pack(indices) / unpack(blob)      sorted flat indices <-> delta-LEB128 bytes
   canonical_hash(pairs)             sha256 of the canonical pair set (round-trip check)
   read_json_pairs(path, bits_per_frame)  the two legacy JSON shapes -> canonical pairs (migration only)
@@ -204,6 +206,25 @@ def record_decode(conn, family, device, name, digest, commit, source_ref, genera
         kind=kind, family=family, device=device, name=name, source_ref=source_ref, generator=generator,
         result=digest, n_objects=n_objects, commit=commit,
         created_at=datetime.datetime.now().astimezone())).inserted_primary_key[0]
+
+
+def record_twin_identity(conn, family, device, name, source_ref, generator, commit, build_base, build_spec,
+                         identical, result, sha256=None, tool_version=None):
+    """Two builds that differ only in the stated tie/cell/attribute: stable = their .bit payloads and decodes are identical.
+    Upsert on (family, device, 'twin-identity', name, source_ref): a re-verification replaces the row (same id)."""
+    if build_base is None or build_spec is None:
+        db.die(f"twin-identity {name!r} needs both corpus_builds ids; got base={build_base} spec={build_spec}")
+    vals = dict(generator=generator, build_base=build_base, build_spec=build_spec, tool_version=tool_version,
+                stable=bool(identical), result=result, sha256=sha256, n_objects=0, commit=commit,
+                created_at=datetime.datetime.now().astimezone())
+    where = and_(S.evidence.c.family == family, S.evidence.c.device == device, S.evidence.c.kind == "twin-identity",
+                 S.evidence.c.name == name, S.evidence.c.source_ref == source_ref)
+    row = conn.execute(select(S.evidence.c.id).where(where)).fetchone()
+    if row:
+        conn.execute(S.evidence.update().where(where).values(**vals))
+        return row[0]
+    return conn.execute(insert(S.evidence).values(
+        kind="twin-identity", family=family, device=device, name=name, source_ref=source_ref, **vals)).inserted_primary_key[0]
 
 
 def pairs_from_db(conn, family, device, source_ref):
