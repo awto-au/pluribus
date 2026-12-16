@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ff_names  # noqa: E402
 import heavy_guard  # noqa: E402
 import sim_no_ip  # noqa: E402
 import toolchain  # noqa: E402
@@ -31,14 +32,25 @@ def waits_ns(arm, div):
     clk = 1000.0 / (VCO_MHZ / (arm % 128 + 1))
     return int(1.25 * PRE * clk * (div + 1)), int(1.25 * (clk * (div + 1) + 8 * clk))
 
-# positional FF names from V07_rtl.v (fabric WB master -> EFB ports, ring write address)
+# positional FF names (tile rRcC_idx); resolved to the emitted identifier by ff_names (names TSV / report) in build_tb (fabric WB master -> EFB ports, ring write address)
 WADR = "r3c5_5 r3c5_4 r3c5_3 r3c5_2 r3c7_1 r3c7_0 r3c6_7 r3c6_6"
 WDAT = "r3c15_7 r3c15_6 r2c3_5 r2c3_4 r3c6_1 r3c6_0 r3c5_7 r3c5_6"
 WA = "r3c19_1 r3c19_0 r3c20_7 r3c20_6 r4c20_7 r4c20_6 r3c19_7 r3c19_6 r3c19_5 r3c19_4 r3c20_1 r3c20_0"
 
 
+RESOLVE = None
+
+
+def ff(b):
+    """Hierarchical reference of positional FF `rRcC_i` in the simplified RTL."""
+    r = RESOLVE("reg_" + b)
+    if r is None:
+        sys.exit(f"FF reg_{b} not found in the emitted RTL (ff_names)")
+    return "dut." + r
+
+
 def vec(bits):
-    return "{" + ",".join(f"dut.spec_reg_{b}" for b in bits.split()) + "}"
+    return "{" + ",".join(ff(b) for b in bits.split()) + "}"
 
 
 def frame(*b):
@@ -64,9 +76,9 @@ def build_tb(head_tb, arm, div, window_ns, reg02):
     wire [11:0] wa = {vec(WA)};
     reg ctrl = 0; integer nstb = 0, nclk = 0; realtime t_step = 0, t_trg = 0;
     initial adc_ramp = 8'h00;
-    always @(posedge dut.spec_reg_r10c9_7) if (t_step > 0 && t_trg == 0) t_trg = $realtime;
-    always @(posedge dut.spec_clk_main) begin nclk <= nclk + 1; if (dut.spec_reg_r4c18_7) nstb <= nstb + 1; end
-    always @(posedge dut.n3213) if (ctrl && dut.spec_reg_r2c12_0 && dut.spec_reg_r2c12_2 && dut.n84)
+    always @(posedge {ff('r10c9_7')}) if (t_step > 0 && t_trg == 0) t_trg = $realtime;
+    always @(posedge dut.spec_clk_main) begin nclk <= nclk + 1; if ({ff('r4c18_7')}) nstb <= nstb + 1; end
+    always @(posedge dut.n3213) if (ctrl && {ff('r2c12_0')} && {ff('r2c12_2')} && dut.n84)
       $display("WBWR adr=%02x dat=%02x", wadr, wdat);
 {tasks}
     initial begin : stim
@@ -97,6 +109,8 @@ def main():
     ap.add_argument("--rtl", default=str(REPO / "tmp/stage/V07/V07_rtl.v"))
     ap.add_argument("--head-tb", default=str(REPO / "tmp/sim/V07_spireg/tb.v"))
     a = ap.parse_args()
+    global RESOLVE
+    RESOLVE = ff_names.load("V07", report=Path(a.rtl).with_name("V07_rtl_report.json"))
     LOG.parent.mkdir(parents=True, exist_ok=True)
     log = sim_no_ip.setup_logging()
     log.addHandler(__import__("logging").FileHandler(LOG))

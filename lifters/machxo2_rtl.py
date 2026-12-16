@@ -14,9 +14,8 @@ import re
 from dataclasses import dataclass, field
 from itertools import product
 
-AUTO_NAME = re.compile(
-    r"^(n\d+|lut_r\d+c\d+_\w+|ccu2_\w+|ofx\w*|GND\w*|"
-    r"spec_(reg|lut|and\d*|or\d*|xor\d*|mux|nand\d*|nor\d*|inv|buf)\w*)$")
+# Identifier ownership comes from the `// [source]` tag on a declaration (naming.py), never from the spelling.
+RANK = {"analyst": 5, "board": 4, "spi": 3, "pads": 2, "structure": 1}   # tagged = carries a name worth keeping
 MAXK = 6          # max leaves of an inlined expression (truth table 64 bits)
 MAXLIT = 14       # max literal count of an inlined expression
 
@@ -418,8 +417,10 @@ class Design:
     first_ff: int = None
     first_ccu: int = None
     hdr_end: int = 0
+    tags: dict = field(default_factory=dict)   # identifier -> declaration source tag
 
 
+RE_DECL_TAG = re.compile(r"^\s+(?:wire|reg)\s+(?:\[[^\]]*\]\s+)?(\w+)\b[^;]*;\s*//\s*\[(\w+)\]")
 RE_PORT = re.compile(r"^\s+(?:input|output|inout)\s+wire\s+(\w+)")
 RE_CONST = re.compile(r"^    wire (\w+) = 1'b([01]);")
 RE_LUTP = re.compile(r"^    localparam \[15:0\] (\w+) = 16'b([01]{16});")
@@ -446,6 +447,9 @@ def parse(text):
         m = RE_PORT.match(l)
         if m:
             d.ports.add(m.group(1))
+        m = RE_DECL_TAG.match(l)
+        if m:
+            d.tags[m.group(1)] = m.group(2)
         m = RE_CONST.match(l)
         if m:
             d.consts[m.group(1)] = int(m.group(2))
@@ -734,8 +738,9 @@ def finish_chain(ch, used_s, cout_used):
 # ----------------------------------------------------------------------------------------------
 # main transform
 
-def is_auto(name, auto=AUTO_NAME):
-    return bool(auto.match(name))
+def is_auto(name, tags):
+    """True when the identifier carries no name worth keeping (untagged, or llm = comment only)."""
+    return tags.get(name) not in RANK
 
 
 def _raw_readers(d):
@@ -756,7 +761,7 @@ def _ccu_inputs(c):
     return [v for p, v in c.pins.items() if re.fullmatch(r"[ABCD][01]|CIN", p)]
 
 
-def transform(text, auto=AUTO_NAME, do_inline=True, do_ccu=True, do_alias=True):
+def transform(text, do_inline=True, do_ccu=True, do_alias=True):
     d = parse(text)
     stats = dict(raw_lines=len(d.lines), raw_assigns=len(d.comb), raw_ffs=len(d.ffs), raw_ccu2d=len(d.ccus),
                  raw_localparams=len(d.luts), unparsed_assigns=d.unparsed_assigns,
@@ -785,7 +790,7 @@ def transform(text, auto=AUTO_NAME, do_inline=True, do_ccu=True, do_alias=True):
     alias = {}
     if do_alias:
         for net, nd in comb.items():
-            if (len(nd.leaves) == 1 and nd.tt == 0b10 and net not in d.ports and is_auto(net, auto)
+            if (len(nd.leaves) == 1 and nd.tt == 0b10 and net not in d.ports and (is_auto(net, d.tags) or nd.leaves[0] in d.regs)
                     and net not in d.regs):
                 alias[net] = nd.leaves[0]
     def res(n):
@@ -881,7 +886,7 @@ def transform(text, auto=AUTO_NAME, do_inline=True, do_ccu=True, do_alias=True):
             while changed:
                 changed = False
                 for lf in nd.leaves:
-                    if not (lf in comb and lf not in blocked and fan.get(lf, 0) == 1 and is_auto(lf, auto)
+                    if not (lf in comb and lf not in blocked and fan.get(lf, 0) == 1 and is_auto(lf, d.tags)
                             and lf not in d.regs and lf not in inlined):
                         continue
                     ch = comb[lf]
@@ -916,7 +921,7 @@ def transform(text, auto=AUTO_NAME, do_inline=True, do_ccu=True, do_alias=True):
             for sg in ch.xs + ch.ys + [ch.cin]:
                 rd.update(sig_nets(sg))
         for net in list(comb):
-            if net not in rd and net not in blocked and is_auto(net, auto):
+            if net not in rd and net not in blocked and is_auto(net, d.tags):
                 comb.pop(net)
                 dead.add(net)
                 changed = True
@@ -1028,7 +1033,74 @@ def word_feedback(text, words):
     return out
 
 
+RE_QALIAS = re.compile(r"^    assign (\w+) = (\w+);")
+RE_WIRE1 = re.compile(r"^    wire (\w+);\s*(//.*)?$")
+
+
+def prefer_net_names(text):
+    """Q-output nets that outrank their register's name hand it over: `assign NET = REG;` -> REG renamed NET.
+
+    Rank = RANK of the declaration tag (analyst > board > spi > pads > structure > untagged/llm); ties keep the
+    register name.  Textual rename of the module body.  -> (text, {old reg: new name})."""
+    lines = text.split("\n")
+    start = next(i for i, l in enumerate(lines) if l.startswith("module aw2 ("))
+    end = next(i for i in range(start, len(lines)) if lines[i].startswith("endmodule"))
+    tags, regs, ports, wire_ln = {}, {}, set(), {}
+    for i in range(start, end):
+        l = lines[i]
+        m = RE_PORT.match(l)
+        if m:
+            ports.add(m.group(1))
+        m = RE_DECL_TAG.match(l)
+        if m:
+            tags[m.group(1)] = m.group(2)
+        m = RE_REG.match(l)
+        if m:
+            regs[m.group(1)] = i
+        m = RE_WIRE1.match(l)
+        if m:
+            wire_ln[m.group(1)] = i
+    best = {}                                  # reg -> best-ranked Q net
+    for l in lines[start:end]:
+        m = RE_QALIAS.match(l)
+        if m and m.group(2) in regs and m.group(1) not in ports and m.group(1) in wire_ln:
+            net, reg = m.groups()
+            if RANK.get(tags.get(net), 0) > RANK.get(tags.get(reg), 0) and (
+                    reg not in best or (RANK.get(tags.get(net), 0), net) > (RANK.get(tags.get(best[reg]), 0), best[reg])):
+                best[reg] = net
+    ren = {}
+    taken = set(best.values())
+    for reg, net in sorted(best.items()):
+        if net in taken:
+            ren[reg] = net
+    if not ren:
+        return text, {}
+    for reg, net in ren.items():
+        clk = re.search(r"\s+clk=.*$", lines[regs[reg]])
+        net_cm = (lines[wire_ln[net]].partition("//")[2]).strip()
+        lines[regs[reg]] = (f"    reg {net} = {RE_REG.match(lines[regs[reg]]).group(0).split('=')[1].strip()}"
+                            f"  // {net_cm}" + (clk.group(0) if clk else ""))
+        lines[wire_ln[net]] = None
+    pat = re.compile(r"\b(" + "|".join(map(re.escape, sorted(ren, key=len, reverse=True))) + r")\b")
+    out = []
+    for i, l in enumerate(lines):
+        if l is None:
+            continue
+        if start < i < end and not RE_REG_INIT.match(l):
+            code, sep, cmt = l.partition("//")
+            l = pat.sub(lambda m: ren[m.group(1)], code) + sep + cmt
+        m = RE_QALIAS.match(l)
+        if m and m.group(1) == m.group(2):
+            continue                           # assign NET = NET after the rename
+        out.append(l)
+    return "\n".join(out), ren
+
+
 def emit(text, words=None, lanes=None, vectors=True, **kw):
+    text, ren = prefer_net_names(text)
+    if ren:
+        lanes = [(n, [ren.get(q, q) for q in qs]) for n, qs in lanes or []]
+        words = {ren.get(q, q): v for q, v in words.items()} if words else words
     (d, comb, sinks, ffs, chains, leftover, s_sub, alias_map, stats, blocked, rawr) = transform(text, **kw)
     lines = d.lines
     sub = dict(alias_map)
@@ -1058,8 +1130,8 @@ def emit(text, words=None, lanes=None, vectors=True, **kw):
         mi = RE_REG_INIT.match(lines[j])
         if mi:
             init[mi.group(1)] = int(mi.group(2))
-    ff_text, ff_stats, vecs = _emit_ffs(ffs, sinks, chains, refs, words, lanes, comb, init, vectors)
-    vm = _VecMap(vecs)
+    ff_text, ff_stats, vecs = _emit_ffs(ffs, sinks, chains, refs, words, lanes, comb, init, vectors, d.tags)
+    vm = _VecMap(vecs, d.tags)
     stats.update(ff_stats)
     stats["vectors"] = [dict(name=v["name"], kind=v["kind"], bits=v["bits"]) for v in vecs if v["kind"] != "fsm"]
     stats["vector_bits"] = sum(len(v["bits"]) for v in vecs if v["kind"] != "fsm")
@@ -1110,6 +1182,7 @@ def emit(text, words=None, lanes=None, vectors=True, **kw):
     body = _drop_unreferenced_decls("\n".join(res))
     stats["out_lines"] = body.count("\n") + 1
     stats["ccu_left_raw"] = len(leftover)
+    stats["ff_renames"] = ren
     return body, stats, chains
 
 
@@ -1142,8 +1215,9 @@ class _VecMap:
     RE_BR = re.compile(r"\{([^{}]*)\}")
     RE_BIT = re.compile(r"^(\w+)\[(\d+)(?::(\d+))?\]$")
 
-    def __init__(self, vecs):
+    def __init__(self, vecs, tags=None):
         self.vecs = vecs
+        self.tags = tags or {}
         self.at = {q: (v["name"], i) for v in vecs for i, q in enumerate(v["bits"])}
         self.width = {v["name"]: len(v["bits"]) for v in vecs}
         self.re = (re.compile(r"\b(" + "|".join(re.escape(k) for k in sorted(self.at, key=len, reverse=True)) + r")\b")
@@ -1158,7 +1232,9 @@ class _VecMap:
         for v in self.vecs:
             n = len(v["bits"])
             bits = "".join(str(init.get(q, 0)) for q in reversed(v["bits"]))
-            out.append(f"    reg [{n - 1}:0] {v['name']} = {n}'b{bits};  // {v['kind']}, {n} bits")
+            src = ",".join(self.tags.get(q, "-") for q in v["bits"])
+            out.append(f"    reg [{n - 1}:0] {v['name']} = {n}'b{bits};  // {v['kind']}, {n} bits  src={src}"
+                       f"  bits={','.join(v['bits'])}")
         return out
 
     def line(self, l):
@@ -1288,7 +1364,7 @@ FSM_MAX_BITS = 4          # 2**4 case arms; wider groups stay as scalar always b
 FSM_EVAL_BUDGET = 1 << 17  # states x condition assignments enumerated for the reachable-state table
 
 
-def _plan_fsms(per_group, fby, sinks, comb, words, init, taken, used):
+def _plan_fsms(per_group, fby, sinks, comb, words, init, taken, used, tags=None):
     """Small self-feeding FF groups (DANA word, one clock) -> case-style next-state block.
 
     The block is the exact per-state cofactor of every bit's next-state cone (all 2**n states), so it is
@@ -1310,7 +1386,8 @@ def _plan_fsms(per_group, fby, sinks, comb, words, init, taken, used):
         nodes = {q: [sinks.get((t, q)) for t in ("d", "ce", "lsr")] for q in qs}
         if not all(any(nd is not None and cf.dep_node(nd) for nd in nodes[q]) for q in qs):
             continue
-        name = f"fsm_{_short(qs[0])}"
+        stem = stem_of(qs, tags or {})
+        name = f"fsm_{stem}" if stem else f"fsm_{_short(qs[0])}"
         if name in used:
             continue
         conds, seen = set(), set()
@@ -1404,7 +1481,21 @@ def _fsm_lines(fs):
     return out
 
 
-def _plan_vectors(per_group, lanes, used):
+MEANING_TAGS = ("analyst", "board", "spi", "pads")
+
+
+def stem_of(bits, tags):
+    """Common stem of the bit identifiers (trailing `_<n>` stripped) when every bit has a meaning-bearing DB name, else None."""
+    stems = set()
+    for q in bits:
+        m = re.match(r"^(.+?)_?\d+$", q)
+        if tags.get(q) not in MEANING_TAGS or not m:
+            return None
+        stems.add(m.group(1))
+    return stems.pop() if len(stems) == 1 else None
+
+
+def _plan_vectors(per_group, lanes, used, tags=None):
     """Word vectors, only where the bit order is proven.  -> (vecs, at {q: (name, idx)}).
 
     kinds: cnt/sum (CCU2 chain bit position), shift (shift position), spi (spi_registers bit_fields), copy (bit j of
@@ -1412,7 +1503,12 @@ def _plan_vectors(per_group, lanes, used):
     vecs, at = [], {}
 
     def add(kind, name, bits):
-        if len(bits) < 2 or len(set(bits)) != len(bits) or any(q in at for q in bits) or name in used:
+        if len(bits) < 2 or len(set(bits)) != len(bits) or any(q in at for q in bits):
+            return False
+        stem = stem_of(bits, tags or {})
+        if stem and stem not in used:
+            name = stem
+        if name in used:
             return False
         used.add(name)
         vecs.append(dict(kind=kind, name=name, bits=list(bits)))
@@ -1487,7 +1583,7 @@ def _merge_copies(stmts, at):
     return out
 
 
-def _emit_ffs(ffs, sinks, chains, refs, words=None, lanes=None, comb=None, init=None, vectors=True):
+def _emit_ffs(ffs, sinks, chains, refs, words=None, lanes=None, comb=None, init=None, vectors=True, tags=None):
     st = dict(ff_groups=0, shift_regs=0, counters=0, vector_assigns=0)
     chain_by_wire = {ch.wire: ch for ch in chains}
     groups = {}
@@ -1501,9 +1597,9 @@ def _emit_ffs(ffs, sinks, chains, refs, words=None, lanes=None, comb=None, init=
     for key, fl in sorted(groups.items(), key=lambda kv: min(f.order for f in kv[1])):
         per_group.append((key, fl, _vectorise(fl, chain_by_wire, refs, st)))
     used = {f.q for f in ffs} | set(comb or ())
-    vecs, at = _plan_vectors(per_group, lanes, used) if vectors else ([], {})
+    vecs, at = _plan_vectors(per_group, lanes, used, tags) if vectors else ([], {})
     fby = {f.q: f for f in ffs}
-    fsms, grabbed = (_plan_fsms(per_group, fby, sinks, comb or {}, words, init or {}, set(at), used)
+    fsms, grabbed = (_plan_fsms(per_group, fby, sinks, comb or {}, words, init or {}, set(at), used, tags)
                      if vectors else ([], set()))
     for fs in fsms:
         vecs.append(dict(kind="fsm", name=fs["name"], bits=fs["bits"]))

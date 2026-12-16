@@ -4,7 +4,7 @@
     python3.15t scripts/machxo2_simplify.py --board boards/aw2-2d82auto --label V07 [--raw path/to/V07.v]
         [--no-formal] [--survey path/to/gates.v] [--control]
 
-  in   tmp/board_loop/<label>/<label>.v   (raw structural lift; main checkout is searched if absent here)
+  in   tmp/board_loop/<label>/<label>.v   (raw named lift, scalar regs; main checkout is searched if absent here)
   out  tmp/stage/<label>/<label>_rtl.v  (regenerable) + <label>_rtl_report.json
   engine lifters/machxo2_rtl.py  (LUT4 -> minimised expressions, alias collapse, CCU2 -> add/sub/compare/counter,
          FF groups, shift registers; EBR/EFB/PLL/IO/DPRAM/ODDR stay instantiated)
@@ -32,6 +32,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "scripts"))
+import ff_names  # noqa: E402
 from lifters import machxo2_rtl as rtl  # noqa: E402
 
 LOG = REPO / "tmp" / "logs" / "machxo2_simplify.log"
@@ -40,7 +41,7 @@ YOSYS_STALL_S = 60          # no output for 60 s = hung (shared-box rule)
 YOSYS_OVERALL_S = 900       # backstop, ~3x measured cold run
 
 
-def spi_lanes(label, regs):
+def spi_lanes(label, regs, idents=None):
     """[(vector name, [reg LSB first])] for every complete 8-bit byte lane of spi_registers.bit_fields ff_level evidence.
 
     Bit order = the register bit number from the table; lanes sharing the same FFs (REG 0x00/0x01 staging) collapse."""
@@ -59,13 +60,22 @@ def spi_lanes(label, regs):
                     for bit, ff in ex["ffs"].items():
                         by_byte.setdefault(fld.get("byte", 0), {})[int(bit)] = ff
         for byte, m in sorted(by_byte.items()):
-            qs = [("spec_" + m[b]) if ("spec_" + m[b]) in regs else m[b] for b in range(8) if b in m]
+            qs = [ff_ident(m[b], regs, idents) for b in range(8) if b in m]
             if len(qs) != 8 or any(q not in regs for q in qs) or tuple(qs) in seen:
                 continue
             seen.add(tuple(qs))
             fld = next((f["name"] for f in bf if f.get("byte", 0) == byte and "name" in f), "") if len(by_byte) > 1 else ""
             lanes.append(("spi_" + re.sub(r"\W+", "_", f"{name}_{fld}".strip("_")).lower(), qs))
     return lanes
+
+
+def ff_ident(name, regs, idents=None):
+    """Raw register identifier of a positional FF name (evidence `reg_r5c5_7`, DANA `spec_reg_r5c5_7_reg`); else the name."""
+    k = ff_names.key_of(name)
+    for c in ((idents or {}).get(k), "spec_" + k, k):
+        if c in regs:
+            return c
+    return name
 
 
 def find_raw(label, raw):
@@ -291,7 +301,9 @@ def main():
     ap.add_argument("--survey", action="store_true", help="stock-yosys pass survey on raw and simplified (cut) netlists")
     ap.add_argument("--no-lanes", action="store_true", help="skip spi_registers bit-order lanes (no DB)")
     ap.add_argument("--no-inline", action="store_true")
-    ap.add_argument("--words", help="json list of FF word groups (HAL DANA, names with a _reg suffix)")
+    ap.add_argument("--words", help="json list of FF word groups (HAL DANA, names with a _reg suffix); "
+                    "default tmp/hal_trial/dana_groups.json when present (FSM extraction needs it)")
+    ap.add_argument("--no-words", action="store_true")
     a = ap.parse_args()
     work = REPO / "tmp" / "machxo2_simplify" / a.label
     work.mkdir(parents=True, exist_ok=True)
@@ -301,18 +313,22 @@ def main():
     raw_path = find_raw(a.label, a.raw)
     raw = raw_path.read_text()
     rep = dict(label=a.label, raw=str(raw_path), raw_metrics=metrics(raw))
+    if not a.words and not a.no_words:
+        a.words = next((str(c) for b in (REPO, *[p for p in REPO.parents if (p / "schema.py").exists()])
+                        if (c := b / "tmp" / "hal_trial" / "dana_groups.json").exists()), None)
     words = None
+    regs = set(re.findall(r"^    reg (\w+)", raw, re.M))
+    regs0, idents = regs, ff_names.raw_idents(raw_path)
     if a.words:
         wl = json.loads(Path(a.words).read_text())
         words = {}
         for i, g in enumerate(g for g in wl if len(g) >= 2):
             for n in g:
-                words[re.sub(r"_reg$", "", n)] = (i, len(g))
+                words[ff_ident(n, regs0, idents)] = (i, len(g))
         rep["word_groups"] = len(set(v[0] for v in words.values()))
         rep["word_feedback_candidates"] = [dict(word=w, bits=b, self_feeding_bits=h) for w, b, h in rtl.word_feedback(raw, words)]
         log.info("word groups %d; self-feeding (state/counter/shift candidates) %d", rep["word_groups"], len(rep["word_feedback_candidates"]))
-    regs = set(re.findall(r"^    reg (\w+)", raw, re.M))
-    lanes = [] if a.no_lanes else spi_lanes(a.label, regs)
+    lanes = [] if a.no_lanes else spi_lanes(a.label, regs, idents)
     rep["spi_lanes"] = [dict(name=n, bits=q) for n, q in lanes]
     log.info("spi lanes %d", len(lanes))
     # try progressively fewer transforms until the proof is complete

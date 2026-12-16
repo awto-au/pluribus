@@ -210,3 +210,62 @@ def test_vector_and_fsm_output_proven_and_control_detected(tmp_path):
     # one wrong FSM arm must be rejected
     bad2 = body.replace("case (fsm_f0)\n", "case (fsm_f0)\n            2'd3: fsm_f0[1] <= 1'b1;\n", 1)
     assert not ms.check_equiv(NETLIST_VEC, bad2, tmp_path, "t_fsm_bad", vecs=vecs)["all_proven"]
+
+
+NETLIST_NAMED = """module aw2 (
+    input  wire clk,
+    input  wire x,
+    output wire o
+);
+    wire REGA_0_q;  // [spi] REG WRITE 0x01 REGA bit 0
+    wire REGA_1_q;  // [spi] REG WRITE 0x01 REGA bit 1
+    wire plain_q;  // Q output of ff
+    wire tmp;  // [llm] guess gpt-oss:20b: nothing
+    reg ff_r1c1_A0 = 1'b0;  // [llm] guess gpt-oss:20b: x  clk=clk
+    reg ff_r1c1_A1 = 1'b0;  // clk=clk
+    reg REGA_2 = 1'b0;  // [spi] REG WRITE 0x01 REGA bit 2  clk=clk
+    assign REGA_0_q = ff_r1c1_A0;  // Q output
+    assign REGA_1_q = ff_r1c1_A1;  // Q output
+    assign plain_q = REGA_2;  // Q output
+    assign tmp = REGA_0_q ^ x;
+    assign o = tmp & REGA_1_q & plain_q;
+    always @(posedge clk) begin
+        ff_r1c1_A0 <= tmp;
+        ff_r1c1_A1 <= REGA_0_q;
+        REGA_2 <= REGA_1_q;
+    end
+endmodule
+"""
+
+
+def test_names_not_spelling_drive_alias_and_handover():
+    text, ren = m.prefer_net_names(NETLIST_NAMED)
+    assert ren == {"ff_r1c1_A0": "REGA_0_q", "ff_r1c1_A1": "REGA_1_q"}      # tagged net outranks untagged/llm reg
+    assert "ff_r1c1_A0" not in text and "assign REGA_0_q = REGA_0_q" not in text
+    body, st, _ = m.emit(NETLIST_NAMED, lanes=[("L", ["ff_r1c1_A0", "ff_r1c1_A1", "REGA_2"])])
+    assert st["unparsed_assigns"] == 0 and st["unparsed_always"] == 0
+    assert st["ff_renames"] == ren
+    assert "plain_q" not in body                                              # untagged Q alias collapsed
+    (v,) = st["vectors"]
+    assert v["bits"] == ["REGA_0_q", "REGA_1_q", "REGA_2"]
+    assert "reg [2:0]" in body and "src=spi,spi,spi" in body
+
+
+def test_vector_named_by_shared_meaning_stem():
+    tags = {"CH1_VOFFSET_LO_0": "spi", "CH1_VOFFSET_LO_1": "spi", "x_0": "structure", "x_1": "spi"}
+    assert m.stem_of(["CH1_VOFFSET_LO_0", "CH1_VOFFSET_LO_1"], tags) == "CH1_VOFFSET_LO"
+    assert m.stem_of(["x_0", "x_1"], tags) is None                            # structure is not meaning-bearing
+    assert m.stem_of(["CH1_VOFFSET_LO_0", "x_1"], tags) is None
+
+
+def test_ff_names_chain(tmp_path):
+    import ff_names
+    assert ff_names.key_of("spec_reg_r5c6_5_reg") == "reg_r5c6_5" and ff_names.key_of("reg_r5c6[5]") == "reg_r5c6_5"
+    assert ff_names.key_of_cell("ff_r10c11_C1") == "reg_r10c11_5"
+    raw = tmp_path / "X.v"
+    raw.write_text("")
+    raw.with_suffix(".ffs.tsv").write_text("ff_r10c11_C1\tfoo\n")
+    (tmp_path / "rep.json").write_text('{"emit_stats": {"ff_renames": {"foo": "BAR_1"}, "vectors": '
+                                       '[{"name": "BAR", "bits": ["BAR_0", "BAR_1"]}], "fsms": []}}')
+    r = ff_names.load("X", raw=raw, report=tmp_path / "rep.json")
+    assert r("spec_reg_r10c11_5") == "BAR[1]" and r("reg_r1c1_0") is None

@@ -1659,7 +1659,8 @@ def emit_ffs(data: dict) -> list[str]:
             _base_bits.setdefault(_base, set()).add(_idx)
     _vec_ref: dict[str, str] = {}      # scalar reg_id -> "base[idx]"
     _vec_bases: dict[str, tuple] = {}  # base -> (hi, lo)
-    for _base, _bits in _base_bits.items():
+    # Scalar regs by default: the simplifier owns vectoring (proven bit order, #245); `--rtl-opt vec` = name-suffix buses.
+    for _base, _bits in (_base_bits if "vec" in data.get("rtl_opt", ()) else {}).items():
         if len(_bits) < 2:
             continue
         _vec_bases[_base] = (max(_bits), min(_bits))
@@ -1700,6 +1701,7 @@ def emit_ffs(data: dict) -> list[str]:
         else:
             active_ffs.append(row)
 
+    data["ff_ident_out"] = {c: reg_id(c) for c, *_ in ffs}
     lines = [
         "    // ── Flip-flops ─────────────────────────────────────────────────────────",
         f"    // {len(ffs)} total FFs: {len(stuck_ffs)} stuck-at-VCC, "
@@ -3588,7 +3590,8 @@ def main():
                          "round-trip without LSE restructuring; see scripts/aw2_roundtrip.py --prim)")
     ap.add_argument("--rtl-opt", default="",
                     help="comma list of RTL-flow Diamond round-trip aids (#135): keep = syn_keep on LUT "
-                         "output wires; preserve = syn_preserve on registers; mux = PFUMX/L6MUX21 prims for wide muxes")
+                         "output wires; preserve = syn_preserve on registers; mux = PFUMX/L6MUX21 prims for wide muxes; "
+                         "vec = name-suffix `reg [hi:lo]` buses (default: scalar regs, vectoring is the simplifier's)")
     ap.add_argument("--sim-ebr-sweep", action="store_true",
                     help="In the testbench, force a clean incrementing address "
                          "onto each EBR's routed read-address nets so the "
@@ -3666,6 +3669,9 @@ def main():
         out_path = Path(args.out)
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(output, encoding="utf-8")
+        # cell -> emitted register identifier (scripts/ff_names.py resolves positional names through it)
+        out_path.with_suffix(".ffs.tsv").write_text(
+            "".join(f"{c}\t{i}\n" for c, i in sorted(data.get("ff_ident_out", {}).items())), encoding="utf-8")
         if args.tb_out:
             tb_path = Path(args.tb_out)
             tb_path.parent.mkdir(parents=True, exist_ok=True)

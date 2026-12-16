@@ -9,6 +9,7 @@ from collections import Counter
 
 MEANING = ("analyst", "board", "spi", "pads")
 DECL = re.compile(r"^[ \t]+reg (?P<w>\[\d+:\d+\] )?(?P<id>\w+)\b[^;]*;(?P<cm>[^\n]*)$", re.M)
+SRC = re.compile(r"\bsrc=([\w,-]+)")      # per-bit source tags of a simplifier word vector, LSB first
 TAG = re.compile(r"^\s*//\s*\[(\w+)\]")
 
 
@@ -21,17 +22,18 @@ def classify(text):
         w = re.match(r"\[(\d+):(\d+)\]", m.group("w") or "")
         n = abs(int(w.group(1)) - int(w.group(2))) + 1 if w else 1
         t = TAG.match(m.group("cm"))
-        src = t.group(1) if t else None
-        out["total"] += n
-        if src in MEANING:
-            out["meaning_bearing"] += n
-            out["by_source_" + src] += n
-        elif src == "structure":
-            out["structure"] += n
-        elif src == "llm":
-            out["llm"] += n
-        else:
-            out["positional"] += n
+        vs = SRC.search(m.group("cm"))
+        for src in (vs.group(1).split(",") if vs else [t.group(1) if t else None] * n):
+            out["total"] += 1
+            if src in MEANING:
+                out["meaning_bearing"] += 1
+                out["by_source_" + src] += 1
+            elif src == "structure":
+                out["structure"] += 1
+            elif src == "llm":
+                out["llm"] += 1
+            else:
+                out["positional"] += 1
     keys = ("total", "meaning_bearing", *(f"by_source_{s}" for s in MEANING), "structure", "llm", "positional")
     return {k: out.get(k, 0) for k in keys}
 
