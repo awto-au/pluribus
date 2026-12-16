@@ -20,6 +20,21 @@ _FIXED_DRIVE = {"OUTPUT_HSTL18_I": "8", "OUTPUT_SSTL18_I": "8", "OUTPUT_PCI33": 
 _IDENTITY_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                               "tests", "baselines", "machxo2_pio_identity.json")
 _IDENT = {}
+_VCCIO_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                           "tests", "baselines", "machxo2_bank_vccio_proofs.json")
+_VCCIO = {}
+
+
+def vccio_twin_proof(tile, io_type, direction):
+    """Proof row (scripts/machxo2_bank_vccio_pairs.py) that a 3.3 V pad of this edge/IO_TYPE/direction has the
+    exact bits of its 2.5 V twin (whole .bit identical bar the header), or None (#218)."""
+    if "t" not in _VCCIO:
+        rows = json.load(open(_VCCIO_PATH))["proofs"] if os.path.exists(_VCCIO_PATH) else []
+        _VCCIO["t"] = {(r["tile_prefix"], r["io_type"], r["dir"]): r for r in rows}
+    for (pre, io, d), r in _VCCIO["t"].items():
+        if str(tile).startswith(pre) and io == io_type and d == direction:
+            return r
+    return None
 
 
 def identity_key(tile, raw, vccio):
@@ -172,6 +187,20 @@ def _depends(init, i):
     return any(((init >> a) & 1) != ((init >> (a ^ (1 << i))) & 1) for a in range(16))
 
 
+_TIE_PROOFS = {}
+
+
+def _tie_proven(cls):
+    """True when tests/baselines/machxo2_tie_twin_proofs.json holds a byte-identical Diamond pair for cls (#219)."""
+    if "t" not in _TIE_PROOFS:
+        path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                            "tests", "baselines", "machxo2_tie_twin_proofs.json")
+        rows = json.load(open(path))["proofs"] if os.path.exists(path) else []
+        _TIE_PROOFS["t"] = {r["class"] for r in rows if r["bits_identical"] and r["config_identical"]
+                            and r["claim"].startswith("CS tied 1")}
+    return cls in _TIE_PROOFS["t"]
+
+
 def const_rec(field, pin, tie, d):
     """Diamond ties `pin` to constant `tie`; d = lifted pin record {net, const, inv}.  A routed net, an unset
     constant mux or a different constant is a fault (LIFT_MISSING / MISMATCH), never skipped."""
@@ -305,6 +334,10 @@ def ebr_fields(comp, blocks, dnet_to_lift):
     for pin, tv in sorted(_t.items()):
         d = b["pins"].get(pin)
         if d is None or tv not in ("0", "1"):
+            continue
+        if re.match(r"^CS[AB]\d$", pin) and _tie_proven("EBR.CS"):
+            # tie 1 + CSDECODE p is bit-identical to tie 0 + CSDECODE ~p: the tie is not separable from CSDECODE
+            out.append(rec("EBR.tie", "NOT_IN_BITSTREAM", f"{pin}={tv}", "(folded into CSDECODE)", "decode"))
             continue
         out.append(const_rec("EBR.tie", pin, tv, d))
     return out
@@ -486,7 +519,14 @@ def pio_fields(comp, dbroot, pc, rc, ghostfix, ident_ctx=None):
                 x = rec("PIO.OPENDRAIN", "MATCH", "OFF", "(no ON option decoded)", "decode")
             out.append(x)
     if "BANK_VCCIO" in ib and ident_ctx is not None:
-        out.append(cmp_val("PIO.BANK_VCCIO", ib["BANK_VCCIO"], ident_ctx(pc, r, c), "decode"))
+        x = cmp_val("PIO.BANK_VCCIO", ib["BANK_VCCIO"], ident_ctx(pc, r, c), "decode")
+        if x["verdict"] == "LIFT_MISSING" and ib["BANK_VCCIO"] == "3.3" and ib.get("IO_TYPE"):
+            d_ = "BIDIR" if f.get("PADDI", _OFF) != _OFF and f.get("DATAMUX", _OFF) != _OFF else \
+                "IN" if f.get("PADDI", _OFF) != _OFF else "OUT"
+            pr = vccio_twin_proof(tt, ib["IO_TYPE"], d_)
+            if pr:     # L/T/R bank tiles encode 2.5 == 3.3: the 2.5 V Diamond twin is bit-identical (#218)
+                x = rec("PIO.BANK_VCCIO", "NOT_IN_BITSTREAM", "3.3", f"2.5 twin {pr['v2_5']} identical", "decode")
+        out.append(x)
     if ib.get("HYSTERESIS", "NA") != "NA":
         out.append(enum_rec(dbroot, tt, tenum, "PIO.HYSTERESIS", pre + "HYSTERESIS", ib["HYSTERESIS"]))
     if "CLAMP" in ib and ib["CLAMP"] in ("ON", "PCI") and f.get("PADDI", _OFF) == _OFF \

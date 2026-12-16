@@ -13,6 +13,11 @@ _OFF = {"": 0, "E1_": 1, "E2_": 2}
 _WIRE = re.compile(r"^(E1_|E2_)?(J\w+)$")
 _INV_MUX = {"RSTA": "EBR.RSTAMUX", "RSTB": "EBR.RSTBMUX", "WEA": "EBR.WEAMUX", "WEB": "EBR.WEBMUX"}
 _CONST_MUX = {"ADA0": "EBR.ADA0MUX", "ADA1": "EBR.ADA1MUX", "ADB0": "EBR.ADB0MUX"}
+# CE pins: <pin>MUX lives in the CIB tile that carries the pin's wire; an unrouted wire reads 1, INV makes it 0
+_CE_PINS = {"CEA", "CEB", "OCEA", "OCEB"}
+# RST/WE: <pin>MUX in the EBR1 tile; an unrouted wire reads 0, INV makes it 1.  CS pins: tie is folded into
+# CSDECODE (not separable); DI/AD (no mux): unrouted = 0.  Pair proofs: tests/baselines/machxo2_tie_twin_proofs.json
+_ZERO_PINS = re.compile(r"^(DI[AB]\d+|AD[AB]\d+|RST[AB]|WE[AB])$")
 
 _cache = {}
 
@@ -133,6 +138,15 @@ def blocks(pc, lift, resolve, dbroot, family="MachXO2"):
                     const, net = int(v), None
                 elif v == "INV":
                     inv = True
+            elif pin in _CE_PINS:
+                inv = pc.enums.get((r, c0 + off), {}).get(f"EBR.{pin}MUX", pin) == "INV"
+                if net is None:
+                    const, inv = int(not inv), False
+            if const is None and net is None and _ZERO_PINS.match(pin):
+                if not inv:
+                    const = 0               # unrouted reads 0
+                elif pin.startswith(("RST", "WE")):
+                    const, inv = 1, False   # INV on an unrouted RST/WE reads 1
             pins[pin] = {"dir": "in", "net": net, "inv": inv, "const": const}
         for pin, (off, wire) in outs.items():
             if pin in _FLAG_PINS and kind != "FIFO8KB":     # flags exist only in FIFO mode
