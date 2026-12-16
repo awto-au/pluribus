@@ -585,8 +585,10 @@ def pio_fields(comp, dbroot, pc, rc, ghostfix, ident_ctx=None, padkey=None):
             out.append(x)
         elif k == "OPENDRAIN":
             x = enum_rec(dbroot, tt, tenum, "PIO.OPENDRAIN", pre + k, "OFF")
-            rule = {"INPUT": "pio-opendrain-input", "OUTPUT": "pio-opendrain-off"}.get((tenum.get(pre + "BASE_TYPE") or "").split("_", 1)[0])
-            if x["verdict"] == "LIFT_MISSING" and rule and R(rule):    # BIDIR: ON does not decode (od_bi_*), no pair proves OFF
+            pi, po = f.get("PADDI", _OFF) != _OFF, f.get("DATAMUX", _OFF) != _OFF     # Diamond's direction, not our BASE_TYPE (hard-IP pads lack one)
+            dir_ = "BIDIR" if pi and po else "OUTPUT" if po else "INPUT" if pi else (tenum.get(pre + "BASE_TYPE") or "").split("_", 1)[0]
+            rule = {"INPUT": "pio-opendrain-input", "OUTPUT": "pio-opendrain-off", "BIDIR": "pio-opendrain-off"}.get(dir_)
+            if x["verdict"] == "LIFT_MISSING" and rule and R(rule):    # BIDIR ON decodes (od_bi_*, #240); OFF = no ON code
                 x = rec("PIO.OPENDRAIN", R(rule), "OFF", "(no ON option decoded)", "decode")
             out.append(x)
     if "BANK_VCCIO" in ib and ident_ctx is not None:

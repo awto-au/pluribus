@@ -181,6 +181,39 @@ def _guard_opendrain_on(tt, bitgroup):
         tt.enums[name] = (defval, {**options, "ON": options["ON"] | {(f, b, True) for f, b in guard}})
 
 
+def _add_bidir_od_codes(tt, bitgroup):
+    """OPENDRAIN ON on a bidir pad (#240; twins/pio od_bi_{on,off}_*, LVCMOS33 d4/8/12/16 + LVCMOS18 d8).
+
+    Diamond ON vs OFF: sets DRIVE bit idx4 (F4B21), clears idx3 / idx5 (F4B19 / F4B23) and the PCI clamp (F4B41);
+    the other DRIVE bits still code the drive.  Guarded by OE + failsafe-RCV (bidir) so inputs / outputs never match.
+    Needs the FAILSAFE_RCV option, so runs after the enum_options overrides.  Same bits as LV_C / LV_H on outputs.
+    """
+    for name, (defval, options) in list(tt.enums.items()):
+        if not name.endswith(".OPENDRAIN") or "ON" not in options:
+            continue
+        pio = name[:-len("OPENDRAIN")]
+        drive, clamp, bt = (tt.enums.get(pio + k) for k in ("DRIVE", "CLAMP", "BASE_TYPE"))
+        if not (drive and clamp and bt and "PCI" in clamp[1] and {"OUTPUT_LVTTL33", "FAILSAFE_RCV"} <= set(bt[1])
+                and {"4", "8", "12", "16"} <= set(drive[1])):
+            continue
+        coords = sorted((f, b) for f, b, _inv in drive[1]["12"])
+        pos = {c: i for i, c in enumerate(coords)}
+        if len(coords) != 7 or {pos[(f, b)] for f, b, inv in drive[1]["4"] if not inv} != {0, 1, 3, 4}:
+            continue
+        one = lambda o: {(f, b) for f, b, inv in bt[1][o] if not inv}  # noqa: E731
+        oe, rcv, pci = one("OUTPUT_LVTTL33"), one("FAILSAFE_RCV"), {(f, b) for f, b, inv in clamp[1]["PCI"] if not inv}
+        if len(oe) != 1 or len(rcv) != 1 or len(pci) != 1:
+            continue
+        tok = lambda fb, on: ("" if on else "!") + f"F{fb[0]}B{fb[1]}"  # noqa: E731
+        guard = [tok(x, True) for x in oe | rcv] + [tok(x, False) for x in pci]
+        od = {3: False, 4: True, 5: False}
+        tt.enums[name] = (defval, {**options, "ON_BIDIR": bitgroup(guard + [tok(coords[i], v) for i, v in od.items()])})
+        codes = {"OD8": set(), "OD12": {0}, "OD4": {0, 1}, "OD16": {0, 1, 2}}
+        tt.enums[pio + "DRIVE"] = (drive[0], {**drive[1], **{
+            code: bitgroup(guard + [tok(coords[i], v) for i, v in od.items()]
+                           + [tok(coords[i], i in on) for i in (0, 1, 2, 6)]) for code, on in codes.items()}})
+
+
 def mux_corrections(family, tiletype):
     """{sink: {src: bits-string | None}}; None removes the source."""
     return OVERRIDES.get(family, {}).get(tiletype, {}).get("muxes", {})
@@ -219,8 +252,13 @@ def apply_overrides(tt, family, tiletype, bitgroup):
         _guard_input_base_types(tt, bitgroup)
         _guard_opendrain_on(tt, bitgroup)
     ov = OVERRIDES.get(family, {}).get(tiletype)
-    if not ov:
-        return
+    if ov:
+        _apply_ov(tt, ov, bitgroup)
+    if family == "MachXO2" and tiletype.startswith("PIC_"):
+        _add_bidir_od_codes(tt, bitgroup)
+
+
+def _apply_ov(tt, ov, bitgroup):
     for sink, srcs in ov.get("muxes", {}).items():
         arcs = {a: b for a, b in tt.muxes.get(sink, [])}
         for src, bits in srcs.items():

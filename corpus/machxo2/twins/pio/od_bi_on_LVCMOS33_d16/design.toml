@@ -1,0 +1,3 @@
+top = "top"
+purpose = "rule pair specimen: bidir pad 36 IO_TYPE=LVCMOS33 PULLMODE=NONE DRIVE=16 OPENDRAIN=ON (#240) (#239)"
+profile = "twin"

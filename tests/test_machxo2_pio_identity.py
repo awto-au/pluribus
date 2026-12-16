@@ -71,3 +71,29 @@ def test_same_slot_pair_recorded(oracle_verdicts, tile, letter, types):
     # coverage5 specimens: same raw pad CRAM bits under both Diamond IO_TYPEs (#204); keyed on bits, not decoder enums
     hit = [m for k, m in oracle_verdicts.rows if m["proof_kind"] == "pio-identity" and m["tile_type"] == tile and types <= set(m["io_types"])]
     assert hit and all(m["pad_bits"].startswith("F") and m["verdict"] == "BIT_IDENTICAL" for m in hit)
+
+
+# bidir pad = OE F2B36 + RCV F4B39; Diamond OD ON sets F4B21, clears F4B19 / F4B23 / PCI clamp F4B41 (#240, twins/pio od_bi_*)
+_BI = [(2, 36), (4, 25), (4, 39)]
+
+
+@pytest.mark.parametrize("drive,bits", [("8", [(4, 21)]), ("12", [(4, 11), (4, 21)]), ("4", [(4, 11), (4, 13), (4, 21)]),
+                                        ("16", [(4, 11), (4, 13), (4, 15), (4, 21)])])
+def test_bidir_open_drain_on_decodes(drive, bits):
+    en = _decode(_BI + bits)
+    assert en["PIOC.OPENDRAIN"] == "ON_BIDIR"
+    assert en["PIOC.DRIVE"] == "OD" + drive
+    from lifters import machxo2_lift as ML
+    out = ML._correct_pio_iostandard(en)
+    assert out["PIOC.OPENDRAIN"] == "ON" and out["PIOC.DRIVE"] == drive
+
+
+@pytest.mark.parametrize("bits", [[(4, 41)], [(4, 41), (4, 11), (4, 13), (4, 19), (4, 21)], []])
+def test_bidir_open_drain_off_not_on(bits):
+    # OD OFF: PCI clamp F4B41 set (Diamond default) / DRIVE 4 keeps F4B19
+    assert _decode(_BI + bits).get("PIOC.OPENDRAIN") != "ON_BIDIR"
+
+
+def test_input_and_output_never_bidir_od():
+    assert _decode([(4, 13), (4, 21), (4, 39)]).get("PIOC.OPENDRAIN") != "ON_BIDIR"       # INPUT_LVTTL33
+    assert _decode([(2, 36), (4, 25), (4, 21)]).get("PIOC.OPENDRAIN") != "ON_BIDIR"       # output, no RCV bit
