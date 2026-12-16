@@ -5,7 +5,7 @@
     python3.15t scripts/machxo2_gate.py --diff base after    # SQL over two recorded runs
 
 Sets = the gate members of the family DB's specimen_sets table (./dev.py specimen list; #235).
-The record is the family DB (gate_runs / gate_results / gate_verdicts, #234); tmp/ocmp/<tag>/ is a disposable cache.
+The record is the family DB (gate_runs / gate_results / gate_verdicts, #234); tmp/ocmp/<tag>.<pid>/ holds this run's private compare outputs (#242), removed after a recorded run.
 A --sets subset is recorded params.scope='partial' and skips done-criteria evaluation. Report and run diff:
 scripts/machxo2_report.py. Headline counts every non-MATCH as a fault; proven-absent verdicts are separate columns.
 Each set is one machxo2_oracle_compare.py run (a shared lease, not the exclusive heavy lock; --cache reuses
@@ -84,10 +84,9 @@ def design_rows(cj):
     return rows
 
 
-def set_rows(root, name, summary):
-    """Per-design verdict rows of one set (corpus/machxo2/<set>/*/compare.json written by the compare run)."""
+def set_rows(out_dir, name, summary):
+    """Per-design verdict rows of one set (<out_dir>/*/compare.json: this run's private result dir, #242)."""
     from concurrent.futures import ThreadPoolExecutor
-    out_dir = os.path.join(root, dirs()[name][1])
     failed = {t for t, _ in summary["failed"]}
     names = sorted(d for d in os.listdir(out_dir) if os.path.exists(os.path.join(out_dir, d, "compare.json")) and d not in failed)
 
@@ -129,14 +128,15 @@ def check_against_summary(per, summary, name):
             raise SystemExit(f"{name}: per-design {sec} verdicts do not sum to _compare_summary.json {key}")
 
 
-def coverage_lines(sets=None, root=REPO):
+def coverage_lines(sets=None, root=REPO, result_dirs=None):
     """Routing-connection coverage of the oracle corpus: 'no fault' outside this set means untested."""
     sys.path.insert(0, os.path.join(REPO, "scripts"))
     import machxo2_oracle_coverage as C
     db = C.restrict(C.load_db(os.path.join(REPO, "device-db", "MachXO2")), DEVICE)
     cfgs = []
     for n in sets or dirs():
-        cfgs += glob.glob(os.path.join(root, dirs()[n][1], "*", "decoded.config"))
+        base = result_dirs[n] if result_dirs else os.path.join(root, dirs()[n][1])
+        cfgs += glob.glob(os.path.join(base, "*", "decoded.config"))
     if not cfgs:
         return ["  COVERAGE    no decoded.config found: untested"]
     used, _ = C.exercised(cfgs, db)
@@ -198,25 +198,26 @@ def main():
         ap.error("--tag is required for a run")
     root = os.path.abspath(a.corpus_root)
     partial = set(a.sets) != set(dirs())     # a subset never evaluates the done criterion
-    od = os.path.join(REPO, "tmp", "ocmp", a.tag)     # disposable cache of the set summaries, not the record
+    # private per run (tag + pid): compare outputs are never shared between concurrent gates (#242); disposable, not the record
+    od = os.path.join(REPO, "tmp", "ocmp", f"{a.tag}.{os.getpid()}")
     os.makedirs(od, exist_ok=True)
-    per_set, summaries = {}, {}
+    per_set, summaries, rdirs = {}, {}, {}
     for n in a.sets:
         tdir, out = dirs()[n]
         if n == "old" and a.old_targets:
             tdir = a.old_targets
+        rdirs[n] = os.path.join(od, n)
         cmd = [sys.executable, os.path.join(REPO, "scripts", "machxo2_oracle_compare.py"),
                "--targets-dir", tdir if os.path.isabs(tdir) else os.path.join(root, tdir), "--out", os.path.join(root, out),
-               "--workers", str(a.workers)] + ([] if a.no_cache else ["--cache"])
+               "--result-dir", rdirs[n], "--workers", str(a.workers)] + ([] if a.no_cache else ["--cache"])
         with open(os.path.join(od, n + ".log"), "w") as fh:
             rc = subprocess.run(cmd, stdout=fh, stderr=subprocess.STDOUT).returncode
         if rc:
             print(f"compare {n} exit {rc}; see {od}/{n}.log")
             return 1
-        shutil.copy(os.path.join(root, out, "_compare_summary.json"), os.path.join(od, n + ".json"))
-        with open(os.path.join(od, n + ".json")) as fh:
+        with open(os.path.join(rdirs[n], "_compare_summary.json")) as fh:
             summaries[n] = json.load(fh)
-        per_set[n] = set_rows(root, n, summaries[n])
+        per_set[n] = set_rows(rdirs[n], n, summaries[n])
         check_against_summary(per_set[n], summaries[n], n)
     run_id = None
     try:
@@ -226,7 +227,9 @@ def main():
             RP.print_run(conn, RP.resolve(conn, run_id), by_set=True)
     except SystemExit as e:
         print(f"provenance NOT recorded ({e}); fix the DB, then re-run the gate (cached designs are reused)")
-    print("\n".join(coverage_lines(a.sets, root)))
+    print("\n".join(coverage_lines(a.sets, root, rdirs)))
+    if run_id is not None:
+        shutil.rmtree(od, ignore_errors=True)
     sys.path.insert(0, REPO)
     from provenance import corpus as C
     return C.gate_exit_code(run_id, "scripts/machxo2_gate.py")
