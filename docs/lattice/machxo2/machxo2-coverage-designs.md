@@ -222,3 +222,25 @@ Lane = input pad -> `FD1S3AX` (LOCATEd slice) -> `FD1S3AX` (LOCATEd slice) -> ou
   - `JCE/JLSR <- G_HSBX`, `JCLK <- BRANCH_HPBX`, `JM#` in PIC_* / CIB_*: `iol_*` RST on secondary added none.
   - `G_VPRXCLKI# <- G_JRPLLCLK*` (20), `JPCLKT40/50` (no pad): unchanged from coverage8.
   - Corner tiles: unchanged (coverage6).
+
+## coverage10 (`scripts/machxo2_coverage10_specimens.py`, 150 designs, gate tag cov10-20261216)
+
+- Aim: hidden faults in real-design-style use, not pair counts. Every hard-block pin is driven by / observed through a randomly LOCATEd fabric FF (long unusual routes), not tied to gnd as in the old fuzz targets.
+- Groups (LSE only; Synplify not tried):
+  - `ebf_*` 30: DP8KC w1/2/4/9 (NOREG/OUTREG, all write modes), PDPW8KC (W=18; R=1/2/4/9/18), SP8KC w1/2/4/9, FIFO8KB (9 W/R width pairs), every EBR column.
+  - `dram_*` 16: 1-4 x DPR16X4C / SPR16X4C, RAM LOCATEd on a random slice A.
+  - `dense_*` 18: 300-1150 LUT4+FF random networks (1150 = 94 % of 1280 LUT4 / 86 % of slices at 1100), global / local / 4 CE + 4 LSR nets / second clock.
+  - `mix_*` 12: behavioural UART tx/rx, SPI master, FIFO (EBR), PWM, CRC16, FSM, I2C bit-bang, bin2bcd, x1 / x3 replicas.
+  - `clkm_*` 24: 3-5 clock sources of pad / EHXPLLJ / ECLKSYNCA+CLKDIVC (1-2) / OSCH / DCCA / DCMA, each used as clock, CE, LSR or data.
+  - `efb_*` 30: 15 feature sets (I2C1/I2C2/SPI/TC/UFM) x 2 parameter variants, WB / UFMSN / TC pins from fabric FFs.
+  - `misc_*` 20: GSR or SGSR, TSALL, PUR, OSCH STDBY, JTAGF pins from fabric FFs.
+- Build: 150/150 ok. Generator constraints found by Diamond: PDPW8KC write width 18 only; EFB PLL pins need a PLL, EFB SPI/I2C/UFMSN pads are fixed (do not LOCATE other pads, let Diamond place); OSCH SEDSTDBY and EFB PLL outputs unconnectable; GSR and SGSR cannot coexist; DPR/SPR need the RAM LOCATEd, not the FFs around it; dense logic with CE/LSR/second clock fits only up to ~600 LUTs (one FF per slice); a 1200-LUT random network can exceed the 60 s par stall guard.
+- Coverage (LCMXO2-1200, 3737 designs): connections 8119 -> 15077 of 61693 (13.2 -> 24.4 %); distinct (dest,src) 3215 -> 3483 of 4672 (68.8 -> 74.6 %); never-exercised pairs 1457 -> 1189. Most connection gain is dense routing on PLC/CIB/PIC/EBR tile types (repeat arcs), pair gain is EFB/EBR/DPRAM/JTAG/TSALL/DCC pin muxes.
+- Gate (coverage10 only): pips 511811 / 512223, nets 49241 / 49291, reg_clock/ce/lsr 26063 / 26063, reg_d 26062 / 26063, LUT 88617 / 88617, CCU2 6684 / 6686, WMUX 111, PLL 891, EBR 2286 / 2347 (61 NOT_IN_BITSTREAM ties), PIO 7531 / 8198 (BANK_VCCIO NOT_IN_BITSTREAM), HIP 447 / 462, EFB 260 / 413. Existing sets unchanged (no engine change).
+- Faults filed: #222 DPR16X4C/SPR16X4C `LSR# -> WRE#_SLICE` (56 pips, 16 designs); #223 EFB pad inputs + whole WB bus in 4 designs + params; #224 FF D lifted const-0 (bin2bcd); #225 CCU2 chain-end FCO net; #226 EBR `2 blocks near`; comments on #216 (16 designs, 50 nets, ECLKSYNC present 5 LIFT_MISSING + 9 UNDECIDABLE) and #206 (TSALL `JLSR# -> JTSALLI`, OSCH -> PLLREFCS chain).
+- Not reached, and why:
+  - `G_VPRXCLKI# <- G_JPCLKT40/50`, `G_JRPLLCLK*`: no pad / no right PLL on the 1200 (unchanged).
+  - `G_VPRXCLKI# <- G_JLPLLCLK#` (22), `G_J[TB]CDIV[X]#` (~60): `clkm_*` did not add the missing mux-index combinations; index is chosen by clock count and Diamond, not steerable per source.
+  - OFX# wire pairs (~130), `DI# <- F#`, `CE/LSR/CLK <- G_HSBX#`, `JM#` in PIC/CIB: dense designs did not change the router's preference (unchanged from coverage9).
+  - Corner tiles: no logic site (coverage6).
+  - Synplify: not run (build script is LSE-only); LSE output was the only synthesis tool covered.
