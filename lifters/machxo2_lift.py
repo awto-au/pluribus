@@ -1400,6 +1400,7 @@ class MachXO2Lift:
                     # straight to the paired LUT's F output key.
                     sd = senum.get(f"REG{j}.SD", "1")
                     d_default = "1'b0"
+                    di_const_z = None
                     if ff_d_source(senum, j) == "F":
                         dkey = bels.get(f"SLICE{sl}.K{j}", {}).get("F")
                         # An explicit DI<-OFX arc moves D off the F->DI default.
@@ -1435,6 +1436,11 @@ class MachXO2Lift:
                                 and not di_arc
                                 and senum.get("MODE") not in ("DPRAM", "RAMW", "CCU2")):
                             dkey, d_default = None, "1'b1"
+                            fk = bels.get(f"SLICE{sl}.K{j}", {}).get("F")
+                            if fk is None or dsu.find(fk) not in d.const_by_root:
+                                # bits.db default INIT 0xFFFF is still a LUT cell with an output net (#220)
+                                di_const_z = (net_of(fk) if fk is not None and connected(fk)
+                                              else internal_net(("di_const", r, c, sl, j)))
                     else:
                         dkey = pins.get("M")
 
@@ -1458,6 +1464,13 @@ class MachXO2Lift:
                         # No source resolved: D is an explicit undriven net, never a
                         # constant literal posing as recovered logic (#113).
                         d_net = internal_net(("unresolved_d", r, c, sl, j))
+                    elif di_const_z is not None:
+                        d_net = di_const_z
+                        d.luts.append({
+                            "name": f"lut_r{r}c{c}_{sl}k{j}", "init": "1" * 16,
+                            "a": None, "b": None, "c": None, "d": None,
+                            "z": di_const_z, "z_used": True,
+                        })
                     else:
                         d_net = net_or(dkey, d_default)
                     # RESET register with D = constant 0 never changes; the vendor
