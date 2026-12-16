@@ -366,8 +366,10 @@ def ebr_fields(comp, blocks, dnet_to_lift):
     out = []
     ms = re.match(r"^EBR_R(\d+)C(\d+)$", comp["site"] or "")
     r, c = int(ms.group(1)), int(ms.group(2)) - 1
-    blk = [b for b in blocks if b["block"].startswith(f"R{r}C")
-           and abs(int(b["block"].split("C")[1]) - c) <= 2]
+    # block name = the Diamond site's own row/col (#226); the +-2 window is the fallback only
+    blk = [b for b in blocks if b["block"] == f"R{r}C{c + 1}"] or [
+        b for b in blocks if b["block"].startswith(f"R{r}C")
+        and abs(int(b["block"].split("C")[1]) - c) <= 2]
     if len(blk) != 1:
         return [rec("EBR.present", "LIFT_MISSING", comp["site"], f"{len(blk)} blocks near", "lift")]
     b = blk[0]

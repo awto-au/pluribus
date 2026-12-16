@@ -1207,7 +1207,20 @@ class MachXO2Lift:
                 for k0 in (0, 1):
                     k0p = self.bels_of(r0, c0).get(f"SLICE{sl0}.K{k0}") or {}
                     if k0p.get("FCI") is not None:
-                        ccu2_fci_roots.add(dsu.find(k0p["FCI"]))
+                        # FCI is read by the sum (F or Q used) or by FCO when the LUT4 can be 1 with
+                        # its unrouted inputs low; a chain-start half (INIT 0xF000, nothing used)
+                        # ignores the wired-in FCO of the previous tile's chain end (#225).
+                        i0 = pc.lut_init.get((r0, c0, sl0, str(k0)), "1" * 16)
+                        routed = [k0p.get(pn) is not None and connected(k0p[pn]) for pn in "ABCD"]
+                        live = any(i0[15 - m] == "1" for m in range(16)
+                                   if all(routed[bit] or not (m >> bit) & 1 for bit in range(4)))
+                        f0k, q0k = k0p.get("F"), (self.bels_of(r0, c0).get(f"SLICE{sl0}.FF{k0}") or {}).get("Q")
+                        if ff_d_source(e0, k0) != "F":      # D fed from M: Q does not read the sum
+                            q0k = None
+                        sum_used = any(x is not None and x in dsu.p and dsu.find(x) in d.used_roots
+                                       for x in (f0k, q0k))
+                        if k0 == 1 or live or sum_used:
+                            ccu2_fci_roots.add(dsu.find(k0p["FCI"]))
         enum_def = plc_enum_defaults(self.dbroot)   # missing enum key = bits.db default
 
         def internal_net(tag):
@@ -1493,6 +1506,21 @@ class MachXO2Lift:
                         })
                     else:
                         d_net = net_or(dkey, d_default)
+                        # Explicit all-0 INIT LUT on the F->DI path: the vendor kept the
+                        # register, so keep the LUT as a cell with an output net (#224).
+                        if (d_net == "1'b0" and d_default == "1'b0" and dkey is not None
+                                and ff_d_source(senum, j) == "F"
+                                and (r, c, f"DI{2 * 'ABCD'.index(sl) + j}") not in di_arc_sinks
+                                and (r, c, sl, str(j)) in pc.lut_init
+                                and set(pc.lut_init[(r, c, sl, str(j))]) == {"0"}
+                                and senum.get("MODE") not in ("DPRAM", "RAMW", "CCU2")
+                                and senum.get(f"REG{j}.REGSET", enum_def[f"SLICE{sl}.REG{j}.REGSET"]) == "RESET"):
+                            d_net = net_of(dkey)
+                            d.luts.append({
+                                "name": f"lut_r{r}c{c}_{sl}k{j}", "init": "0" * 16,
+                                "a": None, "b": None, "c": None, "d": None,
+                                "z": d_net, "z_used": True,
+                            })
                     # RESET register with D = constant 0 never changes; the vendor
                     # tool drops it, so a materialised one is a lost connection.
                     if (d_net == "1'b0" and d_fault is None and not m_tied0 and senum.get(
