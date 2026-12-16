@@ -268,13 +268,13 @@ def prepare(board_dir, label, config, work, log):
     board_dir = Path(board_dir)
     board_cfg = tomllib.loads((board_dir / "board.toml").read_text())
     work.mkdir(parents=True, exist_ok=True)
-    r = subprocess.run(["python3.15t", "verilog.py", "--bitstream", label, "--out",
+    import heavy_guard
+    r = heavy_guard.guarded(["python3.15t", "verilog.py", "--bitstream", label, "--out",
                         str(work / "rtl_gen.v"), "--top", board_cfg["board"]["top"],
                         "--header-note", str(board_dir / "verilog_header.txt"),
                         "--tb-out", str(work / "tb_gen.v")]
                        + (["--pll-fin", str(board_cfg["pll"]["fin_mhz"])] if board_cfg.get("pll", {}).get("fin_mhz") else []),
-                       cwd=str(REPO),
-                       capture_output=True, text=True)
+                       "verilog.py lift", log, cwd=str(REPO))  # #122, #236
     if r.returncode != 0:
         sys.exit(f"verilog.py failed:\n{r.stderr[-2000:]}")
     rtl = (work / "rtl_gen.v").read_text()

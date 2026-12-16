@@ -184,14 +184,13 @@ def main():
     if a.rtl_opt == "none":
         a.rtl_opt = ""
     if a.prim or a.rtl_opt:
-        import subprocess
         pv_path = work / ("lifted_prim.v" if a.prim else "lifted_rtl.v")
         cmd = [sys.executable, str(REPO / "verilog.py"), "--bitstream", a.label, "--top", cfg["board"]["top"],
                "--out", str(pv_path)]
         cmd += ["--prim-netlist"] if a.prim else ["--rtl-opt", a.rtl_opt]
         if cfg.get("pll", {}).get("fin_mhz"):
             cmd += ["--pll-fin", str(cfg["pll"]["fin_mhz"])]
-        r = subprocess.run(cmd, cwd=REPO, capture_output=True, text=True, timeout=300)
+        r = heavy_guard.guarded(cmd, "verilog.py lift", overall_s=300, cwd=REPO)  # #122, #236
         if r.returncode:
             log.error("verilog.py --prim-netlist failed: %s", r.stderr[-500:])
             return 1
@@ -199,7 +198,6 @@ def main():
     v = Path(a.verilog or REPO / "out" / f"{a.label}.v").read_text()
     pv = prep_verilog(v)
     if a.ghosts_as_inputs:
-        import subprocess
         (work / "yosys_in.v").write_text(v)       # with the EFB stub: yosys needs its port directions
         r = heavy_guard.guarded(["yosys", "-p", f"read_verilog -sv {work/'yosys_in.v'}; hierarchy -top "
                                  f"{cfg['board']['top']}; proc; check"], "yosys check")  # #122
