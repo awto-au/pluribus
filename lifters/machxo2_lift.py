@@ -990,9 +990,12 @@ class MachXO2Lift:
         from lifters import machxo2_cfgprims
         cfg0_loc = machxo2_cfgprims.tile_loc(pc, "CIB_CFG0") or (1, 4)
         efb_conns = self.load_efb_fixed_conns()
-        if not pc.efb_blocks:   # no 0x72 block (UFM-only EFB leaves none): keep only pads that feed nothing else (#223)
+        if not pc.efb_blocks:   # no 0x72 block (UFM-only EFB leaves none): input pads only, JQ unrouted or EFB inputs routed (#223, #228)
+            efb_used = any(k is not None and k in dsu.p for k in (
+                self.gkey(cfg0_loc[0], cfg0_loc[1], w) for w, _p, dr in efb_conns
+                if not self._EFB_PAD_WIRE.search(w)))   # an EFB input driven or an EFB output read: EFB present
             efb_conns = [x for x in efb_conns if not self._EFB_PAD_WIRE.search(x[0])
-                         or self._pad_feeds_only_hard_ip(dsu, pc, x[0], cfg0_loc)]
+                         or self._pad_feeds_only_hard_ip(dsu, pc, x[0], cfg0_loc, efb_used)]
         d.efb_resolved = self.apply_efb_fixed_conns(
             dsu, efb_conns, cfg_row=cfg0_loc[0], cfg_col=cfg0_loc[1]
         )
@@ -1735,8 +1738,9 @@ class MachXO2Lift:
 
     _PAD_IN_WIRE = re.compile(r"JPADDI([A-D])(?:_PIO)?$")
 
-    def _pad_feeds_only_hard_ip(self, dsu, pc, wire, cfg0_loc):
-        """True for an input-configured pad whose fabric JQ joint is unrouted: its only load is hard IP."""
+    def _pad_feeds_only_hard_ip(self, dsu, pc, wire, cfg0_loc, efb_used=False):
+        """True for an input-configured pad whose fabric JQ joint is unrouted (its only load is hard IP),
+        or, when a CFG arc drives an EFB input or reads an EFB output (EFB present), any input-configured pad (#228)."""
         m = self._PAD_IN_WIRE.search(wire)
         k = self.gkey(cfg0_loc[0], cfg0_loc[1], wire) if m else None
         if k is None:
@@ -1746,6 +1750,8 @@ class MachXO2Lift:
             return False
         if not str(pc.enums.get((row, col), {}).get(f"PIO{pio}.BASE_TYPE", "")).startswith("INPUT"):
             return False
+        if efb_used:
+            return True
         jq = self.pad_fabric_node(row, col, pio, "in")
         return jq is None or jq not in dsu.p
 
