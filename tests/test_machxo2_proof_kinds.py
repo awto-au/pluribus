@@ -61,6 +61,19 @@ def test_rule_needs_sample_evidence_else_unknown_and_inactive(conn):
     assert v.rule("pio-clamp-output-only") == "NOT_IN_BITSTREAM" and v.rule("pio-drive-fixed") is None
 
 
+def test_pair_rule_needs_proving_pair_evidence(conn):
+    # pair rules (#239): a sample row alone is no claim; a rule-pair row counts only when result.proves
+    _ev(conn, "corpus-sample", "pio-drive-fixed", {"rule": "pio-drive-fixed"})
+    _ev(conn, "twin-identity", "p1", {"pair": PK.RULE_PAIR, "rule": "pio-drive-fixed", "proves": False})
+    n, _u = PK.rebuild(conn, "c")
+    assert n == 0
+    _ev(conn, "twin-identity", "p2", {"pair": PK.RULE_PAIR, "rule": "pio-drive-fixed", "proves": True})
+    n, _u = PK.rebuild(conn, "c")
+    t, s, m = conn.execute(select(S.claims.c.tier, S.claims.c.status, S.claims.c.meaning)).one()
+    assert n == 1 and (t, s) == ("measured", "confirmed")
+    assert PK.Verdicts([("rule|pio-drive-fixed", m)]).rule("pio-drive-fixed") == "NOT_IN_BITSTREAM"
+
+
 def test_rebuild_is_idempotent_and_fingerprint_tracks_rows(conn):
     _ev(conn, "twin-identity", "f", {"pair": "attribute pair", "fields": ["HIP.DQSDLL.FIN"]})
     PK.rebuild(conn, "c")
@@ -73,5 +86,5 @@ def test_rebuild_is_idempotent_and_fingerprint_tracks_rows(conn):
 
 
 def test_closed_vocabulary_holds():
-    assert {t for (_f, _v, t, _p) in PK.RULES.values()} <= set(tiers.TIERS)
+    assert {r[2] for r in PK.RULES.values()} <= set(tiers.TIERS)
     assert PK.SPACE in tiers.SPACES

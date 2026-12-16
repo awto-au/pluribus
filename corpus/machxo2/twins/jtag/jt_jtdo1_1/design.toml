@@ -1,0 +1,3 @@
+top = "top"
+purpose = "rule pair specimen: JTAGF .JTDO1(vcc), .JTDO2(gnd) (#239)"
+profile = "twin"

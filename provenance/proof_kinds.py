@@ -11,8 +11,12 @@ twin-attr     twin-identity "attribute pair"                field|<Class.field>
 bank-vccio    twin-identity "bank VCCIO 2.5 vs 3.3"         vccio|<tile prefix>|<io_type>|<dir>
 pio-identity  bit-group (raw pad CRAM bits)                 pio|<tile type>|<letter>|<pad bits>|<bank VCCIO bits>  (tier statistical: pad bits only, no whole-bitstream twin)
 rule          corpus-sample (scorer-fired designs)          rule|<id>   (no sample = unknown, rule inactive)
-Tiers: twin proofs 'measured' (two Diamond builds, status confirmed); rules and pio-identity 'statistical' / 'pattern-predicted',
-status open (no one-knob pair; the closed tier vocabulary has no 'sampled': that is a coverage name for verified-by-sampling patterns).
+rule (pair)   twin-identity "rule pair", result.proves        rule|<id>   (RULES pair != None: only pair evidence makes the claim; no proving pair = unknown, rule inactive)
+Tiers: twin proofs and pair-backed rules 'measured' (two Diamond builds, status confirmed); sample-backed rules and pio-identity 'statistical' /
+'pattern-predicted', status open (no one-knob pair; the closed tier vocabulary has no 'sampled': that is a coverage name for verified-by-sampling patterns).
+Pair rules (#239): pair "identical" = the two builds differ only in the knob and their bits are identical -> verdict NOT_IN_BITSTREAM;
+pair "encoded" = the bits differ and our decode reports the knob's value on both builds -> verdict MATCH (the field is encoded and decoded).
+scripts/machxo2_rule_pairs.py computes result.proves from the pair; a rule with no pair-evidence has no claim and the scorer emits the plain verdict.
 """
 import hashlib
 import json
@@ -29,38 +33,38 @@ from provenance import tiers as T
 SPACE = "oracle-verdict"
 FAMILY, DEVICE = "machxo2", "LCMXO2-1200"
 LIVE = ("confirmed", "open", "oracle-verified", "verified-by-sampling")     # statuses the scorer honours (refuted/superseded/suspect are not)
+RULE_PAIR = "rule pair"
 PAIR = {"twin-cell": "cell vs twin (cells replaced by assign)", "twin-tie": "tie twin",
         "bank-vccio": "bank VCCIO 2.5 vs 3.3"}
 ATTR_PAIRS = ("EFB attribute pair", "attribute pair")
 
-# id -> (field, verdict the scorer emits, tier, premise).  Verdict is data the scorer reads, not hardcoded there.
+# id -> (field, verdict the scorer emits, tier, premise, pair).  Verdict is data the scorer reads, not hardcoded there.
+# pair: None = backed by corpus-sample rows (statistical); "identical" / "encoded" = backed only by proving "rule pair" evidence (#239).
 RULES = {
-    "pio-drive-fixed": ("PIO.DRIVE", "MATCH", "statistical",
-                        "Diamond reports a fixed DRIVE (HSTL18_I/SSTL18_I 8, PCI33 24) for pads whose bits do not vary with LPF DRIVE"),
+    "pio-drive-fixed": ("PIO.DRIVE", "NOT_IN_BITSTREAM", "measured",
+                        "Diamond reports a fixed DRIVE (HSTL18_I/SSTL18_I 8, PCI33 24) whatever the LPF DRIVE; LPF DRIVE 4 vs 16 builds are bit-identical", "identical"),
     "pio-drive-input-no-oe": ("PIO.DRIVE", "NOT_IN_BITSTREAM", "statistical",
-                              "INPUT_* pad with output enable clear: Diamond BIDIR with tri-state high carries no drive bits"),
-    "pio-drive-od16": ("PIO.DRIVE", "NOT_IN_BITSTREAM", "statistical",
-                       "DRIVE 16/24 with OPENDRAIN ON: Diamond emits OPENDRAIN ON and no drive bits"),
-    "pio-opendrain-off": ("PIO.OPENDRAIN", "MATCH", "pattern-predicted",
-                          "BASE_TYPE/DRIVE/PULLMODE share OFF's bits (bits.db), so OFF never decodes"),
+                              "INPUT_* pad with output enable clear: Diamond BIDIR with tri-state high carries no drive bits", None),
+    "pio-opendrain-off": ("PIO.OPENDRAIN", "MATCH", "measured",
+                          "output pad: OPENDRAIN ON vs OFF builds differ in bits and ON decodes ON; OFF is the absence of an ON code", "encoded"),
+    "pio-opendrain-input": ("PIO.OPENDRAIN", "NOT_IN_BITSTREAM", "measured",
+                            "input pad: OPENDRAIN ON vs OFF builds are bit-identical and Diamond reports OFF either way", "identical"),
     "pio-clamp-output-only": ("PIO.CLAMP", "NOT_IN_BITSTREAM", "statistical",
-                              "output-only pad: CLAMP ON/PCI leaves the CLAMP bit clear"),
+                              "output-only pad: CLAMP ON/PCI leaves the CLAMP bit clear", None),
     "pio-iotype-failsafe": ("PIO.IO_TYPE", "NOT_IN_BITSTREAM", "statistical",
-                            "hard-IP-owned pad (FAILSAFE_RCV only): no standard bits"),
-    "pio-dir-failsafe": ("PIO.dir", "MATCH", "statistical",
-                         "FAILSAFE_RCV alone = hard-IP-owned pad: Diamond reports BIDIR"),
+                            "hard-IP-owned pad (FAILSAFE_RCV only): no standard bits", None),
     "pio-dir-persistent": ("PIO.dir", "NOT_IN_BITSTREAM", "statistical",
-                           "sysCONFIG-owned pad (PERSISTENT=ON, no IO_TYPE): no PIO standard bits"),
+                           "sysCONFIG-owned pad (PERSISTENT=ON, no IO_TYPE): no PIO standard bits", None),
     "pio-odmux-persistent": ("PIO.ODMUX", "NOT_IN_BITSTREAM", "statistical",
-                             "sysCONFIG-owned pad without standard bits"),
-    "hip-jtag-tie-unrouted": ("HIP.JTAG.tie", "MATCH", "statistical",
-                              "JTDO1/2 tied 0: an input pin with no routed fabric net reads 0"),
+                             "sysCONFIG-owned pad without standard bits", None),
+    "hip-jtag-tie-unrouted": ("HIP.JTAG.tie", "NOT_IN_BITSTREAM", "measured",
+                              "JTDO1/2 tied 0 vs open: bit-identical builds; the tie 0 is an unconnected pin, not a bitstream value", "identical"),
     "clkprim-tsall-tied0": ("HIP.TSALL.present", "UNDECIDABLE", "statistical",
-                            "TSALL tied 0: TSALL.MODE stays NONE (F5B10 clear), same bits as no cell"),
+                            "TSALL tied 0: TSALL.MODE stays NONE (F5B10 clear), same bits as no cell", None),
     "clkprim-dcc-ce1": ("HIP.DCC.present", "UNDECIDABLE", "statistical",
-                        "DCCA CE=1: DCC<n>.MODE stays NONE, same bits as a promoted global clock with no cell"),
+                        "DCCA CE=1: DCC<n>.MODE stays NONE, same bits as a promoted global clock with no cell", None),
     "clkprim-eclksync-bridge-stop0": ("HIP.ECLKSYNC.present", "UNDECIDABLE", "statistical",
-                                      "ECLKSYNCA fed by ECLKBRIDGECS, STOP=0: no MODE bit, no ECLKI mux arc; ecs_sync == eclkbridgecs bit-for-bit"),
+                                      "ECLKSYNCA fed by ECLKBRIDGECS, STOP=0: no MODE bit, no ECLKI mux arc; ecs_sync == eclkbridgecs bit-for-bit", None),
 }
 
 
@@ -114,15 +118,19 @@ def derive(conn):
         add("pio-identity", x["subject_key"], {"verdict": "BIT_IDENTICAL", **{k: x[k] for k in (
             "tile_type", "letter", "pad_bits", "vccio_bits", "io_types", "dirs", "specimens")}, "scope": "pad bits only"},
             "statistical", r.id)
-    samples = {}
+    samples, proofs = {}, {}
     for r in _ev(conn, "corpus-sample"):
         samples.setdefault(r.result["rule"], []).append(r.id)
-    for rid, (fld, verdict, tier, premise) in RULES.items():
-        if rid in samples:
-            for ev in samples[rid]:
+    for r in _ev(conn, "twin-identity"):
+        if r.result.get("pair") == RULE_PAIR and r.result.get("proves"):
+            proofs.setdefault(r.result["rule"], []).append(r.id)
+    for rid, (fld, verdict, tier, premise, pair) in RULES.items():
+        evs = (proofs if pair else samples).get(rid)
+        if evs:
+            for ev in evs:
                 add("rule", f"rule|{rid}", {"verdict": verdict, "rule": rid, "field": fld, "premise": premise}, tier, ev)
         else:
-            unk.append(("rule", f"rule|{rid}", f"no corpus-sample evidence: {premise}"))
+            unk.append(("rule", f"rule|{rid}", f"no {'proving rule-pair' if pair else 'corpus-sample'} evidence: {premise}"))
     return list(out.values()), unk
 
 

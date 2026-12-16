@@ -96,6 +96,7 @@ corpus/machxo2/twins/*/*/*
 !corpus/machxo2/twins/*/*/design.toml
 !corpus/machxo2/twins/*/*/fuzz.v
 !corpus/machxo2/twins/*/*/fuzz.lpf
+!corpus/machxo2/twins/*/*/placement.lpf
 !corpus/machxo2/constructs/
 corpus/machxo2/constructs/*/*
 !corpus/machxo2/constructs/*/src/

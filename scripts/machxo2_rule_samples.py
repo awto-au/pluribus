@@ -22,16 +22,15 @@ from provenance import proof_kinds as PK  # noqa: E402
 LOG = REPO / "tmp/logs/machxo2_rule_samples.log"
 # rule -> (field, predicate on a field record); the record shapes are those machxo2_oracle_fields emits
 MATCHERS = {
-    "pio-drive-fixed": ("PIO.DRIVE", lambda r: r["verdict"] == "MATCH" and r["pluribus"] == "(fixed by IO_TYPE)"),
+    "pio-drive-fixed": ("PIO.DRIVE", lambda r: r["pluribus"] == "(fixed by IO_TYPE)"),
     "pio-drive-input-no-oe": ("PIO.DRIVE", lambda r: r["verdict"] == "NOT_IN_BITSTREAM" and str(r["pluribus"]).startswith("INPUT_")),
-    "pio-drive-od16": ("PIO.DRIVE", lambda r: r["verdict"] == "NOT_IN_BITSTREAM" and r["pluribus"] == "(encoded as OPENDRAIN ON)"),
     "pio-opendrain-off": ("PIO.OPENDRAIN", lambda r: r["verdict"] == "MATCH" and r["pluribus"] == "(no ON option decoded)"),
+    "pio-opendrain-input": ("PIO.OPENDRAIN", lambda r: r["verdict"] == "NOT_IN_BITSTREAM" and r["pluribus"] == "(no ON option decoded)"),
     "pio-clamp-output-only": ("PIO.CLAMP", lambda r: r["verdict"] == "NOT_IN_BITSTREAM"),
     "pio-iotype-failsafe": ("PIO.IO_TYPE", lambda r: r["verdict"] == "NOT_IN_BITSTREAM"),
-    "pio-dir-failsafe": ("PIO.dir", lambda r: r["verdict"] == "MATCH" and r["pluribus"] == "FAILSAFE_RCV"),
     "pio-dir-persistent": ("PIO.dir", lambda r: r["verdict"] == "NOT_IN_BITSTREAM"),
     "pio-odmux-persistent": ("PIO.ODMUX", lambda r: r["verdict"] == "NOT_IN_BITSTREAM"),
-    "hip-jtag-tie-unrouted": ("HIP.JTAG.tie", lambda r: r["verdict"] == "MATCH"),
+    "hip-jtag-tie-unrouted": ("HIP.JTAG.tie", lambda r: r["pluribus"] == r["diamond"].split("=")[0] + "=net:None" and r["diamond"].endswith("=0")),
     "clkprim-tsall-tied0": ("HIP.TSALL.present", lambda r: r["verdict"] == "UNDECIDABLE"),
     "clkprim-dcc-ce1": ("HIP.DCC.present", lambda r: r["verdict"] == "UNDECIDABLE"),
     "clkprim-eclksync-bridge-stop0": ("HIP.ECLKSYNC.present",

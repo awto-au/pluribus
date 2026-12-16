@@ -61,7 +61,9 @@ def test_pci33_drive_fixed_and_rule_claims(oracle_verdicts):
     import machxo2_oracle_fields as XF
     assert XF._FIXED_DRIVE["OUTPUT_PCI33"] == "24"
     assert XF.R("pio-clamp-output-only") == "NOT_IN_BITSTREAM"
-    assert XF.R("pio-drive-fixed") == "MATCH"
+    assert XF.R("pio-drive-fixed") == "NOT_IN_BITSTREAM"       # LPF DRIVE 4 vs 16 bit-identical (#239)
+    assert XF.R("pio-opendrain-off") == "MATCH" and XF.R("pio-opendrain-input") == "NOT_IN_BITSTREAM"
+    assert XF.R("pio-dir-failsafe") is None and XF.R("pio-drive-od16") is None      # retired: no pair
 
 
 @pytest.mark.parametrize("tile,letter,types", [("PIC_B0", "C", {"MIPI", "LVCMOS33"}), ("PIC_L0", "A", {"SSTL25_I", "LVCMOS33"})])
