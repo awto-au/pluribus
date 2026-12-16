@@ -191,8 +191,9 @@ def apply_overrides(tt, family, tiletype, bitgroup):
 # Dedicated pad -> PLL reference feeds the tile DB lacks: {device: [((col,row,wire), (col,row,wire))]}.
 # Pad A of col 11 reaches PLL JREFCLK5 (Diamond: R0C12_JDIA -> R1C2_JREFCLK5, 1,083 designs, #109).
 # JQ0 (the pad's only source, mux S1_JQ0 <- JDIA) stands in for JDIA, which is no DSU node.
+# Pad C of row 2 col 0 (L_GPLLT_IN) reaches PLL JREFCLK3 (Diamond: R2C0_JDIC -> R1C2_JREFCLK3, coverage9 sec_*, #221).
 DEVICE_LINKS = {
-    "LCMXO2-1200": [((11, 1, "JQ0"), (1, 1, "JREFCLK5"))],
+    "LCMXO2-1200": [((11, 1, "JQ0"), (1, 1, "JREFCLK5")), ((0, 2, "JQ2"), (1, 1, "JREFCLK3"))],
 }
 
 # Hard-wired DLLDEL CLKI pad, absent from the tile DB for bottom/top DLLDELs (#212).
