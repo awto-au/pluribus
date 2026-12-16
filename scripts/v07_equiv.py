@@ -202,7 +202,7 @@ def cut(src, label):
         ports.append(f"    input  wire ext_{m.group(1)}")
         return (f"    assign {m.group(1)} = {m.group(2)} ? {m.group(3)} : ext_{m.group(1)};\n"
                 f"    assign oe_{m.group(1)} = {m.group(2)};")
-    out = re.sub(r"^    assign (\w+) = (\w+) \? ([^:;]+?) : 1'bz;[^\n]*", _ts, out, flags=re.M)
+    out = re.sub(r"^    assign (\w+) = (~?\w+(?:\[\d+\])?) \? ([^:;]+?) : 1'bz;[^\n]*", _ts, out, flags=re.M)
     for _t, _n, _p, _c, (a, b) in sorted(insts, key=lambda x: -x[4][0]):
         out = out[:a] + out[b:]
     # drop every blackbox stub + the EFB behavioural template: models/removed instances replace them

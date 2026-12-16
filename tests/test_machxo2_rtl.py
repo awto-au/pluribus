@@ -132,9 +132,81 @@ def test_end_to_end_equivalence_on_synthetic_netlist(tmp_path):
     assert st["counters"] == 1
     assert any(c.kind in ("compare", "sub") for c in chains) or st["chains"] >= 2
     assert "localparam" not in body
-    eq = ms.check_equiv(NETLIST, body, tmp_path, "t_equiv")
+    eq = ms.check_equiv(NETLIST, body, tmp_path, "t_equiv", vecs=ms.vec_list(st))
     assert eq["all_proven"], eq
     # negative control: a mutated copy must be rejected
     bad = body.replace("assign y =", "assign y = ~").replace("assign y = ~", "assign y = ~", 1)
     ctl = ms.check_equiv(NETLIST, bad, tmp_path, "t_ctl")
     assert not ctl["all_proven"]
+
+
+NETLIST_VEC = """module aw2 (
+    input  wire clk,
+    input  wire x,
+    input  wire y,
+    input  wire l0,
+    input  wire l1,
+    output wire o,
+    output wire q
+);
+    wire n1, n2;
+    reg f0 = 1'b0;
+    reg f1 = 1'b1;
+    reg p0 = 1'b0;
+    reg p1 = 1'b0;
+    reg c0 = 1'b0;
+    reg c1 = 1'b0;
+    assign n1 = f1 ^ x;
+    assign n2 = ~f0 & y;
+    assign o = f0 & c1;
+    assign q = c0;
+    always @(posedge clk) begin
+        f0 <= n1;
+        f1 <= n2;
+        p0 <= l0;
+        p1 <= l1;
+        c0 <= p0;
+        c1 <= p1;
+    end
+endmodule
+"""
+VEC_WORDS = {"f0": (0, 2), "f1": (0, 2)}
+VEC_LANES = [("spi_lane", ["p0", "p1"])]
+
+
+def test_vector_map_uses_and_concat_merge():
+    vm = m._VecMap([dict(name="v", kind="cnt", bits=["a", "b", "c"])])
+    assert vm.line("    {c, b, a} <= {c, b, x};  // keep a") == "    v <= {v[2:1], x};  // keep a"
+    assert vm.line("    assign y = b & z;") == "    assign y = v[1] & z;"
+    assert vm.line("    assign y = ab & z;") == "    assign y = ab & z;"
+
+
+def test_lane_copy_and_fsm_extraction():
+    body, st, _ = m.emit(NETLIST_VEC, words=VEC_WORDS, lanes=VEC_LANES)
+    kinds = {v["name"]: v["kind"] for v in st["vectors"]}
+    assert kinds == {"spi_lane": "spi", "w_c0": "copy"}
+    assert "reg [1:0] spi_lane" in body and "w_c0 <= spi_lane;" in body
+    (fs,) = st["fsms"]
+    assert fs["bits"] == ["f0", "f1"] and fs["init_state"] == 2
+    assert "case (fsm_f0)" in body and body.count(": begin") + body.count(": ;") == 4
+    # y free, x free: from 2'b10 the machine can reach every state
+    assert fs["reachable"] == [0, 1, 2, 3]
+    # without words / lanes nothing is vectorised or extracted
+    body0, st0, _ = m.emit(NETLIST_VEC)
+    assert not st0["vectors"] and not st0["fsms"] and "case" not in body0
+
+
+def test_vector_and_fsm_output_proven_and_control_detected(tmp_path):
+    if shutil.which("yosys") is None:
+        pytest.skip("yosys not installed")
+    import machxo2_simplify as ms
+    body, st, _ = m.emit(NETLIST_VEC, words=VEC_WORDS, lanes=VEC_LANES)
+    vecs = ms.vec_list(st)
+    assert ms.check_equiv(NETLIST_VEC, body, tmp_path, "t_vec", vecs=vecs)["all_proven"]
+    # wrong bit index inside a vector must be rejected
+    bad = body.replace("assign o = fsm_f0[0] & w_c0[1];", "assign o = fsm_f0[0] & w_c0[0];")
+    assert bad != body
+    assert not ms.check_equiv(NETLIST_VEC, bad, tmp_path, "t_vec_bad", vecs=vecs)["all_proven"]
+    # one wrong FSM arm must be rejected
+    bad2 = body.replace("case (fsm_f0)\n", "case (fsm_f0)\n            2'd3: fsm_f0[1] <= 1'b1;\n", 1)
+    assert not ms.check_equiv(NETLIST_VEC, bad2, tmp_path, "t_fsm_bad", vecs=vecs)["all_proven"]

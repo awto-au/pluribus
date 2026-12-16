@@ -40,6 +40,34 @@ YOSYS_STALL_S = 60          # no output for 60 s = hung (shared-box rule)
 YOSYS_OVERALL_S = 900       # backstop, ~3x measured cold run
 
 
+def spi_lanes(label, regs):
+    """[(vector name, [reg LSB first])] for every complete 8-bit byte lane of spi_registers.bit_fields ff_level evidence.
+
+    Bit order = the register bit number from the table; lanes sharing the same FFs (REG 0x00/0x01 staging) collapse."""
+    import db
+    from sqlalchemy import text
+    with db.engine().connect() as c:
+        rows = c.execute(text("SELECT r.name, r.bit_fields FROM spi_registers r JOIN bitstreams b ON b.id=r.bitstream "
+                              "WHERE b.label=:l ORDER BY r.address"), dict(l=label)).fetchall()
+    lanes, seen = [], set()
+    for name, bf in rows:
+        bf = json.loads(bf) if isinstance(bf, str) else bf
+        by_byte = {}
+        for fld in bf or []:
+            for ex in fld.get("expect", []):
+                if ex.get("kind") == "ff_level":
+                    for bit, ff in ex["ffs"].items():
+                        by_byte.setdefault(fld.get("byte", 0), {})[int(bit)] = ff
+        for byte, m in sorted(by_byte.items()):
+            qs = [("spec_" + m[b]) if ("spec_" + m[b]) in regs else m[b] for b in range(8) if b in m]
+            if len(qs) != 8 or any(q not in regs for q in qs) or tuple(qs) in seen:
+                continue
+            seen.add(tuple(qs))
+            fld = next((f["name"] for f in bf if f.get("byte", 0) == byte and "name" in f), "") if len(by_byte) > 1 else ""
+            lanes.append(("spi_" + re.sub(r"\W+", "_", f"{name}_{fld}".strip("_")).lower(), qs))
+    return lanes
+
+
 def find_raw(label, raw):
     if raw:
         return Path(raw)
@@ -95,19 +123,35 @@ equiv_status
 """
 
 
-def cut_pair(raw_text, simp_text, work):
+def vec_list(st):
+    """Word vectors + FSM state vectors of an emit() stats dict, for the gold-side name wrappers."""
+    return list(st["vectors"]) + [dict(name=f["name"], bits=f["bits"]) for f in st["fsms"]]
+
+
+def gold_vectors(a, vecs):
+    """Gold-side read-only wrappers `wire [n:0] v = {bits}` so each vector of the output is name-matched against the
+    scalar registers it was built from (the output file itself is proven as written)."""
+    if not vecs:
+        return a
+    i = a.index("endmodule", a.index("module aw2"))
+    w = "".join(f"  wire [{len(v['bits']) - 1}:0] {v['name']} = {{{', '.join(reversed(v['bits']))}}};\n" for v in vecs)
+    return a[:i] + w + a[i:]
+
+
+def cut_pair(raw_text, simp_text, work, vecs=None):
     import v07_equiv as ve
     a, _ = ve.cut(raw_text, "raw")
     b, _ = ve.cut(simp_text, "simplified")
     a, b = (t.replace("module aw2 (\n,\n", "module aw2 (\n", 1) for t in (a, b))   # design without hard IP
+    a = gold_vectors(a, vecs)
     (work / "raw_cut.v").write_text(a)
     (work / "simp_cut.v").write_text(b)
     return work / "raw_cut.v", work / "simp_cut.v"
 
 
-def check_equiv(raw_text, simp_text, work, tag="equiv"):
+def check_equiv(raw_text, simp_text, work, tag="equiv", vecs=None):
     """-> dict(total, proven, unproven[list of names]) from yosys equiv_status."""
-    ga, gb = cut_pair(raw_text, simp_text, work)
+    ga, gb = cut_pair(raw_text, simp_text, work, vecs)
     rc, out = run_yosys(EQUIV_YS.format(gold=ga, gate=gb, work=work), tag, work)
     m = re.search(r"Found (\d+) \$equiv cells in eq:\s*\n\s*Of those cells (\d+) are proven and (\d+) are unproven", out) \
         or re.search(r"Found (\d+) \$equiv cells.*?(\d+) are proven.*?(\d+) are unproven", out, re.S)
@@ -158,8 +202,12 @@ def metrics(text):
             alw += 1
     code = [l for l in body if l.strip() and not l.strip().startswith("//")]
     n = text.count("\n") + 1
+    regs = [(m.group(1), m.group(2)) for m in re.finditer(r"^\s+reg (\[(\d+):0\] )?\w+", text, re.M)]
+    vec_regs = [int(w) + 1 for _, w in regs if w]
     return dict(lines=n, code_lines=len(code), assigns=a, primitive_instances=inst, always_blocks=alw,
-                localparam_luts=sum(1 for l in body if "localparam [15:0]" in l))
+                localparam_luts=sum(1 for l in body if "localparam [15:0]" in l),
+                scalar_regs=len(regs) - len(vec_regs), vector_regs=len(vec_regs), vector_reg_bits=sum(vec_regs),
+                case_blocks=sum(1 for l in body if re.match(r"\s+case \(", l)))
 
 
 SURVEY = [
@@ -241,6 +289,7 @@ def main():
     ap.add_argument("--no-formal", action="store_true")
     ap.add_argument("--control", action="store_true", help="also prove a mutated copy is rejected")
     ap.add_argument("--survey", action="store_true", help="stock-yosys pass survey on raw and simplified (cut) netlists")
+    ap.add_argument("--no-lanes", action="store_true", help="skip spi_registers bit-order lanes (no DB)")
     ap.add_argument("--no-inline", action="store_true")
     ap.add_argument("--words", help="json list of FF word groups (HAL DANA, names with a _reg suffix)")
     a = ap.parse_args()
@@ -262,19 +311,23 @@ def main():
         rep["word_groups"] = len(set(v[0] for v in words.values()))
         rep["word_feedback_candidates"] = [dict(word=w, bits=b, self_feeding_bits=h) for w, b, h in rtl.word_feedback(raw, words)]
         log.info("word groups %d; self-feeding (state/counter/shift candidates) %d", rep["word_groups"], len(rep["word_feedback_candidates"]))
+    regs = set(re.findall(r"^    reg (\w+)", raw, re.M))
+    lanes = [] if a.no_lanes else spi_lanes(a.label, regs)
+    rep["spi_lanes"] = [dict(name=n, bits=q) for n, q in lanes]
+    log.info("spi lanes %d", len(lanes))
     # try progressively fewer transforms until the proof is complete
-    ladder = [dict(), dict(do_inline=False), dict(do_inline=False, do_ccu=False), dict(do_inline=False, do_ccu=False, do_alias=False)]
+    ladder = [dict(), dict(vectors=False), dict(vectors=False, do_inline=False), dict(do_inline=False, do_ccu=False), dict(do_inline=False, do_ccu=False, do_alias=False)]
     if a.no_inline:
         ladder = ladder[1:]
     chosen = None
     for opts in ladder:
         t0 = time.monotonic()
-        body, st, chains = rtl.emit(raw, words=words, **opts)
+        body, st, chains = rtl.emit(raw, words=words, lanes=lanes, **opts)
         log.info("emit %s: %d lines in %.1f s; %s", opts or "all transforms", st["out_lines"], time.monotonic() - t0, st)
         if a.no_formal:
             chosen = (opts, body, st, chains, None)
             break
-        eq = check_equiv(raw, body, work)
+        eq = check_equiv(raw, body, work, vecs=vec_list(st))
         log.info("equiv %s: %s", opts or "all", {k: v for k, v in eq.items() if k != "unproven"})
         if eq["all_proven"]:
             chosen = (opts, body, st, chains, eq)
@@ -299,12 +352,16 @@ def main():
         rep["naming"] = naming
     rep.update(transforms=opts or "all", emit_stats=st, out_metrics=metrics(body), equiv=eq,
                chains=[dict(kind=c.kind, bits=c.width) for c in chains])
+    rep["word_vectors"] = dict(vectors=len(st["vectors"]), bits=st["vector_bits"],
+                               by_kind={k: sum(1 for v in st["vectors"] if v["kind"] == k)
+                                        for k in sorted({v["kind"] for v in st["vectors"]})})
+    rep["fsms"] = st["fsms"]
     if eq:
         rep["per_output"] = {"proven": eq["proven"], "undecided": eq["n_unproven"], "diverges": 0,
                              "total": eq["total"]}
     if a.control and not a.no_formal:
         bad = mutate(body)
-        ctl = check_equiv(raw, bad, work, "control")
+        ctl = check_equiv(raw, bad, work, "control", vecs=vec_list(st))
         rep["negative_control"] = dict(detected=not ctl["all_proven"], unproven=ctl["unproven"][:5])
         log.info("negative control detected: %s", rep["negative_control"])
     if a.survey:
