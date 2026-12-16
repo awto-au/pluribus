@@ -22,6 +22,44 @@ _ZERO_PINS = re.compile(r"^(DI[AB]\d+|AD[AB]\d+|RST[AB]|WE[AB])$")
 _cache = {}
 
 
+def pdpw_pin(pin):
+    """DP8KC hardware pin (A = write, B = read) -> PDPW8KC port name, or None if fixed in the wrapper."""
+    m = re.fullmatch(r"(DI|AD)([AB])(\d+)", pin)
+    if m:
+        kind, side, i = m.group(1), m.group(2), int(m.group(3))
+        if kind == "DI":
+            return f"DI{i + (0 if side == 'A' else 9)}"
+        if side == "A":
+            return {0: "BE0", 1: "BE1"}.get(i) or (f"ADW{i - 4}" if i >= 4 else None)
+        return f"ADR{i}"
+    m = re.fullmatch(r"DO([AB])(\d+)", pin)
+    if m:
+        return f"DO{int(m.group(2)) + (9 if m.group(1) == 'A' else 0)}"
+    return {"CEA": "CEW", "CLKA": "CLKW", "CSA0": "CSW0", "CSA1": "CSW1", "CSA2": "CSW2",
+            "CEB": "CER", "OCEB": "OCER", "CLKB": "CLKR", "CSB0": "CSR0", "CSB1": "CSR1",
+            "CSB2": "CSR2", "RSTB": "RST"}.get(pin)
+
+
+def sp_pin(pin):
+    """DP8KC hardware pin -> SP8KC port name (single port = the A side), None for B-side pins."""
+    m = re.fullmatch(r"(DI|AD|DO|CS)A(\d+)", pin)
+    if m:
+        return f"{m.group(1)}{m.group(2)}"
+    m = re.fullmatch(r"(CE|OCE|WE|RST|CLK)A", pin)
+    return m.group(1) if m else None
+
+
+def prim_pin_map(mode):
+    """{vendor primitive pin: DP8KC hardware pin} for a Diamond EBR MODE (DP8KC identity); FIFO8KB unmapped."""
+    names = {"PDPW8KC": pdpw_pin, "SP8KC": sp_pin}.get(mode)
+    if names is None:
+        return {}
+    hw = [f"{k}{s}{i}" for k in ("DI", "AD", "DO") for s in "AB" for i in range(13)]
+    hw += [f"{k}{s}{i}" for k in ("CS",) for s in "AB" for i in range(3)]
+    hw += [f"{k}{s}" for k in ("CE", "OCE", "WE", "RST", "CLK") for s in "AB"]
+    return {names(h): h for h in hw if names(h)}
+
+
 def pin_table(dbroot, family, tiletype):
     """({input pin: (col offset, wire)}, {output pin: (col offset, wire)}) from bits.db."""
     key = (str(dbroot), family, tiletype)
@@ -139,7 +177,9 @@ def blocks(pc, lift, resolve, dbroot, family="MachXO2"):
                 elif v == "INV":
                     inv = True
             elif pin in _CE_PINS:
-                inv = pc.enums.get((r, c0 + off), {}).get(f"EBR.{pin}MUX", pin) == "INV"
+                # FIFO8KB: ORE feeds OCEA and OCEB through one wire, both muxes sit in OCEB's CIB tile (f_ore1 twin)
+                moff = ins["OCEB"][0] if kind == "FIFO8KB" and pin in ("OCEA", "OCEB") and "OCEB" in ins else off
+                inv = pc.enums.get((r, c0 + moff), {}).get(f"EBR.{pin}MUX", pin) == "INV"
                 if net is None:
                     const, inv = int(not inv), False
             if const is None and net is None and _ZERO_PINS.match(pin):
@@ -152,7 +192,26 @@ def blocks(pc, lift, resolve, dbroot, family="MachXO2"):
             if pin in _FLAG_PINS and kind != "FIFO8KB":     # flags exist only in FIFO mode
                 continue
             pins[pin] = {"dir": "out", "net": resolve(r, c0 + off, wire), "inv": False, "const": None}
+        if kind == "FIFO8KB":       # FULLI / EMPTYI = CSDECODE_A / _B bit 2 (no decode parameter: the word is the tie)
+            for pin, w in (("FULLI", "A"), ("EMPTYI", "B")):
+                pins[pin] = {"dir": "in", "net": None, "inv": False,
+                             "const": int(wd1.get(f"EBR.CSDECODE_{w}", "111")[2])}
         wid_s = wd1.get("EBR.WID")
         out.append({"block": f"R{r}C{c1}", "wid": int(wid_s, 2) if wid_s else 0, "prim": kind,
                     "params": params, "pins": pins, "not_lifted": nl})
     return out
+
+
+# FIFO8KB port -> DP8KC hardware pins, from the Diamond tie twins (scripts/machxo2_tie_twins.py f_*, #204): WE tied 1 clears
+# CEAMUX INV, RE CEBMUX, ORE both OCEA/OCEBMUX, RST RSTAMUX, RPRST RSTBMUX; CSW/CSR set CSDECODE_A/B bits 0/1;
+# FULLI / EMPTYI are CSDECODE_A / CSDECODE_B bit 2 (FULLIMUX shares the bit); DI0-8 -> DIA0-8, DI9-17 -> DIB0-8.
+FIFO_TIE_HW = {"WE": ("CEA",), "RE": ("CEB",), "ORE": ("OCEA", "OCEB"), "RST": ("RSTA",), "RPRST": ("RSTB",)}
+
+
+def fifo_tie_hw(name):
+    """Hardware pins carrying FIFO8KB port `name` tie, or None (CS / FULLI / EMPTYI are handled by the caller)."""
+    m = re.fullmatch(r"DI(\d+)", name)
+    if m:
+        i = int(m.group(1))
+        return (f"DIA{i}",) if i < 9 else (f"DIB{i - 9}",)
+    return FIFO_TIE_HW.get(name)

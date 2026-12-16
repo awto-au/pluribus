@@ -31,6 +31,7 @@ MAIN = Path("/mnt/2tb/git/pluribus")
 PROOFS = REPO / "tests" / "baselines" / "machxo2_tie_twin_proofs.json"
 EBR_BASE = MAIN / "corpus/machxo2/constructs/dp8kc_vnd_1"
 CCU_BASE = MAIN / "corpus/machxo2/constructs/adder_vnd_1"
+FIFO_BASE = MAIN / "diamond-fuzz/targets/fifo8kb_x18"      # fuzz.v only: wrapped as a constructs-style project
 CE = ["CEA", "OCEA", "CEB", "OCEB"]
 CS = ["CSA0", "CSA1", "CSA2", "CSB0", "CSB1", "CSB2"]
 RST = ["RSTA", "RSTB"]
@@ -60,6 +61,15 @@ VARIANTS = {
     "e_ad0_1": (EBR_BASE, {p: "1'b1" for p in AD0}),
     "e_ad0_0": (EBR_BASE, {p: "1'b0" for p in AD0}),
     "e_ad0_open": (EBR_BASE, {p: None for p in AD0}),
+    # FIFO8KB port -> DP8KC hardware pin: each control tied 1 vs the all-0 base (#204)
+    "f_base": (FIFO_BASE, {}),
+    **{f"f_{p.lower()}1": (FIFO_BASE, {p: "1'b1"}) for p in
+       ("WE", "RE", "ORE", "RST", "RPRST", "FULLI", "EMPTYI", "CSW0", "CSW1", "CSR0", "CSR1", "DI0", "DI9")},
+    # CSW0 tied 1 + CSDECODE_W 00 vs CSW0 tied 0 + CSDECODE_W 10/01: same effective decode?
+    "f_csw0_dec10": (FIFO_BASE, {"#CSDECODE_W": "0b10"}),
+    "f_csw0_dec01": (FIFO_BASE, {"#CSDECODE_W": "0b01"}),
+    "f_csr0_dec01": (FIFO_BASE, {"#CSDECODE_R": "0b01"}),
+    "f_csr1_dec10": (FIFO_BASE, {"#CSDECODE_R": "0b10"}),
     "c_base": (CCU_BASE, {}),
     "c_c0_1": (CCU_BASE, {"C0": "1'b1"}),
     "c_d0_1": (CCU_BASE, {"D0": "1'b1"}),
@@ -76,6 +86,10 @@ PAIRS = [
     ("e_ce0", "e_ceopen", "EBR.CE", "CE/OCE tied 0 == CE/OCE open (both CEMUX/OCEMUX INV)"),
     ("e_rst1", "e_base", "EBR.RST", "RST tied 1 differs from RST tied 0 only in RSTMUX INV (expected: NOT identical)"),
     ("e_wea1", "e_wea0", "EBR.WE", "WEA tied 1 differs from WEA tied 0 only in WEAMUX INV (expected: NOT identical)"),
+    ("f_csw11", "f_csw0_dec10", "EBR.CS.FIFO8KB", "CS tied 1 + CSDECODE_W 0b00 == CS tied 0 + CSDECODE_W 0b10 (FIFO8KB CSW1)"),
+    ("f_csw01", "f_csw0_dec01", "EBR.CS.FIFO8KB", "CS tied 1 + CSDECODE_W 0b00 == CS tied 0 + CSDECODE_W 0b01 (FIFO8KB CSW0, other bit order)"),
+    ("f_csr01", "f_csr0_dec01", "EBR.CS.FIFO8KB", "CS tied 1 + CSDECODE_R 0b00 == CS tied 0 + CSDECODE_R 0b01 (FIFO8KB CSR0)"),
+    ("f_csr11", "f_csr1_dec10", "EBR.CS.FIFO8KB", "CS tied 1 + CSDECODE_R 0b00 == CS tied 0 + CSDECODE_R 0b10 (FIFO8KB CSR1)"),
     ("e_csopen", "e_base", "EBR.CS", "CS open == CS tied 0"),
     ("e_rstopen", "e_base", "EBR.RST", "RST open == RST tied 0"),
     ("e_webopen", "e_base", "EBR.WE", "WEB open == WEB tied 0"),
@@ -85,7 +99,7 @@ PAIRS = [
     ("c_c1d1_open", "c_base", "CCU2", "CCU2 C1/D1 open == tied 0"),
     ("c_a1b1_open", "c_base", "CCU2", "CCU2 A1/B1 open == tied 0"),
 ]
-BASE_OF = {n: ("e_base" if n.startswith("e_") else "c_base") for n in VARIANTS}
+BASE_OF = {n: n[0] + "_base" for n in VARIANTS}
 
 
 def log(msg):
@@ -128,10 +142,18 @@ def build(name, rebuild):
         shutil.rmtree(w)
     if not w.exists():
         (w / "src").mkdir(parents=True)
-        for f in ("fuzz.ldf", "fuzz.lpf", "fuzz1.sty", "run.tcl"):
+        top = src / "src" / "top.v"
+        if top.exists():
+            files = ("fuzz.ldf", "fuzz.lpf", "fuzz1.sty", "run.tcl")
+        else:       # a bare target (fuzz.v + lpf): borrow the constructs project scripts
+            top, files = src / "fuzz.v", ()
+            for f in ("fuzz1.sty", "run.tcl"):
+                shutil.copy(EBR_BASE / f, w / f)
+            shutil.copy(src / "fuzz.lpf", w / "fuzz.lpf")
+        for f in files:
             if (src / f).exists():
                 shutil.copy(src / f, w / f)
-        (w / "src" / "top.v").write_text(rewrite((src / "src" / "top.v").read_text(), edits))
+        (w / "src" / "top.v").write_text(rewrite(top.read_text(), edits))
     bit = w / "impl1" / "fuzz_impl1.bit"
     if not bit.exists():
         ok, el, detail = efb_oracle.run_diamond(w, _L)
@@ -151,6 +173,7 @@ def build(name, rebuild):
         cfg = c["config"]
         if c["site"] and c["site"].startswith("EBR"):
             f = P.config_fields(cfg)
+            ties["pins:" + c["site"]] = sorted(c["pins"])
             mode = f.get("MODE")
             if mode and mode != "#OFF":
                 ties.update({p: v for p, v in XF.segs(f.get(mode, ""))[2].items()})
@@ -197,10 +220,13 @@ def pair_identity(x, y):
 
 def record(pairs):
     rows = [p for p in pairs if p["bits_identical"] and p["config_identical"]]
+    old = json.loads(PROOFS.read_text())["proofs"] if PROOFS.exists() else []
+    keep = [r for r in old if (r["a"], r["b"], r["class"]) not in {(p["a"], p["b"], p["class"]) for p in rows}]
+    rows = keep + [{**p, "date": "2026-12-16"} for p in rows]
     PROOFS.parent.mkdir(exist_ok=True)
     PROOFS.write_text(json.dumps({"_doc": "scripts/machxo2_tie_twins.py --record; a row = two Diamond builds, "
                                   "byte-identical .bit payload; read by machxo2_oracle_fields.py (#219)",
-                                  "proofs": [{**p, "date": "2026-12-16"} for p in rows]}, indent=1) + "\n")
+                                  "proofs": rows}, indent=1) + "\n")
     log(f"recorded {len(rows)} proof rows -> {PROOFS}")
 
 

@@ -2432,22 +2432,7 @@ _EBR_PARAM_DEFAULTS = {
 _ZERO_INIT = "0x" + "0" * 80
 
 
-def _pdpw_pin(pin):
-    """DP8KC hardware pin (A = write, B = read) -> PDPW8KC port name, or None if fixed in the wrapper."""
-    m = re.fullmatch(r"(DI|AD)([AB])(\d+)", pin)
-    if m:
-        kind, side, i = m.group(1), m.group(2), int(m.group(3))
-        if kind == "DI":
-            return f"DI{i + (0 if side == 'A' else 9)}"
-        if side == "A":
-            return {0: "BE0", 1: "BE1"}.get(i) or (f"ADW{i - 4}" if i >= 4 else None)
-        return f"ADR{i}"
-    m = re.fullmatch(r"DO([AB])(\d+)", pin)
-    if m:
-        return f"DO{int(m.group(2)) + (9 if m.group(1) == 'A' else 0)}"
-    return {"CEA": "CEW", "CLKA": "CLKW", "CSA0": "CSW0", "CSA1": "CSW1", "CSA2": "CSW2",
-            "CEB": "CER", "OCEB": "OCER", "CLKB": "CLKR", "CSB0": "CSR0", "CSB1": "CSR1",
-            "CSB2": "CSR2", "RSTB": "RST"}.get(pin)
+from lifters.machxo2_ebr import pdpw_pin as _pdpw_pin  # noqa: E402
 
 
 def _ebr_tie(pin, params):
