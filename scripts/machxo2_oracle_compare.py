@@ -636,23 +636,32 @@ def twin_proven_verdict(v, set_name, target, net, merged, n_roots, proofs):
     return v
 
 
-def compare_target(target, targets_dir, out_root):
+def atomic_write(path, text):
+    """temp + rename in the same dir: a concurrent reader never sees a partial file (#242)."""
+    tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
+    with open(tmp, "w") as fh:
+        fh.write(text)
+    os.replace(tmp, path)
+
+
+def compare_target(target, targets_dir, out_root, result_root=None):
     PH = _Phases()
     C = ctx()
     L = C.L
     PH.mark("ctx")
-    od = os.path.join(out_root, target)
+    od = os.path.join(out_root, target)          # inputs: oracle.json
+    rd = os.path.join(result_root or out_root, target)   # outputs: decoded.config, compare.json (private per run for the gate, #242)
+    os.makedirs(rd, exist_ok=True)
     bit = os.path.join(targets_dir, target, "impl1", "fuzz_impl1.bit")
     ckey = None
     if CACHE["fp"]:
         ckey = gate_cache.design_key(CACHE["fp"], os.path.join(od, "oracle.json"), bit)
         hit = gate_cache.get(CACHE["set"], target, ckey)
         if hit:
-            with open(os.path.join(od, "decoded.config"), "w") as fh:
-                fh.write(hit["config"])
-            with open(os.path.join(od, "compare.json.tmp"), "w") as fh:
+            atomic_write(os.path.join(rd, "decoded.config"), hit["config"])
+            with open(os.path.join(rd, "compare.json.tmp"), "w") as fh:
                 fh.write(hit["compare"])
-            os.replace(os.path.join(od, "compare.json.tmp"), os.path.join(od, "compare.json"))
+            os.replace(os.path.join(rd, "compare.json.tmp"), os.path.join(rd, "compare.json"))
             PH.mark("cache_hit")
             PH.flush()
             return json.loads(hit["compare"])
@@ -669,9 +678,8 @@ def compare_target(target, targets_dir, out_root):
             bit, device=DEVICE, db_root=os.environ["TRELLIS_DBROOT"])
         if dkey:
             gate_cache.put("_decode", target, dkey, {"config": text})
-    cfg_path = os.path.join(od, "decoded.config")
-    with open(cfg_path, "w") as fh:
-        fh.write(text)
+    cfg_path = os.path.join(rd, "decoded.config")
+    atomic_write(cfg_path, text)
     PH.mark("decode")
     pc = L.parse_config(cfg_path)
     PH.mark("parse_config")
@@ -1350,13 +1358,13 @@ def compare_target(target, targets_dir, out_root):
     res["lift"] = {"luts": len(design.luts), "ffs": len(design.ffs),
                    "nets": len(design.all_nets), "config_arcs": len(pc.arcs)}
     PH.mark("rollup")
-    tmp = os.path.join(od, "compare.json.tmp")
+    tmp = os.path.join(rd, "compare.json.tmp")
     with open(tmp, "w") as fh:
         json.dump(res, fh, indent=1, sort_keys=True, default=list)
-    os.replace(tmp, os.path.join(od, "compare.json"))
+    os.replace(tmp, os.path.join(rd, "compare.json"))
     PH.mark("write")
     if ckey:
-        with open(os.path.join(od, "compare.json")) as fh:
+        with open(os.path.join(rd, "compare.json")) as fh:
             cj = fh.read()
         gate_cache.put(CACHE["set"], target, ckey, {"config": text, "compare": cj})
     PH.mark("cache_put")
@@ -1370,12 +1378,17 @@ def main():
                     default=os.path.join(REPO, "diamond-fuzz", "targets"))
     ap.add_argument("--out",
                     default=os.path.join(REPO, "corpus", "machxo2", "diamond-fuzz"))
+    ap.add_argument("--result-dir",
+                    help="write decoded.config, compare.json and _compare_summary.json here (default: --out); "
+                         "the gate gives every run its own dir so concurrent runs never share outputs (#242)")
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--only", nargs="*")
     ap.add_argument("--cache", action="store_true",
                     help="reuse per-design results whose inputs (design files, code, data) are unchanged (scripts/gate_cache.py)")
     args = ap.parse_args()
     args.out = os.path.abspath(args.out)
+    args.result_dir = os.path.abspath(args.result_dir) if args.result_dir else args.out
+    os.makedirs(args.result_dir, exist_ok=True)
     global SET_NAME
     SET_NAME = os.path.basename(args.out.rstrip("/"))
     verdict_fp = XF.V().fingerprint()     # dies if the machxo2 DB has no oracle-verdict claims
@@ -1417,7 +1430,7 @@ def main():
                 return
             heavy_guard.wait_available(_Log, "compare")
             try:
-                r = compare_target(t, args.targets_dir, args.out)
+                r = compare_target(t, args.targets_dir, args.out, args.result_dir)
                 r = {"target": t, "status": "ok", **{k: r[k] for k in (
                     "pips", "pip_detail", "net_verdicts", "site_field_verdicts",
                     "gkey_verdicts", "normalisation", "wire_classes_missing",
@@ -1477,8 +1490,7 @@ def main():
                         and not k.endswith("AGREE") or k.endswith("DISAGREE"):
                     by[f"{key}/{k}"].append(r["target"])
     summ["example_targets"] = {k: sorted(v)[:15] for k, v in sorted(by.items())}
-    with open(os.path.join(args.out, "_compare_summary.json"), "w") as fh:
-        json.dump(summ, fh, indent=1, sort_keys=True)
+    atomic_write(os.path.join(args.result_dir, "_compare_summary.json"), json.dumps(summ, indent=1, sort_keys=True))
     log(f"[compare] done in {time.monotonic() - t0:.1f}s (queue wait {t_run - t0:.1f}s, run {time.monotonic() - t_run:.1f}s): {summ['status']}")
     log("[compare] phases (thread-seconds): " + " ".join(f"{k}={v:.1f}" for k, v in PHASES.items()))
     for key in ("pips", "net_verdicts", "gkey_verdicts", "site_field_verdicts"):
@@ -1509,8 +1521,7 @@ def main():
         summ["headline"][cls] = {"match": ok, "total": tot, "faults": tot - ok, "verdicts": dict(c),
                                  "rate_pct": round(100.0 * ok / tot, 1) if tot else None}
         log(f"[compare] HEADLINE {cls}* {ok}/{tot} {dict(c)}")
-    with open(os.path.join(args.out, "_compare_summary.json"), "w") as fh:
-        json.dump(summ, fh, indent=1, sort_keys=True)
+    atomic_write(os.path.join(args.result_dir, "_compare_summary.json"), json.dumps(summ, indent=1, sort_keys=True))
 
 
 if __name__ == "__main__":
