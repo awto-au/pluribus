@@ -3416,7 +3416,8 @@ def emit_testbench(data: dict, top_name: str) -> list[str]:
             f"    always @(posedge {drv}) adc_ramp <= adc_ramp + 8'd1;",
         ]
         for i, n in enumerate(adc_ports):
-            L.append(f"    always @* {n} = adc_ramp[{i % 8}];")
+            m = re.search(r"D(\d+)[A-Z]?$", n)          # ADC_D7A -> bit 7 (#246 trace: list order reversed it)
+            L.append(f"    always @* {n} = adc_ramp[{(int(m.group(1)) if m else i) % 8}];")
         L.append("")
     # EBR read-address sweep harness (#49 M4).  The recovered read address is
     # partly off-fabric (ghost bits) + a ghost read-enable, so left to itself
