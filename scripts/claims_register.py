@@ -825,18 +825,7 @@ def register_machxo2(conn, commit):
         n = sum(1 for p in d.iterdir() if p.is_dir()) if d.is_dir() else 0
         C.ensure_member(conn, "machxo2", name, "oracle-build", commit, device="LCMXO2-1200", source_ref=rel,
                         gate_script="scripts/machxo2_gate.py", required=True, expected={"headline": 100, "wrong": 0, "designs": n})
-    # latest gate summaries if a tag exists under tmp/ocmp (disposable; the run is recorded here when present)
-    ocmp = REPO / "tmp/ocmp"
-    if ocmp.is_dir():
-        tags = sorted((p for p in ocmp.iterdir() if p.is_dir()), key=lambda p: p.stat().st_mtime)
-        if tags:
-            tag = tags[-1]
-            results = G.gate_results(G.load(tag.name))
-            results = {k: v for k, v in results.items() if k in G.DIRS}
-            if results:
-                C.record_gate_run(conn, "machxo2", "scripts/machxo2_gate.py", commit, results, params={"tag": tag.name},
-                                  summary={"note": "per-set aggregate from tmp/ocmp; per-design results live in corpus/machxo2/*/_compare_summary.json"})
-                log.info("machxo2: gate run from tmp/ocmp/%s (%d sets)", tag.name, len(results))
+    # gate runs are recorded by scripts/machxo2_gate.py itself (gate_runs / gate_results / gate_verdicts); never ingested here
     return R
 
 

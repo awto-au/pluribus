@@ -12,10 +12,14 @@ import schema as S
 from provenance import feedback, queries, tiers
 
 FAULTS = ("missing", "extra", "wrong")
+PROVEN_ABSENT = ("not_in_bitstream", "bit_identical", "undecidable")   # separate columns; still faults in the denominator
 
 
 def headline(c):
-    t = c["matched"] + c["missing"] + c["extra"] + c["wrong"]
+    """The ONE denominator rule: matched / (matched + missing + extra + wrong + proven-absent). Proven-absent verdicts
+    (NOT_IN_BITSTREAM, BIT_IDENTICAL, UNDECIDABLE) are kept apart so 'unproven faults' = missing + extra + wrong,
+    but they are not matches, so they stay in the denominator."""
+    t = c["matched"] + sum(c.get(k, 0) for k in FAULTS + PROVEN_ABSENT)
     return 100.0 * c["matched"] / t if t else 100.0
 
 
@@ -48,9 +52,15 @@ def ensure_criterion(conn, family):
         state="open", updated_at=feedback.now())).inserted_primary_key[0]
 
 
-def record_gate_run(conn, family, script, commit, results, code_stamp=None, params=None, summary=None):
-    """results: {member_name: {category: {matched, missing, extra, wrong, failing_claims?}}}.
-    Writes gate_runs + gate_results, evaluates the done criterion, parks or reopens. Returns run id."""
+def record_gate_run(conn, family, script, commit, results, code_stamp=None, params=None, summary=None,
+                    verdicts=None, partial=False):
+    """results: {member_name: {category: {matched, missing, extra, wrong, [not_in_bitstream, bit_identical,
+    undecidable,] failing_claims?}}}. verdicts: optional gate_verdicts rows {member, design, section, field, verdict, count}.
+    Writes gate_runs + gate_results (+ gate_verdicts), evaluates the done criterion, parks or reopens. Returns run id.
+    partial=True (a subset of the corpus): params.scope='partial', passed stays NULL, done criterion untouched.
+    Otherwise params.scope='full'."""
+    params = dict(params or {})
+    params.setdefault("scope", "partial" if partial else "full")
     members = {r.name: r for r in conn.execute(select(S.corpus_members).where(S.corpus_members.c.family == family))}
     for name in results:
         if name not in members:
@@ -62,15 +72,24 @@ def record_gate_run(conn, family, script, commit, results, code_stamp=None, para
     for name, cats in results.items():
         counts = []
         for cat, c in cats.items():
-            c = {k: int(c.get(k, 0)) for k in ("matched",) + FAULTS} | {"failing_claims": c.get("failing_claims")}
+            c = {k: int(c.get(k, 0)) for k in ("matched",) + FAULTS + PROVEN_ABSENT} | {"failing_claims": c.get("failing_claims")}
             h = headline(c)
             ok = h == 100.0 and c["wrong"] == 0
             conn.execute(insert(S.gate_results).values(
                 run_id=run_id, member_id=members[name].id, category=cat, matched=c["matched"],
-                missing=c["missing"], extra=c["extra"], wrong=c["wrong"], headline=h, passed=ok,
+                missing=c["missing"], extra=c["extra"], wrong=c["wrong"], not_in_bitstream=c["not_in_bitstream"],
+                bit_identical=c["bit_identical"], undecidable=c["undecidable"], headline=h, passed=ok,
                 failing_claims=c["failing_claims"]))
             counts.append(c)
         member_pass[name] = member_passes(counts)
+    if verdicts:
+        ids = {n: m.id for n, m in members.items()}
+        for i in range(0, len(verdicts), 20000):
+            conn.execute(insert(S.gate_verdicts), [
+                {"run_id": run_id, "member_id": ids[v["member"]], "design": v["design"], "section": v["section"],
+                 "field": v["field"], "verdict": v["verdict"], "count": v["count"]} for v in verdicts[i:i + 20000]])
+    if partial:
+        return run_id
     required = [m for m in members.values() if m.required]
     all_pass = bool(required) and all(member_pass.get(m.name, False) for m in required)
     conn.execute(update(S.gate_runs).where(S.gate_runs.c.id == run_id).values(passed=all_pass))

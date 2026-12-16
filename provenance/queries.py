@@ -180,9 +180,12 @@ def conflicts(conn, family):
 # ── corpus / done ────────────────────────────────────────────────────────────
 
 def last_gate_run(conn, family):
-    r = conn.execute(select(S.gate_runs).where(S.gate_runs.c.family == family)
-                     .order_by(S.gate_runs.c.ts.desc(), S.gate_runs.c.id.desc()).limit(1)).fetchone()
-    return dict(r._mapping) if r else None
+    """Latest FULL run: partial runs (params.scope == 'partial', a --sets subset) never feed the done state."""
+    for r in conn.execute(select(S.gate_runs).where(S.gate_runs.c.family == family)
+                          .order_by(S.gate_runs.c.ts.desc(), S.gate_runs.c.id.desc())):
+        if (r.params or {}).get("scope") != "partial":
+            return dict(r._mapping)
+    return None
 
 
 def corpus_state(conn, family):

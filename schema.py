@@ -881,18 +881,25 @@ postfit_conns = Table("postfit_conns", metadata,
 Index("idx_postfit_conns_atom", postfit_conns.c.atom)
 Index("idx_postfit_conns_net", postfit_conns.c.build, postfit_conns.c.net)
 
-# Per-atom, per-field verdicts (the fine-grained companion of gate_results; renamed from postfit_compare 2026-10-29).
+# Per-atom / per-design, per-field verdicts (the fine-grained companion of gate_results; renamed from postfit_compare 2026-10-29).
+# Cyclone V: one row per atom field (build set, count 1). MachXO2 gate (#234): one row per design x section x field x
+# verdict with count (member_id + design set, build NULL); run_id ties it to its gate_run.
 gate_verdicts = Table("gate_verdicts", metadata,
     Column("id",            Integer, primary_key=True, autoincrement=True),
-    Column("build",         Integer, ForeignKey("corpus_builds.id", ondelete="CASCADE"), nullable=False),
-    Column("run_id",        Integer),                  # gate_runs.id of the aggregated run (set by record_gate_run callers)
+    Column("build",         Integer, ForeignKey("corpus_builds.id", ondelete="CASCADE")),
+    Column("run_id",        Integer, ForeignKey("gate_runs.id", ondelete="CASCADE")),
+    Column("member_id",     Integer, ForeignKey("corpus_members.id")),
+    Column("design",        Text),                     # design dir name within the member (set)
+    Column("section",       Text),                     # pips | nets | site | gkey (MachXO2); NULL for atom rows
     Column("atom",          Text),                  # postfit_atoms.name, NULL for lift-only rows
     Column("location",      Text),
     Column("field",         Text,    nullable=False),  # e.g. lut_mask, ff.clk, conn.dataa, pin
     Column("quartus_value", Text),
     Column("lifted_value",  Text),
-    Column("verdict",       Text,    nullable=False),  # MATCH|MISMATCH|LIFT_MISSING|QUARTUS_ONLY
+    Column("verdict",       Text,    nullable=False),  # MATCH|MISMATCH|LIFT_MISSING|QUARTUS_ONLY|NOT_IN_BITSTREAM|...
+    Column("count",         Integer, nullable=False, server_default="1"),
 )
+Index("idx_gate_verdicts_run", gate_verdicts.c.run_id, gate_verdicts.c.member_id, gate_verdicts.c.design)
 Index("idx_gate_verdicts_build", gate_verdicts.c.build, gate_verdicts.c.field)
 
 # Vendor timing-report routes, one row per hop, every reported path kept (no dedupe).
@@ -1286,7 +1293,12 @@ gate_results = Table("gate_results", metadata,
     Column("missing",       Integer, nullable=False, server_default="0"),
     Column("extra",         Integer, nullable=False, server_default="0"),
     Column("wrong",         Integer, nullable=False, server_default="0"),
-    Column("headline",      Float),                    # matched / (matched + missing + extra + wrong), %
+    # proven-absent verdicts, each separate; they stay in the headline denominator as faults (provenance/corpus.py).
+    # unproven faults = missing + extra + wrong
+    Column("not_in_bitstream", Integer, nullable=False, server_default="0"),
+    Column("bit_identical", Integer, nullable=False, server_default="0"),
+    Column("undecidable",   Integer, nullable=False, server_default="0"),
+    Column("headline",      Float),                    # matched / (matched + missing + extra + wrong + proven-absent), %
     Column("passed",        Boolean, nullable=False, server_default="0"),
     Column("failing_claims", JSON),                    # claim ids under the failing cone (lift_provenance)
     UniqueConstraint("run_id", "member_id", "category"),
