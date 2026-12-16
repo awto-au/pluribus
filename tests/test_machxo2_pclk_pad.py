@@ -64,10 +64,10 @@ def test_pclk_pad_chain_nodes_join_pad_net(L, row, col, pio, fn, mux_rc):
 def test_device_link_applies_once_both_ends_are_live(L):
     ML, lift = L
     import db_overrides
-    a, b = db_overrides.DEVICE_LINKS["LCMXO2-1200"][0]
-    dsu = ML.DSU()
-    dsu.find(tuple(a))
-    assert lift.apply_device_links(dsu) == 0        # PLL end not live: no bridge
-    dsu.find(tuple(b))
-    assert lift.apply_device_links(dsu) == 1
-    assert dsu.find(tuple(a)) == dsu.find(tuple(b))
+    for a, b in db_overrides.DEVICE_LINKS["LCMXO2-1200"]:    # incl. pad C row 2 -> JREFCLK3 (#221)
+        dsu = ML.DSU()
+        dsu.find(tuple(a))
+        assert lift.apply_device_links(dsu) == 0        # PLL end not live: no bridge
+        dsu.find(tuple(b))
+        assert lift.apply_device_links(dsu) == 1
+        assert dsu.find(tuple(a)) == dsu.find(tuple(b))
