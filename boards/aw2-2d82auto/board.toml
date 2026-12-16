@@ -77,3 +77,14 @@ config = "../../tmp/v4/DS1302_2019071801.bin.config"
 [bitstreams.V07]
 bin    = "../../../awto-2000/fpga/hantek/v7/FPGA_V07.bin"
 config = "../../tmp/v7/FPGA_V07.bin.config"
+
+# scripts/board_release.py: free-text notes copied into the release manifest, per label.
+[release.V07]
+notes = [
+  "Ship V07.v as the named structural netlist: nets and cells are mostly auto-named (counts in verilog.named_nets/named_cells); no simplified V07 exists yet.",
+  "awto-2000 fpga/hantek/aw2/out/V07.v (2026-12-16 00:34) predates the current lift and is superseded by this pack.",
+  "Replacement RTL lives at awto-2000 fpga/hantek/replacement/.",
+  "Survey (2026-12-16): the net-annotation row 'n2508 PLL_CLK_FANOUT' is wrong after the re-lift; n2508 is now a data FF Q (#210). Not present in aw2-nets.tsv at release time, so it sits in another awto-2000 file.",
+  "Equivalence (#135): A (vendor lift) vs Diamond rebuild proven equivalent with keepconst (pluribus 1d91be511); absent SLICE.K.INIT word = Diamond INIT 0xFFFF (#243, see equivalence.lut_default_claim).",
+  "aw2-pins.tsv net ids come from an earlier lift numbering: every 'net' xcheck row is an id difference, not a wiring claim.",
+]
