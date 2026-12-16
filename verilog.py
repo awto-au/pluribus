@@ -1120,6 +1120,7 @@ _EFB_PARAM_DEFAULTS = {
     **{a: "DISABLED" for a in efb_decode.ENABLE_ATTRS},
     "SPI_MODE": "SLAVE", "SPI_CLK_DIVIDER": "1",
     **{a: "DISABLED" for a in efb_decode.SPI_ATTR_ORDER},
+    "TC_MODE": "CTCM", "TC_RESETN": "ENABLED",
 }
 
 

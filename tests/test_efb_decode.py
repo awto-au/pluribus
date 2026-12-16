@@ -65,7 +65,9 @@ def test_ufm_wbclk_not_in_bitstream_scored_separately():
     # #204: bitstreams differing only in EFB_UFM / EFB_WB_CLK_FREQ are identical bar the timestamp.
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
     import machxo2_oracle_fields as XF
-    assert set(XF.NOT_IN_BITSTREAM) == {"EFB_UFM", "EFB_WB_CLK_FREQ"}
+    assert {"EFB_UFM", "EFB_WB_CLK_FREQ"} <= set(XF.NOT_IN_BITSTREAM)
+    # #223: I2C addressing / slave address / bus performance: whole-.bit identical bar the date (efb_oracle.py bitdiff)
+    assert {f"I2C{n}_{a}" for n in (1, 2) for a in ("ADDRESSING", "SLAVE_ADDR", "BUS_PERF")} <= set(XF.NOT_IN_BITSTREAM)
     attrs, _u, _n = efb_decode.decode([])
     assert "EFB_UFM" not in attrs and "EFB_WB_CLK_FREQ" not in attrs
 
@@ -83,3 +85,22 @@ def test_ufm_pair_bitstreams_identical(a, b):
     if not (pa.exists() and pb.exists()):
         pytest.skip("Diamond fuzz bitstreams not present")
     assert _strip_date(pa.read_bytes()) == _strip_date(pb.read_bytes())
+
+
+# #223: sel 0x5e payloads from single-attribute Diamond builds (scripts/efb_oracle.py tc_* variants)
+TC_TAIL = [0xff, 0xff, 0xff, 0x7f] + [0] * 12
+
+
+@pytest.mark.parametrize("b0,b1,expect", [
+    (0x88, 0x55, ("ENABLED", "CTCM")),
+    (0x88, 0x56, ("ENABLED", "FASTPWM")),
+    (0x88, 0x57, ("ENABLED", "PFCPWM")),
+    (0x88, 0x54, ("ENABLED", "WATCHDOG")),
+    (0x08, 0x55, ("DISABLED", "CTCM")),
+    (0x08, 0x56, ("DISABLED", "FASTPWM")),
+])
+def test_tc_mode_resetn(b0, b1, expect):
+    a = efb_decode.decode_tc([b0, b1] + TC_TAIL)
+    assert (a["TC_RESETN"], a["TC_MODE"]) == expect
+    attrs, _u, _n = efb_decode.decode([(0x5E, "TC", 18, [b0, b1] + TC_TAIL)])
+    assert attrs["EFB_TC"] == "ENABLED" and attrs["TC_MODE"] == expect[1]
