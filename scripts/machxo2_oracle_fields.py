@@ -172,6 +172,20 @@ def _depends(init, i):
     return any(((init >> a) & 1) != ((init >> (a ^ (1 << i))) & 1) for a in range(16))
 
 
+_TIE_PROOFS = {}
+
+
+def _tie_proven(cls):
+    """True when tests/baselines/machxo2_tie_twin_proofs.json holds a byte-identical Diamond pair for cls (#219)."""
+    if "t" not in _TIE_PROOFS:
+        path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                            "tests", "baselines", "machxo2_tie_twin_proofs.json")
+        rows = json.load(open(path))["proofs"] if os.path.exists(path) else []
+        _TIE_PROOFS["t"] = {r["class"] for r in rows if r["bits_identical"] and r["config_identical"]
+                            and r["claim"].startswith("CS tied 1")}
+    return cls in _TIE_PROOFS["t"]
+
+
 def const_rec(field, pin, tie, d):
     """Diamond ties `pin` to constant `tie`; d = lifted pin record {net, const, inv}.  A routed net, an unset
     constant mux or a different constant is a fault (LIFT_MISSING / MISMATCH), never skipped."""
@@ -305,6 +319,10 @@ def ebr_fields(comp, blocks, dnet_to_lift):
     for pin, tv in sorted(_t.items()):
         d = b["pins"].get(pin)
         if d is None or tv not in ("0", "1"):
+            continue
+        if re.match(r"^CS[AB]\d$", pin) and _tie_proven("EBR.CS"):
+            # tie 1 + CSDECODE p is bit-identical to tie 0 + CSDECODE ~p: the tie is not separable from CSDECODE
+            out.append(rec("EBR.tie", "NOT_IN_BITSTREAM", f"{pin}={tv}", "(folded into CSDECODE)", "decode"))
             continue
         out.append(const_rec("EBR.tie", pin, tv, d))
     return out
