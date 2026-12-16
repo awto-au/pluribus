@@ -1,7 +1,7 @@
 #!/usr/bin/env python3.15t
 """Cell-present vs cell-absent Diamond twin builds (MachXO2): is DCCA / ECLKSYNCA visible in the bitstream?
 
-    python3.15t scripts/machxo2_cell_twins.py [--only NAME ...] [--rebuild]
+    python3.15t scripts/machxo2_cell_twins.py [--only NAME ...] [--rebuild] [--record]
 
 Each specimen's RTL is copied with the cell replaced by an assign; same LPF.  Compares the two
 .bit files byte-wise (the 4 header-timestamp bytes are the only expected difference).
@@ -35,6 +35,18 @@ SPECS = {
     "c6_dll_eclkclk_p86": (REPO / "corpus/machxo2/coverage6/dll_eclkclk_p86", "src/top.v", "impl1/fuzz_impl1.bit"),
     "c6_dll_eclkclk_p88": (REPO / "corpus/machxo2/coverage6/dll_eclkclk_p88", "src/top.v", "impl1/fuzz_impl1.bit"),
 }
+C8 = MAIN / "corpus/machxo2/coverage8"
+for _d in sorted(C8.glob("cdiv_*")):    # 20 cdiv_* designs: every one is twinned, not inferred from a sibling (#216)
+    SPECS["c8_" + _d.name] = (_d, "src/top.v", "impl1/fuzz_impl1.bit")
+# name -> (scorer set = out-dir basename, design); proof rows are keyed by this
+SETINFO = {n: ("coverage8", n[3:]) for n in SPECS if n.startswith("c8_")}
+SETINFO.update({"old_dcca": ("diamond-fuzz", "dcca"), "old_eclksynca": ("diamond-fuzz", "eclksynca"),
+                "old_eclksynca_stop0": ("diamond-fuzz", "eclksynca_stop0"), "g2_ecs_sync": ("globals2", "ecs_sync"),
+                "c6_dll_eclk": ("coverage6", "dll_eclk"), "c6_dll_eclkclk_p86": ("coverage6", "dll_eclkclk_p86"),
+                "c6_dll_eclkclk_p88": ("coverage6", "dll_eclkclk_p88")})
+PROOFS = REPO / "tests" / "baselines" / "machxo2_cell_twin_proofs.json"
+# a twin proves "cell not in bitstream" only if the .bit differs in the ASCII header (Date: stamp) alone;
+# the header ends at the 0xBDB3 preamble
 LPF_EXTRA = {"old_dcca": 'USE PRIMARY NET "clk_c";'}
 ECS = re.compile(r"ECLKSYNCA\s+\w+\s*\(\s*\.ECLKI\((\w+)\)\s*,\s*\.STOP\([^)]*\)\s*,\s*\.ECLKO\((\w+)\)\s*\)\s*;")
 DCC = re.compile(r"DCCA\s+\w+\s*\(\s*\.CLKI\((\w+)\)\s*,\s*\.CE\([^)]*\)\s*,\s*\.CLKO\((\w+)\)\s*\)\s*;")
@@ -87,18 +99,49 @@ def build(name, rebuild):
     only_cell = sorted(set(cfg["cell"]) - set(cfg["twin"]))
     only_twin = sorted(set(cfg["twin"]) - set(cfg["cell"]))
     return {"config_identical": cfg["cell"] == cfg["twin"], "config_only_cell": only_cell[:30], "config_only_twin": only_twin[:30],
-            "len_cell": len(a), "len_twin": len(b), "differing_bytes": diff[:40], "n_diff": len(diff)}
+            "header_end": a.find(b"\xbd\xb3"), "len_cell": len(a), "len_twin": len(b), "differing_bytes": diff[:40], "n_diff": len(diff)}
+
+
+def fused_pair(name):
+    """The fused MISMATCH net pair of the cell design, from its compare.json (corpus/machxo2/<set>/<design>)."""
+    st, design = SETINFO[name]
+    cj = MAIN / "corpus/machxo2" / st / design / "compare.json"
+    nets = sorted(n["net"] for n in json.loads(cj.read_text())["nets"] if n["verdict"] in ("MISMATCH", "UNDECIDABLE"))
+    return nets
+
+
+def record(name, res):
+    """Add/replace the proof row for name when the twin proves the bitstream identical."""
+    ok = bool(res and res["config_identical"] and res["len_cell"] == res["len_twin"]
+              and res["header_end"] > 0 and all(i < res["header_end"] for i in res["differing_bytes"]) and res["n_diff"] == len(res["differing_bytes"]))
+    if not ok:
+        log(f"{name}: NOT proven (no proof row)")
+        return
+    st, design = SETINFO[name]
+    rows = json.loads(PROOFS.read_text())["proofs"] if PROOFS.exists() else []
+    rows = [r for r in rows if (r["set"], r["design"]) != (st, design)]
+    rows.append({"set": st, "design": design, "cell": "DCCA" if name == "old_dcca" else "ECLKSYNCA",
+                 "nets": fused_pair(name), "twin": "cell replaced by assign, same LPF",
+                 "config_identical": True, "n_bytes_differ": res["n_diff"], "differing_bytes": res["differing_bytes"],
+                 "date": "2026-12-16"})
+    rows.sort(key=lambda r: (r["set"], r["design"]))
+    PROOFS.parent.mkdir(exist_ok=True)
+    PROOFS.write_text(json.dumps({"_doc": "scripts/machxo2_cell_twins.py --record; read by machxo2_oracle_compare.py (#216)",
+                                  "proofs": rows}, indent=1) + "\n")
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", nargs="*")
     ap.add_argument("--rebuild", action="store_true")
+    ap.add_argument("--record", action="store_true", help="write proof rows to " + str(PROOFS.relative_to(REPO)))
     a = ap.parse_args()
     out = {}
     for n in a.only or SPECS:
         out[n] = build(n, a.rebuild)
         log(f"{n}: {out[n]}")
+        if a.record:
+            record(n, out[n])
     (REPO / "tmp" / "twins" / "result.json").write_text(json.dumps(out, indent=1))
 
 
