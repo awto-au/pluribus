@@ -1,0 +1,6 @@
+# fixture analyst annotations (tests/test_analyst_anchors.py): portable anchors, resolved per lift
+anchor	name	desc	evidence
+spi:REG02.bit2	FORCE_TRIGGER_REG	force-trigger register bit	awto-au/pluribus#248
+spi:REG02.bit2>fanout_ff[1]	FORCE_TRIGGER_STAGE	first FF after the force bit	awto-au/pluribus#248
+pin:7	ADC_CLK_IN	ADC clock pad net	awto-au/pluribus#248
+lut_r5c5_Ak0.F	LOCAL_ONLY	version-local position anchor	awto-au/pluribus#248

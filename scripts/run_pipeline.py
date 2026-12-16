@@ -230,7 +230,8 @@ def run_one(label, config, pins, package, raw_bin, skip_load, workers,
     # Anchored names (#245): SPI-register / pad / structure / cached-LLM names over the auto names.
     if lifter == "machxo2":
         run("name_cones", label, [PY, "scripts/name_cones.py", "--bitstream", label,
-                                  "--out-dir", os.path.join(REPO, "tmp", "stage", label)])
+                                  "--out-dir", os.path.join(REPO, "tmp", "stage", label)] +
+            (["--board", board] if board else []))
 
     # Deliverables (NOT scratch): the report (led by the top-down Device
     # Configuration summary), recovered Verilog, and signal-chain report all go
