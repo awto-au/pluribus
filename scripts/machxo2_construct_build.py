@@ -66,7 +66,11 @@ def sources(d):
 
 def tcl_text(d):
     srcs = " ".join(f'"src/{f}"' for f in sources(d))
-    lines = [f'prj_project new -name "fuzz" -impl "impl1" -dev {DEVICE} -synthesis "lse"']
+    synth = "lse"
+    tp = os.path.join(d, "design.toml")
+    if os.path.exists(tp) and re.search(r'^synth\s*=\s*"synplify"', open(tp).read(), re.M):
+        synth = "synplify"     # coverage11 syn_* specimens
+    lines = [f'prj_project new -name "fuzz" -impl "impl1" -dev {DEVICE} -synthesis "{synth}"']
     for f in sources(d):
         lines.append(f'prj_src add "src/{f}"')
     if os.path.exists(os.path.join(d, "placement.lpf")):

@@ -244,3 +244,23 @@ Lane = input pad -> `FD1S3AX` (LOCATEd slice) -> `FD1S3AX` (LOCATEd slice) -> ou
   - OFX# wire pairs (~130), `DI# <- F#`, `CE/LSR/CLK <- G_HSBX#`, `JM#` in PIC/CIB: dense designs did not change the router's preference (unchanged from coverage9).
   - Corner tiles: no logic site (coverage6).
   - Synplify: not run (build script is LSE-only); LSE output was the only synthesis tool covered.
+
+## coverage11 (`scripts/machxo2_coverage11_specimens.py`, 248 designs, gate tag cov11-20261216)
+
+- Aim: the 1,189 never-exercised (dest,src) pairs left by batch46, targeted by gap class (`scripts/machxo2_coverage_gaps.py --dump`), not random fuzz.
+- Groups:
+  - `pcx_*` 96 + `syn_pcx_*` 12: 2-8 primary clocks from pad PCLK / EHXPLLJ outputs / ECLKSYNCA+CLKDIVC (CDIV1 and CDIVX, top and bottom), random order and fabric regions, 1-4 SP8KC EBR clocked by them. Targets `G_VPRXCLKI# <- JPCLKT/JLPLLCLK/J[TB]CDIV[X]`, `JCLK <- BRANCH_HPBX`.
+  - `ofx_*` 24 + `syn_ofx_*` 12: PFUMX (A-D) / L6MUX21 (B, D) source, 24 sinks at weighted 2-D offsets (up to 7), sink pin varied (LUT input, FF D, CE, sync clear; L6MUX21 LUT-input sinks only).
+  - `ebl_*` 36 + `syn_ebl_*` 12: SP8KC / DP8KC / PDPW8KC with DO fed back to own or next EBR inputs by random permutation (`JC/JD <- JF`, `JA..JD <- JQ`).
+  - `iof_*` 28: IFS1P3DX / OFS1P3DX x4 per pad edge, CE / CD / SCLK on `USE SECONDARY NET` (7 mode combinations). `sec_*` 24: SP8KC CE / RST / CLK on secondary nets. `dly_*` 4: DELAYE + input register per edge.
+- Synplify: build script reads `synth = "synplify"` from design.toml; 36 designs (12 each of ebl / ofx / pcx twins), all build and gate; verdict classes match their LSE counterparts (same UNDECIDABLE ECLKSYNC rows).
+- Build: 240/248 first pass; 8 `ofx_l6mux_*` failed (LSE drops the L6MUX21 cone when sinks use sig as D/CE/CD) and were regenerated with LUT-input sinks only: 248/248 ok. Generator-found constraints: DELAYD needs IDDRX2/X4 (`Dynamic Delay not supported for IDDRX1`); IDDRX2E needs a CLKDIVC CDIVX SCLK, ALIGNWD to both IDDR and CLKDIVC, BSIOLOGIC pads and ECLK from a dedicated pin: those `dly_d_*` / `dly_x_*` specimens failed in par and are not in the set.
+- Coverage (LCMXO2-1200, 4028 designs): connections 15170 -> 17104 of 61693 (24.6 -> 27.7 %); distinct (dest,src) 3486 -> 3639 of 4672 (74.6 -> 77.9 %); never-exercised pairs 1186 -> 1033 (153 reached; batch46 line was 3483 / 4672 = 74.6 %).
+- Gain by class: `G_VPRXCLKI#` from JLPLLCLK 9, JBCDIV 8, JTCDIV 7, JTCDIVX 7, JPCLKT 5, JBCDIVX 2; `JCLK <- BRANCH_HPBX` 7; `CLK <- G_HSBX` 5 (PLC); CIB_* `JC/JD/JB <- JF` 10, `H#L/H#R <- JF/JQ` 14, `JC/JB <- H#E/E#_H#W` 17; `JCE <- V#B/V#T` 5.
+- Gate (coverage11 only): pips 376831 / 376880 (49 ORACLE_ONLY), nets 39082 / 39359 (7 MISMATCH, 270 UNDECIDABLE), reg_clock/ce/lsr/d 27465 / 27465, LUT 24991 / 24991, WMUX 84, PLL 3764, EBR 18189 / 18192, IOL 1976 / 1984, IOLP 622 / 656, PIO 22438 / 23952 (BANK_VCCIO NOT_IN_BITSTREAM 1503), HIP 309 / 388. No engine change; existing sets not re-run (the earlier batch46 summaries stand).
+- Faults: new #237 (EBR DO -> input over `HF#W####` wires missing from the graph, 3 designs), #238 (right-edge IOLOGIC secondary CE/CD: HSBX0500/0501 wires, `clk` net split, 3 designs); comments on #216 (4 nets MISMATCH in `pcx_30_3` / `pcx_36_3`, 270 UNDECIDABLE nets) and #205 (DELAYE DEL_VALUE and input-register pins, `dly_e_L/R`).
+- Not reached, and why (1,033 left; classes by remaining pairs):
+  - `G_VPRXCLKI# <- G_JPCLKT#` 47 and `<- G_JRPLLCLK#` 20: no PCLKT4_x/5_x pad and no right PLL on the 1200 (unchanged); remaining JPCLKT index combos need a mux index Diamond has not assigned in 108 clock mixes. `G_VPRXCLKI# <- G_JLPLLCLK#` 13, `JTCDIV/JBCDIV[X]` ~30: index follows Diamond's clock allocation, source order in the netlist did not change it.
+  - OFX# source pairs 124 -> 120 (`N#_V#N#`, `E#_H#E#`, `V#S#`, `W#_H#W#`, `H#W#`, `S#_V#S#`): 36 more PFUMX/L6MUX21 fan-outs with mixed sink pins reached 4; the router uses a fixed small set of wires per source index. Not steerable by LOCATE.
+  - `JM#` in non-PLC tiles 120, `G_HSBX#` sources 43 (`JCE/JLSR/JCLK` in CIB_*), `H#E# <- JF#/JQ#` 32: no primitive tried drives those sinks. Secondary-net EBR CE/RST and IFS/OFS CE/CD did not produce `JCE/JLSR <- HSBX` in CIB_* (HSBX reaches the PIC tiles instead). DELAYD / IDDRX2E / DQS-based IOLOGIC (JM candidates) failed par rules (see Build).
+  - Corner tiles ULC0 / URC0 / LLC0 / LRC0, CENTER8: no logic site; only wire-turn arcs (coverage6).
