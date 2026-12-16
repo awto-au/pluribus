@@ -128,6 +128,21 @@ def _pin_nets(prim, pc, resolve, dbroot, family):
     return pins, nl
 
 
+# SYSCONFIG port enable -> sysCONFIG pad functions Diamond marks PERSISTENT=ON (oracle: 32 designs, SLAVE 31/32/48/49,
+# MASTER 27/31/32/49 = MCLK SO SN SI / CSSPIN); the I2C port marks none in the oracle.
+_PORT_PADS = {"SLAVE_SPI_PORT": {"MCLK", "SO", "SI", "SN"}, "MASTER_SPI_PORT": {"MCLK", "SO", "SI", "CSSPIN"}}
+
+
+def persistent_pads(pc):
+    """Pad functions (SYSCONFIG_PIN_<f>) kept by an enabled SYSCONFIG port: PERSISTENT=ON in Diamond."""
+    out = set()
+    for en in pc.enums.values():
+        for port, pads in _PORT_PADS.items():
+            if en.get(f"SYSCONFIG.{port}") == "ENABLE":
+                out |= pads
+    return out
+
+
 def cells(pc, dbroot, family="MachXO2", resolve=None):
     """[{name, prim, params, pins, not_lifted}] one per instantiated primitive found in the decode.
 
