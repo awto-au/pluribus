@@ -7,7 +7,7 @@ impl1/fuzz_impl1.bit, lift with lifters/machxo2_lift.py, compare:
   * pips:  every Diamond route arc vs decoded config arcs / routing-graph arcs
   * nets:  every Diamond net vs the lift's DSU classes (split / merge)
   * gkey:  each config-arc endpoint a gkey() workaround rewrote, vs Diamond
-Verdicts: MATCH / MISMATCH / LIFT_MISSING / ORACLE_ONLY (+ LIFT_ONLY for
+Verdicts: MATCH / MISMATCH / UNDECIDABLE (twin-proven fused cell pair, #216) / LIFT_MISSING / ORACLE_ONLY (+ LIFT_ONLY for
 config arcs no Diamond net uses).  Definitions: docs/lattice/machxo2/machxo2-diamond-oracle.md.
 
 Writes <out>/<target>/compare.json and <out>/_compare_summary.json.
@@ -459,6 +459,7 @@ def extra_site_fields(C, O, pc, design, dnet_to_lift, res):
                 fl = XF.pio_fields(comp, dbroot, pc, prc, lambda en: ML._correct_pio_iostandard(
                     en, ML.bank_vccio_exact(pc.enums, pc.tile_type, prc[0], prc[1])),
                     lambda pc_, r_, c_: ML.bank_vccio_exact(pc_.enums, pc_.tile_type, r_, c_))
+                fl += XF.pio_pins(comp, prc, L, design, d2l, io_cells)
             elif t.endswith("IOLOGIC"):
                 rc = pio_of.get((comp["tile"], comp["site"][-1]))
                 if rc is None:
@@ -593,6 +594,23 @@ def cell_pin_index(C, O, pc, design):
             for k_ in (0, 1):
                 idx[(rr, cc, f"WCK{k_}_SLICE")] = rec["pins"]["WCK"]["net"]
     return idx, plls, refcs
+
+
+TWIN_PROOFS = {}     # (set dir name, design) -> frozenset(fused net pair), tests/baselines/machxo2_cell_twin_proofs.json
+SET_NAME = ""
+TWIN_PROOFS_PATH = os.path.join(os.path.dirname(SCRIPTS), "tests", "baselines", "machxo2_cell_twin_proofs.json")
+
+
+def load_twin_proofs(path=TWIN_PROOFS_PATH):
+    with open(path) as fh:
+        return {(r["set"], r["design"]): frozenset(r["nets"]) for r in json.load(fh)["proofs"]}
+
+
+def twin_proven_verdict(v, set_name, target, net, merged, n_roots, proofs):
+    """MISMATCH -> UNDECIDABLE only for the exact fused pair of a design with a proof row (#216); still a fault."""
+    if v == "MISMATCH" and n_roots == 1 and frozenset([net, *merged]) == proofs.get((set_name, target)):
+        return "UNDECIDABLE"
+    return v
 
 
 def compare_target(target, targets_dir, out_root):
@@ -1021,6 +1039,7 @@ def compare_target(target, targets_dir, out_root):
             v = "LIFT_MISSING"
         elif len(roots) > 1 or merged:
             v = "MISMATCH"
+            v = twin_proven_verdict(v, SET_NAME, target, n["name"], merged, len(roots), TWIN_PROOFS)
         else:
             v = "MATCH"
         res["net_verdicts"][v] += 1
@@ -1174,6 +1193,16 @@ def compare_target(target, targets_dir, out_root):
             else:
                 v = "MATCH"
             fld(f"FF{j}.lift.d", v, dnet, ff["d"] + (f" [{ff['d_fault']}]" if ff.get("d_fault") else ""))
+            # SD=1 (F->DI): the D verdict above is unconditional; score the DI pin net against the lifted D (#220)
+            if sd == "1" and comp["pins"].get(f"DI{j}"):
+                dn = comp["pins"][f"DI{j}"]
+                fld(f"FF{j}.lift.di", "ORACLE_ONLY" if dn not in dnet_to_lift else
+                    ("MATCH" if dnet_to_lift[dn] == ff["d"] else "MISMATCH"), dn, ff["d"])
+            # Q output net
+            qn = comp["pins"].get(f"Q{j}")
+            if qn:
+                fld(f"FF{j}.lift.q", "ORACLE_ONLY" if qn not in dnet_to_lift else
+                    ("MATCH" if dnet_to_lift[qn] == ff["q"] else "MISMATCH"), qn, ff["q"])
             for pin, key, const in (("CLK", "clk", "1'b0"), ("CE", "ce", "1'b1"),
                                     ("LSR", "lsr", "1'b0")):
                 dnet = comp["pins"].get(pin)
@@ -1307,6 +1336,9 @@ def main():
                     help="reuse per-design results whose inputs (design files, code, data) are unchanged (scripts/gate_cache.py)")
     args = ap.parse_args()
     args.out = os.path.abspath(args.out)
+    global SET_NAME
+    SET_NAME = os.path.basename(args.out.rstrip("/"))
+    TWIN_PROOFS.update(load_twin_proofs())
     os.makedirs(os.path.dirname(LOG_PATH), exist_ok=True)
     targets = args.only or sorted(
         t for t in os.listdir(args.out)
@@ -1323,7 +1355,7 @@ def main():
         CACHE["fp"] = gate_cache.code_fingerprint(
             os.path.abspath(__file__),
             data_paths=(os.path.join(dbr, "devices.json"), os.path.join(dbr, "MachXO2"),
-                        "tests/baselines/machxo2_pio_identity.json",
+                        "tests/baselines/machxo2_pio_identity.json", TWIN_PROOFS_PATH,
                         os.path.join(toolchain.diamond_root(), "cae_library", "synthesis", "verilog", "machxo2.v")),
             env_names=("PLURIBUS_TRELLIS_BACKEND", "PLURIBUS_IMMORTAL", "TRELLIS_DBROOT"))
         CACHE["dec_fp"] = gate_cache.code_fingerprint(
