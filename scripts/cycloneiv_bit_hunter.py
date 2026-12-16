@@ -27,7 +27,8 @@ import numpy as np
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "scripts"))
-os.environ.setdefault("PLURIBUS_SQLITE_PATH", str(REPO / "databases" / "cycloneiv" / "gx150.db"))
+import dbtools  # noqa: E402
+os.environ["PLURIBUS_SQLITE_PATH"] = dbtools.family_db("cycloneiv")
 import cycloneiv_corpus as cc  # noqa: E402
 import cycloneiv_forced as cf  # noqa: E402
 import cycloneiv_fuzz as fz  # noqa: E402

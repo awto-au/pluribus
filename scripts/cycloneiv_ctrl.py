@@ -29,7 +29,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "scripts"))
 sys.path.insert(0, str(REPO))
-os.environ.setdefault("PLURIBUS_SQLITE_PATH", str(Path(__file__).resolve().parent.parent / "databases" / "cycloneiv" / "gx150.db"))
+import dbtools  # noqa: E402
+os.environ["PLURIBUS_SQLITE_PATH"] = dbtools.family_db("cycloneiv")
 import cycloneiv_corpus as cc  # noqa: E402
 import cycloneiv_fuzz as fz  # noqa: E402
 import toolchain  # noqa: E402

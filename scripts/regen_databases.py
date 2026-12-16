@@ -54,7 +54,7 @@ JOBS = {
     "cyclonev-padmap": dict(
         family="cyclonev", target="cyclonev/verify_all_padmap.db", old=["cyclonev_verify_all_padmap.db", "cyclonev_merge_verify.db"],
         cmd=[PY, "scripts/cyclonev_verify_all.py", "--skip-die-probe", "--skip-dsp-fuzz", "--skip-lifted-sim"],
-        produces=REPO / "tmp" / "cyclonev_verify_all_padmap.db", inputs=[], est_min=15, est_gb=3,
+        env_target=True, inputs=[], est_min=15, est_gb=3,
         note="lifter selftest + pad_map into a fresh DB (no Quartus stages); cyclonev_merge_verify.db had identical counts"),
     "fnirsi": dict(
         family="gowin", target="gowin/fnirsi.db", old=["fnirsi.db"],
@@ -70,7 +70,7 @@ JOBS = {
     # V02 (the four aw2*.db files) deleted 2026-10-29: an older firmware, no longer a reference (Dan); re-lift later.
     "repl": dict(
         family="machxo2", target="machxo2/repl.db", old=["repl.db"],
-        cmd=[PY, "scripts/machxo2_roundtrip.py"], produces=REPO / "tmp" / "repl.db",
+        cmd=[PY, "scripts/machxo2_roundtrip.py"], env_target=True,
         inputs=[os.environ.get("PLURIBUS_REPL_RTL", "")], est_min=40, est_gb=3,
         note="known-source replacement scope: nextpnr-machxo2 + native unpack + load; needs the private RTL dir on "
              "PYTHONPATH (module scope_top) — pass it as PLURIBUS_REPL_RTL=<dir>"),

@@ -40,9 +40,10 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 # PLURIBUS_CV_CORPUS / PLURIBUS_CV_DEVICE: build another die's corpus (corpus/<dir>, same gitignore rule)
 CORPUS = REPO / "corpus" / os.environ.get("PLURIBUS_CV_CORPUS", "cyclonev")
-os.environ.setdefault("PLURIBUS_SQLITE_PATH", str(CORPUS / "corpus.db"))
 sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "scripts"))
+import dbtools  # noqa: E402
+os.environ["PLURIBUS_SQLITE_PATH"] = dbtools.family_db("cyclonev-corpus", create=True)
 
 import heavy_guard  # noqa: E402
 import toolchain  # noqa: E402

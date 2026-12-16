@@ -85,6 +85,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "scripts"))
+import dbtools  # noqa: E402
 
 import heavy_guard
 import toolchain
@@ -409,7 +410,7 @@ def stage_padmap_check(bt_path, logger):
         logger.warning(summary_line)
         return {"pass": False, "summary": summary_line}
 
-    db_path = REPO / "tmp" / "cyclonev_verify_all_padmap.db"
+    db_path = Path(os.environ.get("PLURIBUS_SQLITE_PATH") or os.path.join(dbtools.DB_DIR, "cyclonev", "verify_all_padmap.db"))
     if db_path.exists():
         db_path.unlink()  # always-rebuild convention; start clean each run
     env = dict(os.environ, PLURIBUS_SQLITE_PATH=str(db_path))

@@ -92,8 +92,9 @@ def gate_results(S):
 def record(tag):
     """Write this tag's results to the machxo2 provenance DB (databases/machxo2/provenance.db unless
     PLURIBUS_SQLITE_PATH is set). Needs the sets declared as corpus members: claims_register.py --family machxo2."""
-    os.environ.setdefault("PLURIBUS_SQLITE_PATH", os.path.join(REPO, "databases", "machxo2", "provenance.db"))
     sys.path.insert(0, REPO)
+    import dbtools
+    os.environ["PLURIBUS_SQLITE_PATH"] = dbtools.family_db("machxo2")
     import db
     import schema
     from provenance import corpus as C

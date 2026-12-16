@@ -20,9 +20,38 @@ BACKEND = os.environ.get("PLURIBUS_DB_BACKEND", "sqlite").lower()
 _DB     = os.environ.get("PGDATABASE",          "fpga_re")
 _USR    = os.environ.get("PGUSER",              os.environ.get("USER", "dan"))
 _SOCK   = os.environ.get("PGUNIXSOCKET",         "/run/postgresql/.s.PGSQL.5432")
-_SQPATH = os.environ.get("PLURIBUS_SQLITE_PATH", "./pluribus.db")
+_SQPATH = os.environ.get("PLURIBUS_SQLITE_PATH")  # tests override; None -> resolved lazily
 
 _engine = None
+
+
+def _main_checkout():
+    """Main checkout root: $PLURIBUS_REPO -> git toplevel -> file-relative, then the git common dir
+    (a worktree resolves to the main checkout, whose databases/ holds the data)."""
+    import subprocess
+    here = os.path.dirname(os.path.abspath(__file__))
+    start = os.environ.get("PLURIBUS_REPO")
+    if not start:
+        r = subprocess.run(["git", "-C", here, "rev-parse", "--show-toplevel"], capture_output=True, text=True, timeout=10)
+        start = r.stdout.strip() if r.returncode == 0 and r.stdout.strip() else here
+    r = subprocess.run(["git", "-C", start, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                       capture_output=True, text=True, timeout=10)
+    common = r.stdout.strip() if r.returncode == 0 else ""
+    if common and os.path.basename(common) == ".git":
+        return os.path.dirname(common)
+    return os.path.abspath(start)
+
+
+def _sqlite_path():
+    """$PLURIBUS_SQLITE_PATH, else <main checkout>/pluribus.db; die if that file is absent (no silent fresh DB)."""
+    env = _SQPATH or os.environ.get("PLURIBUS_SQLITE_PATH")
+    if env:
+        return env
+    p = os.path.join(_main_checkout(), "pluribus.db")
+    if not os.path.exists(p):
+        die(f"PLURIBUS_SQLITE_PATH unset and no default DB at {p}; "
+            f"set it to a family DB (dbtools.family_db(family), databases/README.md)")
+    return p
 
 
 def engine():
@@ -38,7 +67,7 @@ def engine():
         )
     else:
         _engine = create_engine(
-            f"sqlite:///{_SQPATH}",
+            f"sqlite:///{_sqlite_path()}",
             connect_args={"check_same_thread": False},
         )
         @event.listens_for(_engine, "connect")
@@ -61,7 +90,7 @@ def connect_threadsafe():
         return pg8000.native.Connection(database=_DB, user=_USR, unix_sock=_SOCK)
     else:
         import sqlite3
-        conn = sqlite3.connect(_SQPATH, check_same_thread=False, timeout=30)
+        conn = sqlite3.connect(_sqlite_path(), check_same_thread=False, timeout=30)
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA synchronous=NORMAL")
         conn.execute("PRAGMA foreign_keys=ON")

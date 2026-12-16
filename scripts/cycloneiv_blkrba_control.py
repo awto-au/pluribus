@@ -35,7 +35,8 @@ import numpy as np
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "scripts"))
 sys.path.insert(0, str(REPO))
-os.environ.setdefault("PLURIBUS_SQLITE_PATH", str(REPO / "databases/cycloneiv/gx150.db"))
+import dbtools  # noqa: E402
+os.environ["PLURIBUS_SQLITE_PATH"] = dbtools.family_db("cycloneiv")
 import cycloneiv_blkrba_lab as bl  # noqa: E402
 import cycloneiv_geom as cg  # noqa: E402
 import cycloneiv_le_locate as ll  # noqa: E402

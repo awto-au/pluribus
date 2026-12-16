@@ -411,8 +411,9 @@ def main():
     # per label, to catch silent data loss from a schema/lifter change.  The
     # fresh DB is whatever PLURIBUS_SQLITE_PATH points at for this run.
     if args.regression_ref:
-        fresh_db = os.environ.get("PLURIBUS_SQLITE_PATH",
-                                  os.path.join(REPO, "pluribus.db"))
+        fresh_db = os.environ.get("PLURIBUS_SQLITE_PATH")
+        if not fresh_db:
+            sys.exit("FATAL: --regression-ref needs PLURIBUS_SQLITE_PATH (the fresh rebuild DB)")
         print("=== regression diff (fresh rebuild vs reference) ===", flush=True)
         losses = 0
         for label in labels:

@@ -25,7 +25,8 @@ import sys
 REPO = os.environ.get("PLURIBUS_REPO") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO)
 sys.path.insert(0, os.path.join(REPO, "scripts"))
-os.environ.setdefault("PLURIBUS_SQLITE_PATH", os.path.join(REPO, "databases", "cycloneiv", "gx150.db"))
+import dbtools  # noqa: E402
+os.environ["PLURIBUS_SQLITE_PATH"] = dbtools.family_db("cycloneiv")
 
 LOG = os.path.join(REPO, "tmp", "logs", "cycloneiv_clean_annotate.log")
 log = logging.getLogger("annotate")

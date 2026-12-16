@@ -15,7 +15,7 @@ Flow
      -> ecppack                               (scope.bit)              <-- real bitstream
      -> pluribus trellis_unpack (native)      (scope_recovered.config) <-- native decode
      -> pluribus fpga_iomap                    (.iomap.tsv)
-     -> pluribus load.py  (SCRATCH db tmp/repl.db, label REPL_SCOPE)
+     -> pluribus load.py  (db databases/machxo2/repl.db, label REPL_SCOPE)
      -> reach/reach2/reach3/reach4
      -> pluribus verilog.py                    (recovered.v)
      -> LEC recovered.v vs scope_src.v
@@ -65,6 +65,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # scripts/ for verify_common
+import dbtools  # noqa: E402
 from verify_common import SATBoundedSweep, default_sat_jobs  # noqa: E402  (#76)
 
 WORK = REPO / "tmp" / "repl_scope"
@@ -86,7 +87,7 @@ DEVICE = "LCMXO2-1200"
 DEVICE_FULL = "LCMXO2-1200HC-4TG100C"
 PACKAGE = "TQFP100"
 LABEL = "REPL_SCOPE"
-DB = REPO / "tmp" / "repl.db"
+DB = Path(os.environ.get("PLURIBUS_SQLITE_PATH") or os.path.join(dbtools.DB_DIR, "machxo2", "repl.db"))
 
 # port(LPF), label(pluribus), SITE(pin), row, col, pio, dir
 # SITE<->tile pairs are ground-truth ordinary edge IO from the vendor V4 LPF.
@@ -239,7 +240,7 @@ def recover():
     if iomap.exists():
         iomap.unlink()
     sh([PY_PLURIBUS, "scripts/fpga_iomap.py", str(cfg)], stage="iomap")
-    log("[8] load -> scratch db tmp/repl.db")
+    log("[8] load -> db databases/machxo2/repl.db")
     if DB.exists():
         DB.unlink()
     env = {"PLURIBUS_SQLITE_PATH": str(DB)}

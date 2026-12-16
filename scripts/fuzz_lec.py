@@ -47,9 +47,9 @@ Outputs:
     stdout                       category counts + result/root-cause histogram
 
 Usage:
-    python3.15t scripts/fuzz_lec.py --db tmp/fuzz_rebuild.db
-    python3.15t scripts/fuzz_lec.py --db tmp/fuzz_rebuild.db --limit 40
-    python3.15t scripts/fuzz_lec.py --db tmp/fuzz_rebuild.db --targets 'lut4_*'
+    python3.15t scripts/fuzz_lec.py --db databases/machxo2/fuzz_rebuild.db
+    python3.15t scripts/fuzz_lec.py --db databases/machxo2/fuzz_rebuild.db --limit 40
+    python3.15t scripts/fuzz_lec.py --db databases/machxo2/fuzz_rebuild.db --targets 'lut4_*'
 
 This is a FIRST SLICE: the edge-CIB decode gap (#57) leaves almost every
 logic target with unresolved input pads, so most land in
@@ -70,6 +70,8 @@ from datetime import datetime
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO))
+import dbtools  # noqa: E402
 TARGETS_DIR = REPO / "diamond-fuzz" / "targets"
 PY = os.environ.get("PLURIBUS_PYTHON", "python3.15t")
 LABEL_PREFIX = "FUZZ_"
@@ -471,8 +473,8 @@ def main():
     ap = argparse.ArgumentParser(
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--db", default="tmp/fuzz_rebuild.db",
-                    help="fuzz SQLite DB (default: tmp/fuzz_rebuild.db)")
+    ap.add_argument("--db", default=os.path.join(dbtools.DB_DIR, "machxo2", "fuzz_rebuild.db"),
+                    help="fuzz SQLite DB (default: databases/machxo2/fuzz_rebuild.db)")
     ap.add_argument("--limit", type=int, default=40,
                     help="max equiv-candidates to run the (expensive) yosys "
                          "proof on; 0 = all. Structural classification always "

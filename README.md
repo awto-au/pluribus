@@ -151,7 +151,7 @@ Or go straight to SQL — the schema (`schema.py`) is stable and documented: `ne
 | Variable | Default | Purpose |
 |---|---|---|
 | `PLURIBUS_DB_BACKEND` | `sqlite` | `sqlite` (no server) or `postgres` (CI / shared) |
-| `PLURIBUS_SQLITE_PATH` | `./pluribus.db` | SQLite file path |
+| `PLURIBUS_SQLITE_PATH` | `<main checkout>/pluribus.db` if present, else die | SQLite file path; prefer `dbtools.family_db(family)` |
 | `PLURIBUS_PYTHON` | `python3.15t` | interpreter used for chained stages |
 | `PGDATABASE` / `PGUSER` / `PGUNIXSOCKET` | `fpga_re` / `$USER` / … | PostgreSQL connection |
 

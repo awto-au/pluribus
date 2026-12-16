@@ -232,7 +232,8 @@ def external(stage):
     if stage == "corpus_register":
         env = dict(os.environ, PLURIBUS_DB_BACKEND="sqlite", PLURIBUS_SQLITE_PATH=str(SCRATCH / "pluribus_copy.db"))
         if not (SCRATCH / "pluribus_copy.db").exists():
-            shutil.copyfile(REPO / "pluribus.db", SCRATCH / "pluribus_copy.db")
+            import dbtools
+            shutil.copyfile(dbtools.family_db("cycloneiv"), SCRATCH / "pluribus_copy.db")
         return [PY, f"{S}/corpus_register.py", "--family", "cycloneiv"], env, None
     if stage == "ledger_page":
         return [PY, f"{S}/coverage_page_build.py", str(SCRATCH / "coverage.html")], dict(os.environ), None

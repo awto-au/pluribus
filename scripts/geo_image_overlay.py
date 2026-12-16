@@ -25,10 +25,11 @@ import numpy as np
 REPO = Path(__file__).resolve().parent.parent
 GEO = REPO / "tmp/geo"
 sys.path.insert(0, str(REPO)); sys.path.insert(0, str(REPO / "scripts"))
+import dbtools  # noqa: E402
+os.environ["PLURIBUS_SQLITE_PATH"] = dbtools.family_db("cycloneiv")   # specimen evidence rows
 log = logging.getLogger("geo_image_overlay")
 
 import os  # noqa: E402
-os.environ.setdefault("PLURIBUS_SQLITE_PATH", str(REPO / "databases/cycloneiv/gx150.db"))   # specimen evidence rows
 import cycloneiv_bit_inventory as bi  # noqa: E402  (read-only reuse: Inv, CLASSES, CID, forced_table, ...)
 
 NV, LANE_V = bi.NV, bi.LANE_V

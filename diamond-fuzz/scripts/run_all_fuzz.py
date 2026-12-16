@@ -466,8 +466,9 @@ def main() -> None:
     # manifest used to be DB-agnostic, which made a from-scratch rebuild into a
     # fresh DB load 0 targets.
     if os.environ.get("PLURIBUS_DB_BACKEND", "sqlite") == "sqlite":
-        _db_id = "sqlite:" + os.path.abspath(
-            os.environ.get("PLURIBUS_SQLITE_PATH", "pluribus.db"))
+        if not os.environ.get("PLURIBUS_SQLITE_PATH"):
+            sys.exit("FATAL: PLURIBUS_SQLITE_PATH unset (no CWD-relative default; dbtools.family_db)")
+        _db_id = "sqlite:" + os.path.abspath(os.environ["PLURIBUS_SQLITE_PATH"])
     else:
         _db_id = "pg:" + os.environ.get("PGDATABASE", "fpga_re")
     _db_key = hashlib.sha1(_db_id.encode()).hexdigest()[:12]

@@ -84,8 +84,9 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "scripts"))
 sys.path.insert(0, str(REPO))
+import dbtools  # noqa: E402
+os.environ["PLURIBUS_SQLITE_PATH"] = dbtools.family_db("cyclonev-corpus")
 # Resolve the SQLite file against the repo, not the launch directory.
-os.environ.setdefault("PLURIBUS_SQLITE_PATH", str(REPO / "pluribus.db"))
 
 import heavy_guard  # noqa: E402
 import toolchain  # noqa: E402

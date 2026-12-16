@@ -12,9 +12,9 @@ Subcommands (all log to ./tmp/logs/lift_realism.log):
   lift    load .bt decompiles into the DB, one load.py at a time (corpus / controls / images)
   report  metric table; --json writes the raw numbers
 
-  PLURIBUS_SQLITE_PATH=tmp/realism.db python3.15t scripts/lift_realism.py lift \
+  PLURIBUS_SQLITE_PATH=databases/cyclonev/realism.db python3.15t scripts/lift_realism.py lift \
       --device 5CEBA4U19C8 --lifter cyclonev --label-prefix cv_corpus_ --bt 'corpus/cyclonev/*/decomp.bt'
-  PLURIBUS_SQLITE_PATH=tmp/realism.db python3.15t scripts/lift_realism.py report \
+  PLURIBUS_SQLITE_PATH=databases/cyclonev/realism.db python3.15t scripts/lift_realism.py report \
       --corpus-prefix cv_corpus_ --control ctl_a ctl_b --image img_x img_y
 """
 import argparse

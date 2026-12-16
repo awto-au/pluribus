@@ -19,24 +19,35 @@ import sqlite3
 import db
 
 REPO = os.path.dirname(os.path.abspath(__file__))
-DB_DIR = os.path.join(REPO, "databases")
+MAIN = db._main_checkout()          # worktrees resolve to the main checkout (git common dir)
+DB_DIR = os.path.join(MAIN, "databases")
 _ALIAS_RE = re.compile(r"[^A-Za-z0-9_]")
 
 
-# Default file per family under databases/<family>/ (databases/README.md). PLURIBUS_SQLITE_PATH, when set,
+# Default file per family, relative to the main checkout (databases/README.md). PLURIBUS_SQLITE_PATH, when set,
 # always wins: a tool that reads another family's rows must be pointed at that file explicitly.
-FAMILY_DB = {"cycloneiv": "cycloneiv/gx150.db", "cyclonev": "cyclonev/provenance.db", "machxo2": "machxo2/provenance.db",
-             "ecp5": "ecp5/provenance.db", "gowin": "gowin/provenance.db", "anlogic": "anlogic/provenance.db"}
+FAMILY_DB = {"cycloneiv": "databases/cycloneiv/gx150.db", "cyclonev": "databases/cyclonev/provenance.db",
+             "machxo2": "databases/machxo2/provenance.db", "ecp5": "databases/ecp5/provenance.db",
+             "gowin": "databases/gowin/provenance.db", "anlogic": "databases/anlogic/provenance.db",
+             "cyclonev-corpus": "corpus/cyclonev/corpus.db"}
 
 
-def family_db(family):
-    """Path of the family's database: $PLURIBUS_SQLITE_PATH if set, else databases/<family>/<default>."""
+def family_db(family, corpus=None, create=False):
+    """Path of the family's database: $PLURIBUS_SQLITE_PATH if set, else <main checkout>/<FAMILY_DB[family]>.
+    corpus="<name>" -> corpus/<name>/corpus.db. Dies if the file is absent unless create=True (no silent fresh DB)."""
     env = os.environ.get("PLURIBUS_SQLITE_PATH")
     if env:
         return env
-    if family not in FAMILY_DB:
+    if corpus:
+        rel = f"corpus/{corpus}/corpus.db"
+    elif family in FAMILY_DB:
+        rel = FAMILY_DB[family]
+    else:
         db.die(f"no default database for family {family!r} (dbtools.FAMILY_DB)")
-    return os.path.join(DB_DIR, FAMILY_DB[family])
+    p = os.path.join(MAIN, rel)
+    if not create and not os.path.exists(p):
+        db.die(f"database for {family!r} not found at {p}")
+    return p
 
 
 def alias_of(path):

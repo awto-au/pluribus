@@ -17,8 +17,9 @@ import tomllib
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-os.environ.setdefault("PLURIBUS_SQLITE_PATH", str(REPO / "corpus" / "cyclonev" / "corpus.db"))
 sys.path.insert(0, str(REPO))
+import dbtools  # noqa: E402
+os.environ["PLURIBUS_SQLITE_PATH"] = dbtools.family_db("cyclonev-corpus")
 OUT = REPO / "docs" / "altera" / "cycloneV" / "cyclonev-construct-dictionary.md"
 LOG = REPO / "tmp" / "logs" / "cyclonev_construct_report.log"
 log = logging.getLogger("construct_report")

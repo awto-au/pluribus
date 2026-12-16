@@ -168,7 +168,7 @@ def backup(path):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--db", default=os.environ.get("PLURIBUS_SQLITE_PATH", "./pluribus.db"))
+    ap.add_argument("--db", default=os.environ.get("PLURIBUS_SQLITE_PATH"), required="PLURIBUS_SQLITE_PATH" not in os.environ)
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--no-backup", action="store_true", help="tests/scratch copies only")
     a = ap.parse_args()
