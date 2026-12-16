@@ -15,7 +15,7 @@ sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "scripts"))
 import dbtools  # noqa: E402
 MAIN = Path(dbtools.MAIN)      # main checkout (git common dir): holds the gitignored corpus builds
-TWINS = MAIN / "corpus" / "machxo2" / "twins"
+TWINS = MAIN / "corpus" / "machxo2" / "twins"   # builds live in the main checkout (worktree builds are refused)
 FAMILY, DEVICE = "machxo2", "LCMXO2-1200"
 TOOL = "Diamond 3.14"
 PREAMBLE = b"\xbd\xb3"

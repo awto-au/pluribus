@@ -53,11 +53,15 @@ for _d in sorted(ISO.glob("eclkiso_*")):   # isolated single-chain specimens (#2
 ISO2 = MAIN / "corpus/machxo2/eclkiso2"
 for _d in sorted(ISO2.glob("iso2_*")):   # ECLKSYNCA -> CLKDIVC + FF/DQSDLLC.CLK specimens (#216 lever: CLKDIVC pins the twin on ECLKI)
     SPECS["iso2_" + _d.name[5:]] = (_d, "src/top.v", "impl1/fuzz_impl1.bit")
+ISO3 = MAIN / "corpus/machxo2/eclkiso3"
+for _d in sorted(ISO3.glob("iso3_*")):   # ECLKSYNCA -> sink + DLLDELC.CLKI on the same net (#216 lever)
+    SPECS["iso3_" + _d.name[5:]] = (_d, "src/top.v", "impl1/fuzz_impl1.bit")
 # name -> (scorer set = out-dir basename, design); proof rows are keyed by this
 SETINFO = {n: ("coverage8", n[3:]) for n in SPECS if n.startswith("c8_")}
 SETINFO.update({n: ("coverage10", n[4:]) for n in SPECS if n.startswith("c10_")})
 SETINFO.update({n: ("eclkiso", n[4:]) for n in SPECS if n.startswith("iso_")})
 SETINFO.update({n: ("eclkiso2", n[5:]) for n in SPECS if n.startswith("iso2_")})
+SETINFO.update({n: ("eclkiso3", n[5:]) for n in SPECS if n.startswith("iso3_")})
 SETINFO.update({"old_dcca": ("diamond-fuzz", "dcca"), "old_eclksynca": ("diamond-fuzz", "eclksynca"),
                 "old_eclksynca_stop0": ("diamond-fuzz", "eclksynca_stop0"), "g2_ecs_sync": ("globals2", "ecs_sync"),
                 "c6_dll_eclk": ("coverage6", "dll_eclk"), "c6_dll_eclkclk_p86": ("coverage6", "dll_eclkclk_p86"),
@@ -99,7 +103,7 @@ def build(name, rebuild):
         new, n2 = DCC.subn(r"assign \2 = \1;", new)
         if n1 + n2 != (txt.count("ECLKSYNCA ") + txt.count("DCCA ")) or not n1 + n2 or (n1 + n2 > 1 and not name.startswith("c10_")):
             sys.exit(f"{name}: cell replace count {n1 + n2} does not cover every cell")
-        if name.startswith(("iso_", "iso2_")):    # the removed cell's LOCATE has no comp in the twin
+        if name.startswith(("iso_", "iso2_", "iso3_")):    # the removed cell's LOCATE has no comp in the twin
             tcl = w / "run.tcl"
             tcl.write_text("".join(ln for ln in tcl.read_text().splitlines(True) if 'LOCATE COMP "ue0"' not in ln))
         if name in LPF_EXTRA:    # no cell: ask for the same global net by preference

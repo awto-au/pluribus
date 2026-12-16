@@ -34,7 +34,7 @@ def test_seed_idempotent_and_gate_order(conn):
     assert list(SP.gate_dirs(conn)) == GATE
     assert SP.gate_dirs(conn)["old"] == ("diamond-fuzz/targets", "corpus/machxo2/diamond-fuzz")
     names = {r["name"] for r in SP.rows(conn)}
-    assert {"eclkiso", "eclkiso2", "iologic", "twins/cell"} <= names
+    assert {"eclkiso", "eclkiso2", "eclkiso3", "iologic", "twins/cell"} <= names
     assert all(not r["gate_member"] for r in SP.rows(conn) if r["name"] in ("eclkiso", "iologic", "twins/tie"))
 
 
