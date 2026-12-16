@@ -12,19 +12,28 @@ import heavy_guard  # noqa: E402
 src = Path(sys.argv[1]).read_text()
 log = REPO / "tmp/logs/ring_seed_sim.log"
 log.parent.mkdir(parents=True, exist_ok=True)
+LSR = r"(spec_reg_r7c13_q_4|spec_rclk_reg_r7c13_\w+)"   # ring reset FF: positional or anchored name
 blocks = re.findall(
-    r"// \d+ FFs — clk=spec_clk_main  CE=(\S+)  LSR=spec_reg_r7c13_q_4\n"
+    r"// \d+ FFs — clk=spec_clk_main  CE=(\S+)  LSR=" + LSR + r"\n"
     r"(    always @\(posedge spec_clk_main\) begin\n.*?\n    end\n)", src, re.S)
-ces = sorted({ce for ce, _ in blocks})
-body = "".join(b for _, b in blocks)
-regs = sorted(set(re.findall(r"(spec_reg_r\d+c\d+_\d+) <=", body)))
+ces = sorted({ce for ce, _, _ in blocks})
+lsr_names = {l for _, l, _ in blocks}
+assert len(lsr_names) == 1, lsr_names
+lsr_net = lsr_names.pop()
+body = "".join(b for _, _, b in blocks)
+# ring FFs: scalar regs or bits of a vector reg (shift registers are emitted as `reg [31:0] name`)
+regs = sorted(set(re.findall(r"([A-Za-z_]\w*(?:\[\d+\])?) <=", body)))
 assert len(regs) == 32, len(regs)
-init = {r: re.search(rf"reg {r} = (1'b[01]);", src).group(1) for r in regs}
-body = re.sub(r"spec_reg_(r\d+c\d+)_q_(\d+)", r"spec_reg_\1_\2", body)
-body = body.replace("spec_reg_r7c13_4", "spec_reg_r7c13_q_4")   # LSR net stays a free input
 tb = ["module t; reg clk=0, lsr=0, ce=1;",
-      "wire spec_clk_main=clk, spec_reg_r7c13_q_4=lsr, " + ", ".join(f"{c}=ce" for c in ces) + ";"]
-tb += [f"reg {r} = {init[r]};" for r in regs]
+      f"wire spec_clk_main=clk, {lsr_net}=lsr, " + ", ".join(f"{c}=ce" for c in ces) + ";"]
+for base in sorted({re.sub(r"\[\d+\]", "", r) for r in regs}):
+    m = re.search(rf"^\s*reg (?:\[(\d+):0\] )?{base} = (?:(\d+)'h([0-9a-fA-F]+)|(1'b[01]));", src, re.M)
+    assert m, base
+    if m.group(1):
+        tb.append(f"reg [{m.group(1)}:0] {base} = {m.group(2)}'h{m.group(3)};")
+        tb += [f"wire {base}{k}_q = {base}[{k}];" for k in range(int(m.group(1)) + 1)]   # per-bit Q aliases
+    else:
+        tb.append(f"reg {base} = {m.group(4)};")
 tb += [body, "wire [31:0] v = {" + ",".join(regs) + "};",
        "integer i, hit=0; reg [31:0] seen=0;", "always #5 clk=~clk;",
        "initial begin",

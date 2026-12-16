@@ -1,7 +1,7 @@
 #!/usr/bin/env python3.15t
 """Readable names for a lifted netlist, keyed by stable anchors (#245, #210).  No board constants.
 
-  python3.15t scripts/name_cones.py --bitstream V07 [--out-dir tmp/release/V07] [--llm [--llm-model M]]
+  python3.15t scripts/name_cones.py --bitstream V07 [--out-dir tmp/stage/V07] [--llm [--llm-model M]]
 
 Sources, strongest first (a stronger source wins a target; board-supplied names are never replaced):
   spi        spi_registers.bit_fields[].expect: ff_level/level/reset_when FFs -> <REG>_<FIELD>[_<bit>]; CE LUT -> <REG>_WR_EN

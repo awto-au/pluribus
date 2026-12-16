@@ -5,7 +5,7 @@
         [--no-formal] [--survey path/to/gates.v] [--control]
 
   in   tmp/board_loop/<label>/<label>.v   (raw structural lift; main checkout is searched if absent here)
-  out  tmp/release/<label>/<label>_rtl.v  (regenerable) + <label>_rtl_report.json
+  out  tmp/stage/<label>/<label>_rtl.v  (regenerable) + <label>_rtl_report.json
   engine lifters/machxo2_rtl.py  (LUT4 -> minimised expressions, alias collapse, CCU2 -> add/sub/compare/counter,
          FF groups, shift registers; EBR/EFB/PLL/IO/DPRAM/ODDR stay instantiated)
   proof  both netlists go through v07_equiv.cut (hard IP cut to ports, CCU2D/DPR/ODDR modelled), then a yosys
@@ -285,7 +285,7 @@ def main():
         log.error(rep["verdict"])
         return 1
     opts, body, st, chains, eq = chosen
-    outd = REPO / "tmp" / "release" / a.label
+    outd = REPO / "tmp" / "stage" / a.label
     outd.mkdir(parents=True, exist_ok=True)
     outp = outd / f"{a.label}_rtl.v"
     outp.write_text(body)

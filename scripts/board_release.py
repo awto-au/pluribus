@@ -9,6 +9,8 @@ Writes (default DIR = board.toml [release] dir / <label> / <YYYYMMDD-HHMMSS>-<co
   pinout_xcheck.tsv disagreements vs the board's annotation file ([files] pins_tsv): direction, site, IO type,
                     net id, label, and pins present on one side only
   <label>.v, <label>_prim.v   lifted Verilog (+ the primitive netlist used for the Diamond rebuild, if present)
+  <label>_rtl.v, <label>_rtl_report.json, names.anchored.tsv, nets.anchored.tsv   from staging tmp/stage/<label>/
+                    (machxo2_simplify.py, name_cones.py), when present; replacement_diff report/result likewise
   manifest.json     commit, gate run + headline, check results, equivalence status, notes
 Inputs: loop dir <main checkout>/tmp/board_loop/<label>/ (pluribus.db, <label>.v, summary.json), the board's
 decoded .config, the machxo2 gate DB (dbtools.family_db).  Notes: board.toml [release.<label>] notes = [...].
@@ -305,6 +307,63 @@ def git_head():
     return subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO, capture_output=True, text=True).stdout.strip()
 
 
+def stage_dir(main_co, label):
+    return main_co / "tmp" / "stage" / label
+
+
+def copy_staged(stage, out, label):
+    """Copy the optional staged artefacts into the pack.  -> {name: True/False} (present)."""
+    names = [f"{label}_rtl.v", f"{label}_rtl_report.json", "names.anchored.tsv", "nets.anchored.tsv"]
+    got = {}
+    for n in names:
+        src = stage / n
+        got[n] = src.exists()
+        if src.exists():
+            (out / n).write_bytes(src.read_bytes())
+    return got
+
+
+def copy_replacement_diff(main_co, stage, out):
+    """Latest replacement_diff report (staging first, then its default work dir) -> out/replacement_diff/."""
+    for d in (stage / "replacement_diff", main_co / "tmp" / "replacement_diff"):
+        if (d / "report.md").exists():
+            (out / "replacement_diff").mkdir(exist_ok=True)
+            for n in ("report.md", "result.json"):
+                if (d / n).exists():
+                    (out / "replacement_diff" / n).write_bytes((d / n).read_bytes())
+            return str(d)
+    return None
+
+
+def simplify_summary(rep):
+    """Proof result of the simplify pass from <label>_rtl_report.json (formal + cosim)."""
+    if not rep:
+        return None
+    eq = rep.get("equiv") or {}
+    po = rep.get("per_output") or {}
+    cos = rep.get("cosim") or rep.get("cosim_result") or {}
+    return dict(
+        verdict=rep.get("verdict"), transforms=rep.get("transforms"),
+        formal=dict(proven=po.get("proven", eq.get("proven")), undecided=po.get("undecided", eq.get("n_unproven")),
+                    diverging=po.get("diverges"), total=po.get("total", eq.get("total")),
+                    all_proven=eq.get("all_proven")),
+        cosim=dict(samples=cos.get("samples"), divergences=cos.get("divergences", cos.get("known_value_divergences")),
+                   raw=cos or None),
+        negative_control=rep.get("negative_control"),
+        out_metrics=rep.get("out_metrics"))
+
+
+def naming_counts(lc, bs):
+    """{source: {confidence: n}} from name_anchors; llm names are speculative."""
+    out = {}
+    for src, conf, n in lc.execute("select source, confidence, count(*) from name_anchors where bitstream=? "
+                                   "group by source, confidence", (bs,)):
+        out.setdefault(src, {})[conf] = n
+    return dict(by_source_confidence=out, total=sum(n for d in out.values() for n in d.values()),
+                speculative_sources=["llm"] if "llm" in out else [],
+                note="llm names are speculative (cached model output, unverified); spi/pads/structure are evidence-derived")
+
+
 def read_json(p):
     p = Path(p)
     return json.loads(p.read_text()) if p.exists() else None
@@ -373,6 +432,15 @@ def main():
     if prim.exists():
         (out / f"{a.label}_prim.v").write_text(prim.read_text())
 
+    stage = stage_dir(main_co, a.label)
+    staged = copy_staged(stage, out, a.label)
+    rdiff = copy_replacement_diff(main_co, stage, out)
+    simp = simplify_summary(read_json(stage / f"{a.label}_rtl_report.json"))
+    try:
+        names = naming_counts(lc, bs)
+    except sqlite3.OperationalError:
+        names = None
+
     prov_counts = {f: {} for f in PROV_FIELDS}
     for r in rows:
         for f in PROV_FIELDS:
@@ -385,6 +453,7 @@ def main():
     run = gate["run"]
     rt = read_json(main_co / "tmp" / "rt" / f"{a.label}_prim" / "result.json")
     equiv = read_json(main_co / "tmp" / "v07_equiv" / "result.json")
+    equiv_kc = read_json(main_co / "tmp" / "v07_equiv_keepconst" / "result.json")
     lut = gate["lut_default"]
     manifest = dict(
         label=a.label, board=str(board_dir), pluribus_commit=git_head(),
@@ -394,7 +463,9 @@ def main():
                      named_cells=head and [int(head.group(3)), int(head.group(4))],
                      file=f"{a.label}.v", prim_file=f"{a.label}_prim.v" if prim.exists() else None),
         diamond_rebuild=rt and rt.get("stages"),
-        equivalence=dict(recorded=bool(equiv), result=equiv,
+        staged_files=staged, replacement_diff_from=rdiff,
+        simplification=simp, naming=names,
+        equivalence=dict(recorded=bool(equiv or equiv_kc), result=equiv, keepconst_result=equiv_kc,
                          lut_default_claim=lut and dict(meaning=json.loads(lut[0]), tier=lut[1])),
         pinout=dict(pins=len(rows), by_status={s: sum(1 for r in rows if r["status"] == s)
                                               for s in sorted({r["status"] for r in rows})},

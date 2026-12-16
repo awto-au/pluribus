@@ -19,7 +19,7 @@ Two loops; the first makes the second trustworthy.
 |---|---|---|---|
 | 1. Examine | decode + lift the V07 bitstream | `scripts/run_pipeline.py --board boards/aw2-2d82auto --label V07` | works; fault rates from loop A |
 | 2. Name | apply the board's TSV maps (pins, nets, SPI registers, cell names) | `load.py` (pins/nets), `annotate.py` (spi_registers, cell_names), `auto_name.py` | works, but the TSVs date from 2026-07; refresh requested from awto-2000 (awto-2000#265) |
-| 3. Simplify | raise the gate netlist to readable RTL (counters, shift regs, muxes, FSMs, register file) | `reach3.py`, `patterns.py`, `chains.py` only find structures; RTL-raising stage: `lifters/machxo2_rtl.py` + `scripts/machxo2_simplify.py` (#245) emit `tmp/release/<label>/<label>_rtl.v`, each output yosys-equivalence-checked against the raw lift; strip-and-match templates (#203) cover FSM / wider cones | in progress |
+| 3. Simplify | raise the gate netlist to readable RTL (counters, shift regs, muxes, FSMs, register file) | `reach3.py`, `patterns.py`, `chains.py` only find structures; RTL-raising stage: `lifters/machxo2_rtl.py` + `scripts/machxo2_simplify.py` (#245) emit `tmp/stage/<label>/<label>_rtl.v`, each output yosys-equivalence-checked against the raw lift; strip-and-match templates (#203) cover FSM / wider cones | in progress |
 | 4. Rebuild | emit Verilog → Diamond → decode → compare with the original | `scripts/aw2_roundtrip.py` | LUT INIT 1,036 / (1,036 + 221 + 48 + 0) = 79.39%, registers 910 / (910 + 160 + 20 + 0) = 83.49% (2026-12-15) |
 
 - Done when the rebuilt image matches the original and the simplified RTL still rebuilds to it.
