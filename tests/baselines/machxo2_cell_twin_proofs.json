@@ -24,14 +24,14 @@
    "n_cells": 2,
    "twin": "cell replaced by assign, same LPF",
    "config_identical": true,
-   "n_bytes_differ": 5,
+   "n_bytes_differ": 4,
    "differing_bytes": [
     225,
-    227,
     228,
     230,
     231
    ],
+   "evidence_id": 32,
    "date": "2026-12-16"
   },
   {
@@ -59,6 +59,7 @@
     230,
     231
    ],
+   "evidence_id": 42,
    "date": "2026-12-16"
   },
   {
@@ -84,13 +85,15 @@
    "n_cells": 2,
    "twin": "cell replaced by assign, same LPF",
    "config_identical": true,
-   "n_bytes_differ": 4,
+   "n_bytes_differ": 5,
    "differing_bytes": [
     225,
     227,
     228,
+    230,
     231
    ],
+   "evidence_id": 43,
    "date": "2026-12-16"
   },
   {
@@ -101,6 +104,13 @@
     "dq",
     "e0"
    ],
+   "pairs": [
+    [
+     "dq",
+     "e0"
+    ]
+   ],
+   "n_cells": 1,
    "twin": "cell replaced by assign, same LPF",
    "config_identical": true,
    "n_bytes_differ": 6,
@@ -112,14 +122,8 @@
     230,
     231
    ],
-   "date": "2026-12-16",
-   "pairs": [
-    [
-     "dq",
-     "e0"
-    ]
-   ],
-   "n_cells": 1
+   "evidence_id": 7,
+   "date": "2026-12-16"
   },
   {
    "set": "coverage8",
@@ -129,6 +133,13 @@
     "e0",
     "ec_c"
    ],
+   "pairs": [
+    [
+     "e0",
+     "ec_c"
+    ]
+   ],
+   "n_cells": 1,
    "twin": "cell replaced by assign, same LPF",
    "config_identical": true,
    "n_bytes_differ": 6,
@@ -140,14 +151,8 @@
     230,
     231
    ],
-   "date": "2026-12-16",
-   "pairs": [
-    [
-     "e0",
-     "ec_c"
-    ]
-   ],
-   "n_cells": 1
+   "evidence_id": 10,
+   "date": "2026-12-16"
   },
   {
    "set": "coverage8",
@@ -157,6 +162,13 @@
     "e0",
     "ec_c"
    ],
+   "pairs": [
+    [
+     "e0",
+     "ec_c"
+    ]
+   ],
+   "n_cells": 1,
    "twin": "cell replaced by assign, same LPF",
    "config_identical": true,
    "n_bytes_differ": 6,
@@ -168,14 +180,8 @@
     230,
     231
    ],
-   "date": "2026-12-16",
-   "pairs": [
-    [
-     "e0",
-     "ec_c"
-    ]
-   ],
-   "n_cells": 1
+   "evidence_id": 11,
+   "date": "2026-12-16"
   },
   {
    "set": "coverage8",
@@ -185,25 +191,25 @@
     "e0",
     "ec_c"
    ],
-   "twin": "cell replaced by assign, same LPF",
-   "config_identical": true,
-   "n_bytes_differ": 6,
-   "differing_bytes": [
-    224,
-    225,
-    227,
-    228,
-    230,
-    231
-   ],
-   "date": "2026-12-16",
    "pairs": [
     [
      "e0",
      "ec_c"
     ]
    ],
-   "n_cells": 1
+   "n_cells": 1,
+   "twin": "cell replaced by assign, same LPF",
+   "config_identical": true,
+   "n_bytes_differ": 5,
+   "differing_bytes": [
+    224,
+    225,
+    227,
+    228,
+    231
+   ],
+   "evidence_id": 12,
+   "date": "2026-12-16"
   },
   {
    "set": "coverage8",
@@ -213,6 +219,13 @@
     "e0",
     "ec_c"
    ],
+   "pairs": [
+    [
+     "e0",
+     "ec_c"
+    ]
+   ],
+   "n_cells": 1,
    "twin": "cell replaced by assign, same LPF",
    "config_identical": true,
    "n_bytes_differ": 6,
@@ -224,14 +237,8 @@
     230,
     231
    ],
-   "date": "2026-12-16",
-   "pairs": [
-    [
-     "e0",
-     "ec_c"
-    ]
-   ],
-   "n_cells": 1
+   "evidence_id": 13,
+   "date": "2026-12-16"
   },
   {
    "set": "coverage8",
@@ -241,25 +248,25 @@
     "e0",
     "ec_c"
    ],
-   "twin": "cell replaced by assign, same LPF",
-   "config_identical": true,
-   "n_bytes_differ": 6,
-   "differing_bytes": [
-    224,
-    225,
-    227,
-    228,
-    230,
-    231
-   ],
-   "date": "2026-12-16",
    "pairs": [
     [
      "e0",
      "ec_c"
     ]
    ],
-   "n_cells": 1
+   "n_cells": 1,
+   "twin": "cell replaced by assign, same LPF",
+   "config_identical": true,
+   "n_bytes_differ": 5,
+   "differing_bytes": [
+    224,
+    225,
+    228,
+    230,
+    231
+   ],
+   "evidence_id": 14,
+   "date": "2026-12-16"
   },
   {
    "set": "coverage8",
@@ -269,25 +276,25 @@
     "e0",
     "ec_c"
    ],
-   "twin": "cell replaced by assign, same LPF",
-   "config_identical": true,
-   "n_bytes_differ": 6,
-   "differing_bytes": [
-    224,
-    225,
-    227,
-    228,
-    230,
-    231
-   ],
-   "date": "2026-12-16",
    "pairs": [
     [
      "e0",
      "ec_c"
     ]
    ],
-   "n_cells": 1
+   "n_cells": 1,
+   "twin": "cell replaced by assign, same LPF",
+   "config_identical": true,
+   "n_bytes_differ": 5,
+   "differing_bytes": [
+    224,
+    225,
+    228,
+    230,
+    231
+   ],
+   "evidence_id": 15,
+   "date": "2026-12-16"
   },
   {
    "set": "coverage8",
@@ -297,25 +304,25 @@
     "e0",
     "ec_c"
    ],
-   "twin": "cell replaced by assign, same LPF",
-   "config_identical": true,
-   "n_bytes_differ": 6,
-   "differing_bytes": [
-    224,
-    225,
-    227,
-    228,
-    230,
-    231
-   ],
-   "date": "2026-12-16",
    "pairs": [
     [
      "e0",
      "ec_c"
     ]
    ],
-   "n_cells": 1
+   "n_cells": 1,
+   "twin": "cell replaced by assign, same LPF",
+   "config_identical": true,
+   "n_bytes_differ": 5,
+   "differing_bytes": [
+    224,
+    225,
+    228,
+    230,
+    231
+   ],
+   "evidence_id": 16,
+   "date": "2026-12-16"
   },
   {
    "set": "coverage8",
@@ -325,24 +332,25 @@
     "e0",
     "ec_c"
    ],
-   "twin": "cell replaced by assign, same LPF",
-   "config_identical": true,
-   "n_bytes_differ": 5,
-   "differing_bytes": [
-    224,
-    225,
-    227,
-    228,
-    230
-   ],
-   "date": "2026-12-16",
    "pairs": [
     [
      "e0",
      "ec_c"
     ]
    ],
-   "n_cells": 1
+   "n_cells": 1,
+   "twin": "cell replaced by assign, same LPF",
+   "config_identical": true,
+   "n_bytes_differ": 5,
+   "differing_bytes": [
+    224,
+    225,
+    228,
+    230,
+    231
+   ],
+   "evidence_id": 17,
+   "date": "2026-12-16"
   },
   {
    "set": "coverage8",
@@ -352,25 +360,25 @@
     "e0",
     "ec_c"
    ],
-   "twin": "cell replaced by assign, same LPF",
-   "config_identical": true,
-   "n_bytes_differ": 6,
-   "differing_bytes": [
-    224,
-    225,
-    227,
-    228,
-    230,
-    231
-   ],
-   "date": "2026-12-16",
    "pairs": [
     [
      "e0",
      "ec_c"
     ]
    ],
-   "n_cells": 1
+   "n_cells": 1,
+   "twin": "cell replaced by assign, same LPF",
+   "config_identical": true,
+   "n_bytes_differ": 5,
+   "differing_bytes": [
+    224,
+    225,
+    228,
+    230,
+    231
+   ],
+   "evidence_id": 18,
+   "date": "2026-12-16"
   },
   {
    "set": "coverage8",
@@ -380,25 +388,25 @@
     "e0",
     "ec_c"
    ],
-   "twin": "cell replaced by assign, same LPF",
-   "config_identical": true,
-   "n_bytes_differ": 6,
-   "differing_bytes": [
-    224,
-    225,
-    227,
-    228,
-    230,
-    231
-   ],
-   "date": "2026-12-16",
    "pairs": [
     [
      "e0",
      "ec_c"
     ]
    ],
-   "n_cells": 1
+   "n_cells": 1,
+   "twin": "cell replaced by assign, same LPF",
+   "config_identical": true,
+   "n_bytes_differ": 5,
+   "differing_bytes": [
+    224,
+    225,
+    228,
+    230,
+    231
+   ],
+   "evidence_id": 19,
+   "date": "2026-12-16"
   },
   {
    "set": "coverage8",
@@ -408,25 +416,24 @@
     "e0",
     "ec_c"
    ],
-   "twin": "cell replaced by assign, same LPF",
-   "config_identical": true,
-   "n_bytes_differ": 6,
-   "differing_bytes": [
-    224,
-    225,
-    227,
-    228,
-    230,
-    231
-   ],
-   "date": "2026-12-16",
    "pairs": [
     [
      "e0",
      "ec_c"
     ]
    ],
-   "n_cells": 1
+   "n_cells": 1,
+   "twin": "cell replaced by assign, same LPF",
+   "config_identical": true,
+   "n_bytes_differ": 4,
+   "differing_bytes": [
+    224,
+    225,
+    228,
+    231
+   ],
+   "evidence_id": 20,
+   "date": "2026-12-16"
   },
   {
    "set": "coverage8",
@@ -436,25 +443,25 @@
     "e0",
     "ec_c"
    ],
-   "twin": "cell replaced by assign, same LPF",
-   "config_identical": true,
-   "n_bytes_differ": 6,
-   "differing_bytes": [
-    224,
-    225,
-    227,
-    228,
-    230,
-    231
-   ],
-   "date": "2026-12-16",
    "pairs": [
     [
      "e0",
      "ec_c"
     ]
    ],
-   "n_cells": 1
+   "n_cells": 1,
+   "twin": "cell replaced by assign, same LPF",
+   "config_identical": true,
+   "n_bytes_differ": 5,
+   "differing_bytes": [
+    224,
+    225,
+    228,
+    230,
+    231
+   ],
+   "evidence_id": 21,
+   "date": "2026-12-16"
   },
   {
    "set": "coverage8",
@@ -464,25 +471,24 @@
     "e0",
     "ec_c"
    ],
-   "twin": "cell replaced by assign, same LPF",
-   "config_identical": true,
-   "n_bytes_differ": 6,
-   "differing_bytes": [
-    224,
-    225,
-    227,
-    228,
-    230,
-    231
-   ],
-   "date": "2026-12-16",
    "pairs": [
     [
      "e0",
      "ec_c"
     ]
    ],
-   "n_cells": 1
+   "n_cells": 1,
+   "twin": "cell replaced by assign, same LPF",
+   "config_identical": true,
+   "n_bytes_differ": 4,
+   "differing_bytes": [
+    224,
+    225,
+    228,
+    231
+   ],
+   "evidence_id": 22,
+   "date": "2026-12-16"
   },
   {
    "set": "coverage8",
@@ -492,25 +498,24 @@
     "e0",
     "ec_c"
    ],
-   "twin": "cell replaced by assign, same LPF",
-   "config_identical": true,
-   "n_bytes_differ": 6,
-   "differing_bytes": [
-    224,
-    225,
-    227,
-    228,
-    230,
-    231
-   ],
-   "date": "2026-12-16",
    "pairs": [
     [
      "e0",
      "ec_c"
     ]
    ],
-   "n_cells": 1
+   "n_cells": 1,
+   "twin": "cell replaced by assign, same LPF",
+   "config_identical": true,
+   "n_bytes_differ": 4,
+   "differing_bytes": [
+    224,
+    225,
+    228,
+    231
+   ],
+   "evidence_id": 23,
+   "date": "2026-12-16"
   },
   {
    "set": "coverage8",
@@ -520,25 +525,25 @@
     "e0",
     "ec_c"
    ],
-   "twin": "cell replaced by assign, same LPF",
-   "config_identical": true,
-   "n_bytes_differ": 6,
-   "differing_bytes": [
-    224,
-    225,
-    227,
-    228,
-    230,
-    231
-   ],
-   "date": "2026-12-16",
    "pairs": [
     [
      "e0",
      "ec_c"
     ]
    ],
-   "n_cells": 1
+   "n_cells": 1,
+   "twin": "cell replaced by assign, same LPF",
+   "config_identical": true,
+   "n_bytes_differ": 5,
+   "differing_bytes": [
+    224,
+    225,
+    228,
+    230,
+    231
+   ],
+   "evidence_id": 24,
+   "date": "2026-12-16"
   },
   {
    "set": "coverage8",
@@ -548,25 +553,25 @@
     "e0",
     "ec_c"
    ],
-   "twin": "cell replaced by assign, same LPF",
-   "config_identical": true,
-   "n_bytes_differ": 6,
-   "differing_bytes": [
-    224,
-    225,
-    227,
-    228,
-    230,
-    231
-   ],
-   "date": "2026-12-16",
    "pairs": [
     [
      "e0",
      "ec_c"
     ]
    ],
-   "n_cells": 1
+   "n_cells": 1,
+   "twin": "cell replaced by assign, same LPF",
+   "config_identical": true,
+   "n_bytes_differ": 5,
+   "differing_bytes": [
+    224,
+    225,
+    228,
+    230,
+    231
+   ],
+   "evidence_id": 25,
+   "date": "2026-12-16"
   },
   {
    "set": "coverage8",
@@ -576,25 +581,25 @@
     "e0",
     "ec_c"
    ],
-   "twin": "cell replaced by assign, same LPF",
-   "config_identical": true,
-   "n_bytes_differ": 6,
-   "differing_bytes": [
-    224,
-    225,
-    227,
-    228,
-    230,
-    231
-   ],
-   "date": "2026-12-16",
    "pairs": [
     [
      "e0",
      "ec_c"
     ]
    ],
-   "n_cells": 1
+   "n_cells": 1,
+   "twin": "cell replaced by assign, same LPF",
+   "config_identical": true,
+   "n_bytes_differ": 5,
+   "differing_bytes": [
+    224,
+    225,
+    228,
+    230,
+    231
+   ],
+   "evidence_id": 26,
+   "date": "2026-12-16"
   },
   {
    "set": "coverage8",
@@ -604,25 +609,25 @@
     "e0",
     "ec_c"
    ],
-   "twin": "cell replaced by assign, same LPF",
-   "config_identical": true,
-   "n_bytes_differ": 6,
-   "differing_bytes": [
-    224,
-    225,
-    227,
-    228,
-    230,
-    231
-   ],
-   "date": "2026-12-16",
    "pairs": [
     [
      "e0",
      "ec_c"
     ]
    ],
-   "n_cells": 1
+   "n_cells": 1,
+   "twin": "cell replaced by assign, same LPF",
+   "config_identical": true,
+   "n_bytes_differ": 5,
+   "differing_bytes": [
+    224,
+    225,
+    228,
+    230,
+    231
+   ],
+   "evidence_id": 27,
+   "date": "2026-12-16"
   },
   {
    "set": "coverage8",
@@ -632,25 +637,25 @@
     "e0",
     "ec_c"
    ],
-   "twin": "cell replaced by assign, same LPF",
-   "config_identical": true,
-   "n_bytes_differ": 6,
-   "differing_bytes": [
-    224,
-    225,
-    227,
-    228,
-    230,
-    231
-   ],
-   "date": "2026-12-16",
    "pairs": [
     [
      "e0",
      "ec_c"
     ]
    ],
-   "n_cells": 1
+   "n_cells": 1,
+   "twin": "cell replaced by assign, same LPF",
+   "config_identical": true,
+   "n_bytes_differ": 5,
+   "differing_bytes": [
+    224,
+    225,
+    228,
+    230,
+    231
+   ],
+   "evidence_id": 28,
+   "date": "2026-12-16"
   },
   {
    "set": "coverage8",
@@ -660,25 +665,25 @@
     "e0",
     "ec_c"
    ],
-   "twin": "cell replaced by assign, same LPF",
-   "config_identical": true,
-   "n_bytes_differ": 6,
-   "differing_bytes": [
-    224,
-    225,
-    227,
-    228,
-    230,
-    231
-   ],
-   "date": "2026-12-16",
    "pairs": [
     [
      "e0",
      "ec_c"
     ]
    ],
-   "n_cells": 1
+   "n_cells": 1,
+   "twin": "cell replaced by assign, same LPF",
+   "config_identical": true,
+   "n_bytes_differ": 5,
+   "differing_bytes": [
+    224,
+    225,
+    228,
+    230,
+    231
+   ],
+   "evidence_id": 29,
+   "date": "2026-12-16"
   },
   {
    "set": "diamond-fuzz",
@@ -688,9 +693,16 @@
     "clk_c",
     "clko_w"
    ],
+   "pairs": [
+    [
+     "clk_c",
+     "clko_w"
+    ]
+   ],
+   "n_cells": 1,
    "twin": "cell replaced by assign, same LPF",
    "config_identical": true,
-   "n_bytes_differ": 10,
+   "n_bytes_differ": 11,
    "differing_bytes": [
     213,
     214,
@@ -701,16 +713,11 @@
     222,
     225,
     228,
-    230
+    230,
+    231
    ],
-   "date": "2026-12-16",
-   "pairs": [
-    [
-     "clk_c",
-     "clko_w"
-    ]
-   ],
-   "n_cells": 1
+   "evidence_id": 3,
+   "date": "2026-12-16"
   },
   {
    "set": "eclkiso",
@@ -729,11 +736,15 @@
    "n_cells": 1,
    "twin": "cell replaced by assign, same LPF",
    "config_identical": true,
-   "n_bytes_differ": 2,
+   "n_bytes_differ": 5,
    "differing_bytes": [
+    225,
+    227,
     228,
+    230,
     231
    ],
+   "evidence_id": 46,
    "date": "2026-12-16",
    "shape_proof": true,
    "chains": [
@@ -763,11 +774,15 @@
    "n_cells": 1,
    "twin": "cell replaced by assign, same LPF",
    "config_identical": true,
-   "n_bytes_differ": 2,
+   "n_bytes_differ": 5,
    "differing_bytes": [
+    225,
+    227,
     228,
+    230,
     231
    ],
+   "evidence_id": 47,
    "date": "2026-12-16",
    "shape_proof": true,
    "chains": [
@@ -797,12 +812,15 @@
    "n_cells": 1,
    "twin": "cell replaced by assign, same LPF",
    "config_identical": true,
-   "n_bytes_differ": 3,
+   "n_bytes_differ": 5,
    "differing_bytes": [
+    225,
+    227,
     228,
     230,
     231
    ],
+   "evidence_id": 48,
    "date": "2026-12-16",
    "shape_proof": true,
    "chains": [
@@ -832,12 +850,14 @@
    "n_cells": 1,
    "twin": "cell replaced by assign, same LPF",
    "config_identical": true,
-   "n_bytes_differ": 3,
+   "n_bytes_differ": 4,
    "differing_bytes": [
-    228,
+    225,
+    227,
     230,
     231
    ],
+   "evidence_id": 49,
    "date": "2026-12-16",
    "shape_proof": true,
    "chains": [
@@ -867,11 +887,14 @@
    "n_cells": 1,
    "twin": "cell replaced by assign, same LPF",
    "config_identical": true,
-   "n_bytes_differ": 2,
+   "n_bytes_differ": 4,
    "differing_bytes": [
-    228,
-    230
+    225,
+    227,
+    230,
+    231
    ],
+   "evidence_id": 50,
    "date": "2026-12-16",
    "shape_proof": true,
    "chains": [
@@ -903,10 +926,11 @@
    "config_identical": true,
    "n_bytes_differ": 3,
    "differing_bytes": [
-    228,
-    230,
-    231
+    225,
+    227,
+    230
    ],
+   "evidence_id": 51,
    "date": "2026-12-16",
    "shape_proof": true,
    "chains": [
@@ -936,12 +960,14 @@
    "n_cells": 1,
    "twin": "cell replaced by assign, same LPF",
    "config_identical": true,
-   "n_bytes_differ": 3,
+   "n_bytes_differ": 4,
    "differing_bytes": [
-    228,
+    225,
+    227,
     230,
     231
    ],
+   "evidence_id": 52,
    "date": "2026-12-16",
    "shape_proof": true,
    "chains": [

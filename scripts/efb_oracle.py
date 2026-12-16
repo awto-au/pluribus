@@ -10,8 +10,10 @@ Builds small EFB designs with Diamond (one at a time), then:
 
     python3.15t scripts/efb_oracle.py build [--only NAME ...]
     python3.15t scripts/efb_oracle.py compare
+    python3.15t scripts/efb_oracle.py bitdiff [--record]   # --record: twin-identity evidence (PLURIBUS_SQLITE_PATH)
 
-Work dir tmp/efb_oracle/<variant>/ ; results tmp/efb_oracle/results.json ;
+Variant builds corpus/machxo2/twins/efb/<variant>/ (fuzz.v + fuzz.lpf tracked, outputs gitignored; #232) ;
+scratch + results tmp/efb_oracle/results.json ;
 log tmp/logs/efb_oracle.log.  Diamond is single-seat: heavy_guard lock + RAM gate
 before every build.
 """
@@ -32,6 +34,7 @@ import toolchain  # noqa: E402
 import heavy_guard  # noqa: E402
 
 WORK = REPO / "tmp" / "efb_oracle"
+BUILD = REPO / "corpus" / "machxo2" / "twins" / "efb"
 LOG = REPO / "tmp" / "logs" / "efb_oracle.log"
 STY = REPO / "diamond-fuzz" / "aw21.sty"
 DEVICE = "LCMXO2-1200"
@@ -202,8 +205,9 @@ def setup_logging():
 
 
 def write_target(name):
-    d = WORK / name
+    d = BUILD / name
     d.mkdir(parents=True, exist_ok=True)
+    (d / "design.toml").write_text(f'top = "fuzz"\npurpose = "EFB attribute variant {name} (efb_oracle.py, #232)"\nprofile = "twin"\n')
     attrs = VARIANTS[name]
     (d / "fuzz.v").write_text(verilog(name, attrs))
     (d / "fuzz.lpf").write_text(lpf(name))
@@ -322,7 +326,7 @@ def lifted_inputs(log):
     if dbp.exists():
         dbp.unlink()      # derived artifact: rebuild, never migrate
     env = dict(os.environ, PLURIBUS_SQLITE_PATH=str(dbp))
-    cfg = WORK / "wb_in" / "decoded.config"
+    cfg = BUILD / "wb_in" / "decoded.config"
     pins = WORK / "pins.tsv"
     iodb = json.loads((REPO / "device-db/MachXO2/LCMXO2-1200/iodb.json").read_text())
     pk = iodb["packages"]["TQFP100"]
@@ -435,7 +439,7 @@ BITDIFF_PAIRS = [
 def cmd_bitdiff(args, log):
     """Byte-compare whole .bit files of attribute-only pairs (header/date bytes reported)."""
     for a, b, what in BITDIFF_PAIRS:
-        pa, pb = (WORK / n / "impl1" / "fuzz_impl1.bit" for n in (a, b))
+        pa, pb = (BUILD / n / "impl1" / "fuzz_impl1.bit" for n in (a, b))
         if not (pa.exists() and pb.exists()):
             log.info("%-12s vs %-12s [%s]: not built", a, b, what)
             continue
@@ -445,6 +449,13 @@ def cmd_bitdiff(args, log):
                  a, b, what, len(x), len(y), len(d), d[:12])
         strip = lambda t: re.sub(rb"Date: [^\0]*\0", b"", t, count=1)
         log.info("    identical once the header Date string is removed: %s", strip(x) == strip(y))
+        if args.record:
+            import machxo2_twin_common as TC
+            res = TC.identity(pa, pb)
+            with TC.engine_conn() as conn:
+                eid = TC.record_pair(conn, f"{a}|{b}", f"scripts/efb_oracle.py:BITDIFF_PAIRS:{a}|{b}", "scripts/efb_oracle.py",
+                                     f"twins/efb/{a}", f"twins/efb/{b}", res, {"pair": "EFB attribute pair", "differs": what})
+            log.info("    evidence %d identical=%s (payload differing bytes %d)", eid, res["identical"], res["n_payload_diff"])
     return 0
 
 
@@ -457,7 +468,7 @@ def main():
     b.add_argument("--force", action="store_true")
     sub.add_parser("report")
     sub.add_parser("compare")
-    sub.add_parser("bitdiff")
+    sub.add_parser("bitdiff").add_argument("--record", action="store_true")
     args = ap.parse_args()
     log = setup_logging()
     WORK.mkdir(parents=True, exist_ok=True)

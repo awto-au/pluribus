@@ -1042,7 +1042,7 @@ Index("idx_scopes_space", scopes.c.family, scopes.c.device, scopes.c.space, scop
 
 evidence = Table("evidence", metadata,
     Column("id",            Integer, primary_key=True, autoincrement=True),
-    Column("kind",          Text, nullable=False),     # specimen-pair | vendor-decode | oracle-compare | audit | elimination | absence | image-hit | roundtrip
+    Column("kind",          Text, nullable=False),     # specimen-pair | vendor-decode | oracle-compare | audit | elimination | absence | image-hit | roundtrip | derived-table | twin-identity (build_base/build_spec = the two builds; stable = payload identical)
     Column("family",        Text, ForeignKey("families.id"), nullable=False),
     Column("device",        Text, nullable=False),
     Column("name",          Text, nullable=False),     # pair / design / image / decoder name

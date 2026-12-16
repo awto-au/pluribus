@@ -8,6 +8,7 @@
    "claim": "CS tied 1 + CSDECODE 0b000 == CS open (tie 0) + CSDECODE 0b111: the tie is folded into CSDECODE",
    "bits_identical": true,
    "config_identical": true,
+   "evidence_id": 53,
    "date": "2026-12-16"
   },
   {
@@ -17,69 +18,7 @@
    "claim": "CE/OCE tied 0 == CE/OCE open (both CEMUX/OCEMUX INV)",
    "bits_identical": true,
    "config_identical": true,
-   "date": "2026-12-16"
-  },
-  {
-   "a": "e_csopen",
-   "b": "e_base",
-   "class": "EBR.CS",
-   "claim": "CS open == CS tied 0",
-   "bits_identical": true,
-   "config_identical": true,
-   "date": "2026-12-16"
-  },
-  {
-   "a": "e_rstopen",
-   "b": "e_base",
-   "class": "EBR.RST",
-   "claim": "RST open == RST tied 0",
-   "bits_identical": true,
-   "config_identical": true,
-   "date": "2026-12-16"
-  },
-  {
-   "a": "e_webopen",
-   "b": "e_base",
-   "class": "EBR.WE",
-   "claim": "WEB open == WEB tied 0",
-   "bits_identical": true,
-   "config_identical": true,
-   "date": "2026-12-16"
-  },
-  {
-   "a": "e_ad0",
-   "b": "e_adopen",
-   "class": "EBR.AD",
-   "claim": "ADA/ADB 5..12 tied 0 == open",
-   "bits_identical": true,
-   "config_identical": true,
-   "date": "2026-12-16"
-  },
-  {
-   "a": "c_c0d0_open",
-   "b": "c_base",
-   "class": "CCU2",
-   "claim": "CCU2 C0/D0 open == tied 0",
-   "bits_identical": true,
-   "config_identical": true,
-   "date": "2026-12-16"
-  },
-  {
-   "a": "c_c1d1_open",
-   "b": "c_base",
-   "class": "CCU2",
-   "claim": "CCU2 C1/D1 open == tied 0",
-   "bits_identical": true,
-   "config_identical": true,
-   "date": "2026-12-16"
-  },
-  {
-   "a": "c_a1b1_open",
-   "b": "c_base",
-   "class": "CCU2",
-   "claim": "CCU2 A1/B1 open == tied 0",
-   "bits_identical": true,
-   "config_identical": true,
+   "evidence_id": 54,
    "date": "2026-12-16"
   },
   {
@@ -89,6 +28,7 @@
    "claim": "CS tied 1 + CSDECODE_W 0b00 == CS tied 0 + CSDECODE_W 0b10 (FIFO8KB CSW1)",
    "bits_identical": true,
    "config_identical": true,
+   "evidence_id": 57,
    "date": "2026-12-16"
   },
   {
@@ -98,6 +38,7 @@
    "claim": "CS tied 1 + CSDECODE_W 0b00 == CS tied 0 + CSDECODE_W 0b01 (FIFO8KB CSW0, other bit order)",
    "bits_identical": true,
    "config_identical": true,
+   "evidence_id": 58,
    "date": "2026-12-16"
   },
   {
@@ -107,6 +48,7 @@
    "claim": "CS tied 1 + CSDECODE_R 0b00 == CS tied 0 + CSDECODE_R 0b01 (FIFO8KB CSR0)",
    "bits_identical": true,
    "config_identical": true,
+   "evidence_id": 59,
    "date": "2026-12-16"
   },
   {
@@ -116,6 +58,77 @@
    "claim": "CS tied 1 + CSDECODE_R 0b00 == CS tied 0 + CSDECODE_R 0b10 (FIFO8KB CSR1)",
    "bits_identical": true,
    "config_identical": true,
+   "evidence_id": 60,
+   "date": "2026-12-16"
+  },
+  {
+   "a": "e_csopen",
+   "b": "e_base",
+   "class": "EBR.CS",
+   "claim": "CS open == CS tied 0",
+   "bits_identical": true,
+   "config_identical": true,
+   "evidence_id": 61,
+   "date": "2026-12-16"
+  },
+  {
+   "a": "e_rstopen",
+   "b": "e_base",
+   "class": "EBR.RST",
+   "claim": "RST open == RST tied 0",
+   "bits_identical": true,
+   "config_identical": true,
+   "evidence_id": 62,
+   "date": "2026-12-16"
+  },
+  {
+   "a": "e_webopen",
+   "b": "e_base",
+   "class": "EBR.WE",
+   "claim": "WEB open == WEB tied 0",
+   "bits_identical": true,
+   "config_identical": true,
+   "evidence_id": 63,
+   "date": "2026-12-16"
+  },
+  {
+   "a": "e_ad0",
+   "b": "e_adopen",
+   "class": "EBR.AD",
+   "claim": "ADA/ADB 5..12 tied 0 == open",
+   "bits_identical": true,
+   "config_identical": true,
+   "evidence_id": 64,
+   "date": "2026-12-16"
+  },
+  {
+   "a": "c_c0d0_open",
+   "b": "c_base",
+   "class": "CCU2",
+   "claim": "CCU2 C0/D0 open == tied 0",
+   "bits_identical": true,
+   "config_identical": true,
+   "evidence_id": 66,
+   "date": "2026-12-16"
+  },
+  {
+   "a": "c_c1d1_open",
+   "b": "c_base",
+   "class": "CCU2",
+   "claim": "CCU2 C1/D1 open == tied 0",
+   "bits_identical": true,
+   "config_identical": true,
+   "evidence_id": 67,
+   "date": "2026-12-16"
+  },
+  {
+   "a": "c_a1b1_open",
+   "b": "c_base",
+   "class": "CCU2",
+   "claim": "CCU2 A1/B1 open == tied 0",
+   "bits_identical": true,
+   "config_identical": true,
+   "evidence_id": 68,
    "date": "2026-12-16"
   }
  ]

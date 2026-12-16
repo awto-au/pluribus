@@ -1,0 +1,3 @@
+top = "top"
+purpose = "tie twin f_csr11: fifo8kb_x18 with only port ties/params changed (#219, #232)"
+profile = "twin"

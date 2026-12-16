@@ -1,0 +1,3 @@
+top = "fuzz"
+purpose = "EFB attribute variant i2c1_wb50 (efb_oracle.py, #232)"
+profile = "twin"

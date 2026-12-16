@@ -9,7 +9,8 @@
    "v2_5": "fbo_L_25_v2.5",
    "v3_3": "fbo_L_33_v3.3",
    "n_bytes_differ_after_header": 0,
-   "config_identical": true
+   "config_identical": true,
+   "evidence_id": 81
   },
   {
    "edge": "L",
@@ -19,7 +20,8 @@
    "v2_5": "fbi_L_25_v2.5",
    "v3_3": "fbi_L_33_v3.3",
    "n_bytes_differ_after_header": 0,
-   "config_identical": true
+   "config_identical": true,
+   "evidence_id": 82
   },
   {
    "edge": "L",
@@ -29,7 +31,8 @@
    "v2_5": "fbb_L_25_v2.5",
    "v3_3": "fbb_L_33_v3.3",
    "n_bytes_differ_after_header": 0,
-   "config_identical": true
+   "config_identical": true,
+   "evidence_id": 83
   },
   {
    "edge": "T",
@@ -39,7 +42,8 @@
    "v2_5": "fbo_T_25_v2.5",
    "v3_3": "fbo_T_33_v3.3",
    "n_bytes_differ_after_header": 0,
-   "config_identical": true
+   "config_identical": true,
+   "evidence_id": 84
   },
   {
    "edge": "T",
@@ -49,7 +53,8 @@
    "v2_5": "fbi_T_25_v2.5",
    "v3_3": "fbi_T_33_v3.3",
    "n_bytes_differ_after_header": 0,
-   "config_identical": true
+   "config_identical": true,
+   "evidence_id": 85
   },
   {
    "edge": "T",
@@ -59,7 +64,8 @@
    "v2_5": "fbb_T_25_v2.5",
    "v3_3": "fbb_T_33_v3.3",
    "n_bytes_differ_after_header": 0,
-   "config_identical": true
+   "config_identical": true,
+   "evidence_id": 86
   },
   {
    "edge": "R",
@@ -69,7 +75,8 @@
    "v2_5": "fbo_R_25_v2.5",
    "v3_3": "fbo_R_33_v3.3",
    "n_bytes_differ_after_header": 0,
-   "config_identical": true
+   "config_identical": true,
+   "evidence_id": 87
   },
   {
    "edge": "R",
@@ -79,7 +86,8 @@
    "v2_5": "fbi_R_25_v2.5",
    "v3_3": "fbi_R_33_v3.3",
    "n_bytes_differ_after_header": 0,
-   "config_identical": true
+   "config_identical": true,
+   "evidence_id": 88
   },
   {
    "edge": "R",
@@ -89,7 +97,8 @@
    "v2_5": "fbb_R_25_v2.5",
    "v3_3": "fbb_R_33_v3.3",
    "n_bytes_differ_after_header": 0,
-   "config_identical": true
+   "config_identical": true,
+   "evidence_id": 89
   },
   {
    "edge": "T",
@@ -99,7 +108,8 @@
    "v2_5": "ilvds_T_v2.5",
    "v3_3": "ilvds_T_v3.3",
    "n_bytes_differ_after_header": 0,
-   "config_identical": true
+   "config_identical": true,
+   "evidence_id": 90
   }
  ],
  "exploratory_pairs": {
@@ -113,7 +123,7 @@
    "n_diff_after_header": 62,
    "config_only_a": [],
    "config_only_b": [
-    "unknown: F2B0"
+    "enum: PIOA.BASE_TYPE INPUT_LVCMOS25R33"
    ],
    "bit_identical": false
   },
@@ -126,9 +136,7 @@
    "n_diff_total": 64,
    "n_diff_after_header": 60,
    "config_only_a": [
-    "unknown: F10B0",
-    "unknown: F4B0",
-    "unknown: F6B0"
+    "enum: PIOA.BASE_TYPE INPUT_LVCMOS33R25"
    ],
    "config_only_b": [],
    "bit_identical": false
@@ -217,9 +225,11 @@
    "header_end": 333,
    "n_diff_total": 5,
    "n_diff_after_header": 4,
-   "config_only_a": [],
+   "config_only_a": [
+    "enum: PIOB.BASE_TYPE INPUT_LVTTL33"
+   ],
    "config_only_b": [
-    "unknown: F0B4"
+    "enum: PIOB.BASE_TYPE INPUT_LVCMOS25R33"
    ],
    "bit_identical": false
   },
@@ -232,9 +242,7 @@
    "n_diff_total": 54,
    "n_diff_after_header": 52,
    "config_only_a": [
-    "unknown: F0B12",
-    "unknown: F0B20",
-    "unknown: F0B8"
+    "enum: PIOB.BASE_TYPE INPUT_LVCMOS33R25"
    ],
    "config_only_b": [
     "enum: PIOB.BASE_TYPE INPUT_LVTTL33",
@@ -328,9 +336,11 @@
    "header_end": 333,
    "n_diff_total": 61,
    "n_diff_after_header": 56,
-   "config_only_a": [],
+   "config_only_a": [
+    "enum: PIOD.BASE_TYPE INPUT_LVTTL33"
+   ],
    "config_only_b": [
-    "unknown: F2B55"
+    "enum: PIOD.BASE_TYPE INPUT_LVCMOS25R33"
    ],
    "bit_identical": false
   },
@@ -343,9 +353,7 @@
    "n_diff_total": 54,
    "n_diff_after_header": 50,
    "config_only_a": [
-    "unknown: F10B55",
-    "unknown: F4B55",
-    "unknown: F6B55"
+    "enum: PIOD.BASE_TYPE INPUT_LVCMOS33R25"
    ],
    "config_only_b": [
     "enum: PIOD.BASE_TYPE INPUT_LVTTL33",
@@ -441,7 +449,7 @@
     "enum: BANK.VCCIO 2.5"
    ],
    "config_only_b": [
-    "unknown: F4B4"
+    "enum: PIOA.BASE_TYPE INPUT_LVCMOS25R33"
    ],
    "bit_identical": false
   },
@@ -456,8 +464,7 @@
    "config_only_a": [
     ".tile PB10:PIC_B_DUMMY_VREF",
     "enum: BANK.VCCIO 2.5",
-    "enum: PIOA.BASE_TYPE INPUT_PCI33",
-    "unknown: F4B8"
+    "enum: PIOA.BASE_TYPE INPUT_LVCMOS33R25"
    ],
    "config_only_b": [
     "enum: PIOA.CLAMP PCI"

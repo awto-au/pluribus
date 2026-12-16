@@ -1,0 +1,3 @@
+top = "top"
+purpose = "tie twin e_csopen: dp8kc_vnd_1 with only port ties/params changed (#219, #232)"
+profile = "twin"

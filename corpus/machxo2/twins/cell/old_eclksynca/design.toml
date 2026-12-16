@@ -1,0 +1,3 @@
+top = "top"
+purpose = "cell twin of diamond-fuzz/eclksynca: cells replaced by assign, same LPF (#232)"
+profile = "twin"
