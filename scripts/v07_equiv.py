@@ -263,12 +263,12 @@ def stage_lift(a, res):
     env = dict(os.environ, PLURIBUS_REPO=str(REPO))
     if not a.skip_lift:
         rc, _ = run([PY, "scripts/board_loop.py", "--board", str(board), "--label", "V07", "--rebuild", "--prim"],
-                    "lift A + rebuild", 1800, env=env)
+                    "lift A + rebuild", 1800, env=env, stall_s=900)   # board_loop logs to tmp/logs/board_loop_*.log, quiet on stdout
         if rc:
             raise SystemExit("lift/rebuild of V07 failed; tmp/logs/board_loop_V07.log")
         bit = REPO / "tmp" / "rt" / "V07_prim" / "impl1" / "fuzz_impl1.bit"
         shutil.copyfile(bit, WORK / "V07RT.bit")
-        rc, _ = run([PY, "scripts/board_loop.py", "--board", str(base), "--label", "V07RT"], "lift B", 900, env=env)
+        rc, _ = run([PY, "scripts/board_loop.py", "--board", str(base), "--label", "V07RT"], "lift B", 900, env=env, stall_s=600)
         if rc:
             raise SystemExit("lift of V07RT failed; tmp/logs/board_loop_V07RT.log")
     for lab in ("V07", "V07RT"):
@@ -345,12 +345,12 @@ def yosys_miter(a_v, b_v, out, flags, what):
     return WORK / f"{out}.aig"
 
 
-def abc_run(script, what):
+def abc_run(script, what, overall_s=ABC_OVERALL_S):
     """Run an ABC script via yosys' embedded ABC (no standalone binary).  Returns the ABC log text."""
     (WORK / f"{what}.abc").write_text(script)
     rc, _ = run(["yosys", "-q", "-l", str(WORK / f"{what}.log"), "-p",
                  f"read_verilog {WORK / 'tiny.v'}; synth -top t; abc -script {WORK / (what + '.abc')}"],
-                what, ABC_OVERALL_S, stall_s=ABC_OVERALL_S)   # ABC stdout is block-buffered via yosys: no incremental output, so the overall limit is the guard
+                what, overall_s, stall_s=overall_s)   # ABC stdout is block-buffered via yosys: no incremental output, so the overall limit is the guard
     txt = (WORK / f"{what}.log").read_text(errors="replace")
     if rc == 124:
         raise SystemExit(f"{what}: killed (see log)")
@@ -446,10 +446,11 @@ VVP_S_PER_US = 1.0      # measured 0.32 s per simulated us on this host; backsto
 HEADER_RE = re.compile(r"^    (input|output|inout)\s+wire\s+(\w+)", re.M)
 
 
-def cosim_rtl(lab, top):
-    """Lift -> simulatable module `top` (hard-IP stubs dropped, vendor models via -y), as scripts/sim_no_ip.py."""
+def cosim_rtl(lab, top, path=None):
+    """Lift -> simulatable module `top` (hard-IP stubs dropped, vendor models via -y), as scripts/sim_no_ip.py.
+    `path` overrides the source (e.g. the primitive netlist handed to Diamond)."""
     import sim_no_ip as sim
-    rtl = (REPO / "tmp" / "board_loop" / lab / f"{lab}.v").read_text()
+    rtl = Path(path).read_text() if path else (REPO / "tmp" / "board_loop" / lab / f"{lab}.v").read_text()
     rtl = sim._BLACKBOX_RE.sub("", rtl)
     rtl = sim._TEMPLATE_RE.sub("", rtl)
     rtl = sim._PRIM_STUB_RE.sub("", rtl)
@@ -497,6 +498,32 @@ def scenario(rng):
     return f
 
 
+def dac_scenario(rng, settle_us=2, nrandom=40, table=False, short=False):
+    """DAC datapath sweep (no table: DAC = f(offset, amplitude*0)): AWG on, amplitude/offset walking-ones + random
+    16-bit words (12-bit values live in [15:4]) so every DAC_D bit toggles many times; then short bursts with
+    the frequency word and a small table so the amplitude multiplier path is exercised too."""
+    W = 0xA8
+    f = []
+    if table:       # 512 x int16 BE sine (full scale +-0x7fff, as the firmware writes it: negated), then the DDS runs
+        tbl = []
+        for i in range(512):
+            v = int(-32767 * math.sin(2 * math.pi * i / 512)) & 0xFFFF
+            tbl += [v >> 8, v & 0xFF]
+        f.append(("AWG table upload", [0x50, 0x00] + tbl, SPI_GAP_US))
+    f += [("AWG enable", [W, 0x02, 0x40], settle_us), ("AWG_FREQ", [W, 0x18, 0x00, 0x00, 0x00, 0x10], settle_us)]
+    words = [0x0000, 0xFFF0, 0x8000, 0x7FF0, 0xAAA0, 0x5550] + [1 << b for b in range(4, 16)] + \
+            [0xFFF0 ^ (1 << b) for b in range(4, 16)] + [rng.randrange(65536) & 0xFFF0 for _ in range(nrandom)]
+    if short:
+        words = words[:6] + words[18:24] + words[30:36]
+    for amp in ((0xFFF0, 0x7FF0, 0x2AA0) if short else (0xFFF0, 0x0000, 0x7FF0)):
+        f.append((f"AWG amp {amp:04x}", [W, 0x1C, amp & 255, amp >> 8], settle_us))
+        for w in words:
+            f.append((f"AWG offset {w:04x} (amp {amp:04x})", [W, 0x1E, w & 255, w >> 8], settle_us))
+    for w in words[:(8 if short else 20)]:
+        f.append((f"AWG amp {w:04x}", [W, 0x1C, w & 255, w >> 8], settle_us))
+    return f
+
+
 def spi_stim(board_dir, rng, nrand=3):
     """[(label, bytes)] : the board's real SPI traffic (default config, readbacks) + random values on every register."""
     import sim_no_ip as sim
@@ -520,7 +547,7 @@ def spi_stim(board_dir, rng, nrand=3):
     return scenario(rng) + frames + wr[:len(wr) // 2]
 
 
-def cosim_tb(ports, hard_pairs, frames, seed, fin_mhz):
+def cosim_tb(ports, hard_pairs, frames, seed, fin_mhz, rand_us=N_RANDOM_US, dump=None):
     ins = [n for d, n in ports if d == "input" and n not in ("XTAL_IN",)]
     spi_in = ["FPGA_nCS"]
     spi_io = {"spi_sck": "spi_sck_d", "spi_mosi": "spi_mosi_d"}
@@ -602,9 +629,15 @@ def cosim_tb(ports, hard_pairs, frames, seed, fin_mhz):
     L.append("    task spi_end; begin #1000; FPGA_nCS = 1'b1; spi_mosi_d = 1'b0; #200; end endtask")
     L.append("    integer nframes = 0;")
     L.append("    always #50000 begin $display(\"PROG t=%0d ns frames=%0d bad_samples=%0d\", $rtoi($realtime), nframes, nbad); $fflush; end")
+    for tag in ("a", "b"):          # per-CLKOP-cycle register samples (--dump-regs): one text line per rising edge
+        exprs = [f"dut_{tag}.{e[1]}" if e[0] == "spec" else f"dut_{tag}.{e[1]}.MEM[{e[2]}][{e[3]}]"
+                 for e in (dump or {}).get("A" if tag == "a" else "B", [])]
+        if exprs:
+            L.append(f"    integer fw_{tag};\n    initial fw_{tag} = $fopen(\"waves_{tag}.txt\");")
+            L.append(f"    always @(posedge dut_{tag}.spec_clk_1) $fwrite(fw_{tag}, \"%0d %b\\n\", $rtoi($realtime), {{" + ", ".join(exprs) + "});")
     L.append("    initial begin")
     L.append("        #3000;   // idle, PLL lock, GSR")
-    L.append(f"        rnd_adc = 1; rnd_spi = 1; #{N_RANDOM_US * 1000};   // phase 1: random everywhere")
+    L.append(f"        rnd_adc = 1; rnd_spi = {1 if rand_us else 0}; #{rand_us * 1000};   // phase 1: random everywhere")
     L.append("        rnd_spi = 0; FPGA_nCS = 1'b1; spi_sck_d = 1'b0; spi_mosi_d = 1'b0; #1000;")
     L.append("        // phase 2: real SPI register traffic, ADC pads random throughout")
     for lab, byts, gap in frames:
@@ -627,7 +660,7 @@ def stage_cosim(a, res):
     board = Path(a.board).resolve()
     top_cfg = tomllib.loads((board / "board.toml").read_text())
     fin = float(top_cfg.get("pll", {}).get("fin_mhz", 25.0))
-    ra, rb = cosim_rtl("V07", "aw2_a"), cosim_rtl("V07RT", "aw2_b")
+    ra, rb = cosim_rtl("V07", "aw2_a"), cosim_rtl("V07RT", "aw2_b", a.b_src)
     if a.control:      # negative control: a one-signal change to B must be flagged
         if a.control == "efb_swap":
             m0, m1 = re.search(r"\.WBADRI0\(([^)]*)\)", rb), re.search(r"\.WBADRI1\(([^)]*)\)", rb)
@@ -635,7 +668,19 @@ def stage_cosim(a, res):
             rb = rb.replace(".WBADRI0(@@)", f".WBADRI0({m1.group(1)})")
         else:
             rb = re.sub(r"^    assign U7_DS = (.*);", r"    assign U7_DS = ~\1;", rb, count=1, flags=re.M)
-    pa, pb = port_list(ra), port_list(rb)
+    if a.b_raw:        # post-PAR netlist (ldbanno): used as is, module renamed; hard-cell pins not compared
+        rb = re.sub(r"^module aw2 \(", "module aw2_b (", Path(a.b_src).read_text(), count=1, flags=re.M)
+        known = set(re.findall(r"parameter\s+(?:\[[^\]]*\]\s*)?(\w+)", (REPO / "scripts/efb_open_model.v").read_text()))
+        mtxt = (REPO / "scripts/efb_open_model.v").read_text()
+        mports = set(re.findall(r"\b(\w+)\b", " ".join(re.findall(r"(?:input|output)\s+wire\s+([^;\n]*)", mtxt[:mtxt.index(");")]))))
+        em = re.search(r"^\s*EFB\s+(\w+)\s*\(", rb, re.M)     # the hard EFB instance (INST10 in ldbanno output)
+        iname = em.group(1)
+        i0, i1 = em.end(), rb.index(");", em.end())
+        inst = re.sub(r"\.(\w+)\(([^()]*)\)\s*,?\s*", lambda m: m.group(0) if m.group(1) in mports else "", rb[i0:i1])
+        rb = rb[:i0] + inst.rstrip().rstrip(",") + rb[i1:]
+        rb = re.sub(rf"^\s*defparam {iname}\.(\w+)\s*=[^;]*;[^\n]*\n",       # EFB config the open model does not declare
+                    lambda m: m.group(0) if m.group(1) in known else "", rb, flags=re.M)
+    pa, pb = port_list(ra), (port_list(ra) if a.b_raw else port_list(rb))
     if pa != pb:
         raise SystemExit(f"top-level port lists differ A vs B: {set(pa) ^ set(pb)}")
     (WORK / "A.v").write_text(ra)
@@ -643,20 +688,24 @@ def stage_cosim(a, res):
     infos = {}
     dirs = stub_dirs((REPO / "tmp/board_loop/V07/V07.v").read_text())
     for lab in ("V07", "V07RT"):
-        src = (REPO / "tmp/board_loop" / lab / f"{lab}.v").read_text()
+        if a.b_raw and lab == "V07RT":
+            continue
+        src = (Path(a.b_src) if (a.b_src and lab == "V07RT") else REPO / "tmp/board_loop" / lab / f"{lab}.v").read_text()
         infos[lab] = {key_of(t, n, p, c): (t, n, c) for t, n, p, c, _ in find_instances(src, CUT_TYPES)}
     pairs = []
-    for key in sorted(infos["V07"]):
+    for key in ([] if a.b_raw else sorted(infos["V07"])):
         t, na, ca = infos["V07"][key]
         _t, nb, _cb = infos["V07RT"][key]
         for port, d in dirs[t].items():
             if d == "input" and port in ca and t in ("EFB", "EHXPLLJ", "DP8KC", "PDPW8KC", "BB") and not (t == "BB" and port == "B"):
                 pairs.append((f"{key}.{port}", f"{na}.{port}", f"{nb}.{port}"))
     rng = random.Random(a.seed)
-    frames = spi_stim(board, rng, a.values_per_reg)
+    frames = dac_scenario(rng, table=a.table, short=a.table) if a.scenario == "dac" else spi_stim(board, rng, a.values_per_reg)
+    rand_us = 0 if a.scenario == "dac" else N_RANDOM_US
     if a.max_frames:
         frames = frames[:a.max_frames]
-    tb, names = cosim_tb(pa, pairs, frames, a.seed, fin)
+    dump = json.loads(Path(a.dump_regs).read_text()) if a.dump_regs else None
+    tb, names = cosim_tb(pa, pairs, frames, a.seed, fin, rand_us, dump)
     (WORK / "cosim_tb.v").write_text(tb)
     vlib = Path(toolchain.diamond_root()) / "cae_library" / "simulation" / "verilog" / "machxo2"
     ylibs = ["-y", str(vlib)]
@@ -668,12 +717,12 @@ def stage_cosim(a, res):
         for f in ("DP8KC.v", "PDPW8KC.v"):
             (pl / f).write_text(re.sub(r"1'b[xX]", "1'b0", (vlib / f).read_text()))
         ylibs = ["-y", str(pl)] + ylibs
-    rc, out = run(["iverilog", "-g2012", *ylibs, "-Y", ".v", "-o", str(WORK / "cosim.vvp"), "-s", "v07_tb",
+    rc, out = run(["iverilog", "-g2012", *ylibs, "-Y", ".v", *(["-gno-specify"] if a.b_raw else []), "-o", str(WORK / "cosim.vvp"), "-s", "v07_tb",
                    str(WORK / "A.v"), str(WORK / "B.v"), str(REPO / "scripts/efb_open_model.v"), str(WORK / "cosim_tb.v")],
                   "iverilog cosim", 300)
     if rc:
         raise SystemExit("iverilog failed:\n" + out[-3000:])
-    total_us = 3 + N_RANDOM_US + 1 + sum(((len(b) * 16 + 6) * SPI_HALF_NS + 1200) / 1000 + g for _l, b, g in frames) + RUN_OUT_US
+    total_us = 3 + rand_us + 1 + sum(((len(b) * 16 + 6) * SPI_HALF_NS + 1200) / 1000 + g for _l, b, g in frames) + RUN_OUT_US
     limit = max(30, a.vvp_s_per_us * total_us)
     t0 = time.monotonic()
     rc, out = run(["vvp", str(WORK / "cosim.vvp")], "vvp cosim", limit, cwd=str(WORK), logfile=WORK / "cosim.out", stall_s=120)
@@ -697,7 +746,7 @@ def stage_cosim(a, res):
     # idx counts from the right of the concatenation: names[0] is the leftmost = highest index
     toggles = {names[len(names) - 1 - i]: n for i, n in tog.items()}
     still = sorted(k for k, n in toggles.items() if n <= 1)
-    res["cosim_control_" + a.control if a.control else "cosim"] = {"sim_ns": tns, "samples": samples, "sample_ns": SAMPLE_NS, "random_vectors": vectors,
+    res[("cosim_control_" + a.control if a.control else "cosim") + ("" if a.scenario == "full" else "_" + a.scenario) + ("_bsrc" if a.b_src else "")] = {"sim_ns": tns, "samples": samples, "sample_ns": SAMPLE_NS, "random_vectors": vectors,
                     "spi_frames": nfr, "compared_signals": nsig, "bad_samples": bad, "diverging_signals": divs,
                     "known_value_divergences": len(hard),
                     "pll_clkop_cycles_250MHz": tns // 4, "seed": a.seed, "ebr_x_policy": a.ebr_x_policy, "vvp_seconds": round(el, 1),
@@ -714,17 +763,110 @@ def stage_cosim(a, res):
                  d["B"], d["mismatching_samples"])
 
 
+
+# --------------------------------------------------------------------------- register correspondence (scripts/v07_corr.py)
+
+def _yosys_json(v, out):
+    ys = WORK / f"{out}.ys"
+    ys.write_text(f"read_verilog -sv {v}\nhierarchy -top aw2\nproc; flatten; opt_clean\nmemory_map\nopt -fast\ntechmap\n"
+                  f"dffunmap\nopt_expr\nopt_clean\nwrite_json {WORK / (out + '.json')}\n")
+    rc, _ = run(["yosys", "-q", "-l", str(WORK / f"{out}_yosys.log"), str(ys)], f"yosys json {out}", YOSYS_OVERALL_S)
+    if rc:
+        raise SystemExit(f"yosys json {out} failed; {WORK}/{out}_yosys.log")
+
+
+def _aig_const0(path):
+    """True when the single output literal of a binary AIGER file is constant 0 (miter output proved 0)."""
+    b = Path(path).read_bytes()
+    hdr, rest = b.split(b"\n", 1)
+    _m, _i, nl, no = (int(x) for x in hdr.split()[1:5])
+    return int(rest.split(b"\n", nl + no)[nl].split()[0]) == 0
+
+
+def corr_miter_verdict(tag, outs, pdr_s):
+    """Merged miter (matched registers shared) for outputs with prefix in `outs`: scorr, then PDR if not constant 0."""
+    import v07_corr as vc
+    d = WORK / "corr"
+    ys = f"read_json {d / (tag + '.json')}\nhierarchy -top aw2\nopt_clean\nclk2fflogic\nopt -fast\ntechmap\nopt -fast\n" \
+         f"setundef -zero\naigmap\nopt_clean\nwrite_aiger -zinit -map {d / (tag + '.map')} {d / (tag + '.aig')}\n"
+    (d / f"{tag}.ys").write_text(ys)
+    rc, _ = run(["yosys", "-q", "-l", str(d / f"{tag}_yosys.log"), str(d / f"{tag}.ys")], f"yosys aig {tag}", YOSYS_OVERALL_S)
+    if rc:
+        raise SystemExit(f"yosys aig {tag} failed")
+    abc_run(f"read_aiger {d / (tag + '.aig')}\nscorr\nwrite_aiger {d / (tag + '_red.aig')}\n", f"abc_scorr_{tag}", 120)    # scorr on the merged miter: seconds
+    if _aig_const0(d / f"{tag}_red.aig"):
+        return "PROVED (scorr)"
+    t = abc_run(f"read_aiger {d / (tag + '.aig')}\nscorr\npdr -v -T {pdr_s}\n", f"abc_pdr_{tag}", int(pdr_s * 1.25) + 60)
+    if "Property proved" in t:
+        return "PROVED (pdr)"
+    m = re.search(r"asserted in frame (\d+)", t)
+    return f"DISPROVED frame {m.group(1)}" if m else f"UNDECIDED (pdr {pdr_s} s)"
+
+
+def stage_corr(a, res):
+    """A<->B register correspondence by bisimulation (simulation-signature partition refinement); matched
+    pairs are proved by SAT (obligations: D/CLK/EN/SRST of every matched register equal given shared matched
+    state); the output equality is then proved on the merged miter where matched registers are one shared copy."""
+    import v07_corr as vc
+    d = WORK / "corr"
+    d.mkdir(exist_ok=True)
+    (WORK / "tiny.v").write_text("module t(input a, output b); assign b = ~a; endmodule\n")
+    if not (a.skip_json and (WORK / "A.json").exists()):
+        _yosys_json(WORK / "V07_cut.v", "A")
+        _yosys_json(WORK / ("V07RT_mut.v" if a.control == "corr_ccu2" else "V07RT_cut.v"), "B")
+    if a.control == "corr_ccu2":
+        pass
+    A, B = vc.load(WORK / "A.json"), vc.load(WORK / "B.json")
+    cls, regs, side, rounds = vc.analyse(A, B)
+    both, matched = vc.matched_classes(cls)
+    un = {s: [n for n in regs[s] if cls[s][n] not in matched] for s in "AB"}
+    c = {"registers": {s: len(regs[s]) for s in "AB"}, "matched_classes": len(matched), "rounds": rounds + 1,
+         "unmatched": {s: len(un[s]) for s in "AB"}}
+    for s in "AB":
+        vc.write_cut(WORK / f"{s}.json", d / f"{s}_obl.json", s, cls, both, matched, "obl")
+        vc.write_cut(WORK / f"{s}.json", d / f"{s}_out.json", s, cls, both, matched, "out")
+    (d / "obl.ys").write_text(f"read_json {d / 'A_obl.json'}\nhierarchy -top aw2\nrename aw2 gold\ndesign -stash g\n"
+        f"read_json {d / 'B_obl.json'}\nhierarchy -top aw2\nrename aw2 gate\ndesign -stash h\ndesign -reset\n"
+        "design -copy-from g -as gold gold\ndesign -copy-from h -as gate gate\n"
+        "miter -equiv -flatten -make_assert gold gate miter\nhierarchy -top miter\nopt -fast\n"
+        "sat -verify -prove-asserts miter\n")
+    rc, out = run(["yosys", "-l", str(d / "obl.log"), str(d / "obl.ys")], "obligations sat", 300, logfile=d / "obl.out")
+    c["obligations"] = "ALL MATCHED PAIRS PROVED EQUAL (SAT UNSAT)" if rc == 0 and "SUCCESS" in out else f"FAILED rc={rc}"
+    log.info("corr: %s", {k: c[k] for k in ("registers", "matched_classes", "unmatched", "obligations")})
+    for n_, lst in (("A", un["A"]), ("B", un["B"])):
+        c[f"unmatched_{n_}_names"] = sorted(side[n_]["names"].get(side[n_]["cells"][r]["connections"]["Q"][0], r) for r in lst)
+    if rc == 0 and "SUCCESS" in out:
+        for tag, outs, skip in (("dac", ["DAC_D"], ()), ("nodac", None, ("DAC_D",))):
+            vc.merged_miter(WORK / "A.json", d / "B_out.json", d / f"{tag}.json", cls, both, matched, outs=outs, skip=skip)
+            c[f"miter_{tag}"] = corr_miter_verdict(tag, outs, a.pdr_s)
+            log.info("corr merged miter %s: %s", tag, c[f"miter_{tag}"])
+    res["corr" + (f"_control_{a.control}" if a.control == "corr_ccu2" else "")] = c
+
+
+def mutate_for_corr():
+    src = (WORK / "V07RT_cut.v").read_text()
+    (WORK / "V07RT_mut.v").write_text(mutate(src, "ccu2_init"))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--board", required=True)
     ap.add_argument("--skip-lift", action="store_true", help="reuse tmp/board_loop/{V07,V07RT}")
-    ap.add_argument("--stages", default="lift,cut,formal,cosim")
+    ap.add_argument("--stages", default="lift,cut,formal,corr,cosim")
     ap.add_argument("--seed", type=int, default=20261216)
     ap.add_argument("--ebr-x-policy", choices=("vendor", "zero"), default="zero",
                     help="EBR collision X: vendor model as shipped, or patched copies returning 0")
-    ap.add_argument("--control", choices=("efb_swap", "pad_invert"), help="cosim negative control (mutates B)")
+    ap.add_argument("--control", choices=("efb_swap", "pad_invert", "corr_ccu2"), help="cosim negative control (mutates B)")
     ap.add_argument("--no-controls", action="store_true", help="skip the mutated-B negative controls")
     ap.add_argument("--values-per-reg", type=int, default=2, help="random values per register (+ 00 FF 55 AA)")
+    ap.add_argument("--scenario", choices=("full", "dac"), default="full",
+                    help="full = random + every register + AWG table; dac = amplitude/offset sweep, DAC_D toggle coverage")
+    ap.add_argument("--dump-regs", help="json {A:[...],B:[...]} of registers to sample each CLKOP edge into tmp/v07_equiv/waves_{a,b}.txt")
+    ap.add_argument("--table", action="store_true", help="dac scenario: upload a full-scale sine table first (+ shorter sweep)")
+    ap.add_argument("--pdr-s", type=int, default=300, help="corr stage: PDR time limit per merged miter")
+    ap.add_argument("--skip-json", action="store_true", help="corr stage: reuse tmp/v07_equiv/{A,B}.json")
+    ap.add_argument("--b-src", help="cosim: simulate this netlist as B instead of the V07RT lift (e.g. tmp/rt/V07_prim/lifted_prim.v)")
+    ap.add_argument("--b-raw", action="store_true", help="--b-src is a post-PAR netlist (ldbanno -n Verilog): no lift preprocessing, pads only")
     ap.add_argument("--max-frames", type=int, default=0, help="debug: truncate the SPI frame list")
     ap.add_argument("--vvp-s-per-us", type=float, default=VVP_S_PER_US)
     a = ap.parse_args()
@@ -741,6 +883,10 @@ def main():
         stage_cut(res)
     if "formal" in stages:
         stage_formal(res, controls=not a.no_controls)
+    if "corr" in stages:
+        if a.control == "corr_ccu2":
+            mutate_for_corr()
+        stage_corr(a, res)
     if "cosim" in stages:
         stage_cosim(a, res)
     cur = json.loads(rp.read_text()) if rp.exists() else {}      # merge: stages may run in parallel
