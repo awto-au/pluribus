@@ -81,6 +81,42 @@
    "bits_identical": true,
    "config_identical": true,
    "date": "2026-12-16"
+  },
+  {
+   "a": "f_csw11",
+   "b": "f_csw0_dec10",
+   "class": "EBR.CS.FIFO8KB",
+   "claim": "CS tied 1 + CSDECODE_W 0b00 == CS tied 0 + CSDECODE_W 0b10 (FIFO8KB CSW1)",
+   "bits_identical": true,
+   "config_identical": true,
+   "date": "2026-12-16"
+  },
+  {
+   "a": "f_csw01",
+   "b": "f_csw0_dec01",
+   "class": "EBR.CS.FIFO8KB",
+   "claim": "CS tied 1 + CSDECODE_W 0b00 == CS tied 0 + CSDECODE_W 0b01 (FIFO8KB CSW0, other bit order)",
+   "bits_identical": true,
+   "config_identical": true,
+   "date": "2026-12-16"
+  },
+  {
+   "a": "f_csr01",
+   "b": "f_csr0_dec01",
+   "class": "EBR.CS.FIFO8KB",
+   "claim": "CS tied 1 + CSDECODE_R 0b00 == CS tied 0 + CSDECODE_R 0b01 (FIFO8KB CSR0)",
+   "bits_identical": true,
+   "config_identical": true,
+   "date": "2026-12-16"
+  },
+  {
+   "a": "f_csr11",
+   "b": "f_csr1_dec10",
+   "class": "EBR.CS.FIFO8KB",
+   "claim": "CS tied 1 + CSDECODE_R 0b00 == CS tied 0 + CSDECODE_R 0b10 (FIFO8KB CSR1)",
+   "bits_identical": true,
+   "config_identical": true,
+   "date": "2026-12-16"
   }
  ]
 }

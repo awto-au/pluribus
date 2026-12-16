@@ -459,7 +459,7 @@ def extra_site_fields(C, O, pc, design, dnet_to_lift, res):
                 fl = XF.pio_fields(comp, dbroot, pc, prc, lambda en: ML._correct_pio_iostandard(
                     en, ML.bank_vccio_exact(pc.enums, pc.tile_type, prc[0], prc[1])),
                     lambda pc_, r_, c_: ML.bank_vccio_exact(pc_.enums, pc_.tile_type, r_, c_))
-                fl += XF.pio_pins(comp, prc, L, design, d2l, io_cells)
+                fl += XF.pio_pins(comp, prc, L, design, d2l, io_cells, pc)
             elif t.endswith("IOLOGIC"):
                 rc = pio_of.get((comp["tile"], comp["site"][-1]))
                 if rc is None:
@@ -1082,6 +1082,15 @@ def compare_target(target, targets_dir, out_root):
     luts = {lt["name"]: lt for lt in design.luts}
     ccu_by_name = {cc["name"]: cc for cc in design.ccu2}
     ffs = {ff["name"]: ff for ff in design.ffs}
+    dprs = {}            # (row, col) -> lifted DPR16X4C record (distributed RAM tiles)
+    if any(cm["type"] == "SLICE" and re.search(r"MODE:(DPRAM|RAMW)", cm["config"]) for cm in O["comps"]):
+        from lifters import machxo2_dpram
+
+        def _ram_res(rr, cc, w):
+            k_ = C.L.gkey(rr, cc, w)
+            return design.net_name.get(design.dsu.find(k_)) if k_ is not None and k_ in design.dsu.p else None
+        for rc_ in machxo2_dpram.cells(pc, _ram_res):
+            dprs[tuple(int(x) for x in re.match(r"^R(\d+)C(\d+)_DPRAM$", rc_["name"]).groups())] = rc_
     for comp in O["comps"]:
         if comp["type"] != "SLICE":
             continue
@@ -1214,7 +1223,7 @@ def compare_target(target, targets_dir, out_root):
                 else:
                     v = "MATCH" if dnet_to_lift[dnet] == ours else "MISMATCH"
                 fld(f"FF{j}.lift.{key}", v, dnet, ours)
-        fields.extend(XF.slice_extra(comp, f, r, c, sl, design, dnet_to_lift, luts, ccu_by_name))
+        fields.extend(XF.slice_extra(comp, f, r, c, sl, design, dnet_to_lift, luts, ccu_by_name, pc, dprs))
         res["sites"].append({"comp": comp["name"], "site": comp["site"],
                              "fields": fields})
     extra_site_fields(C, O, pc, design, dnet_to_lift, res)

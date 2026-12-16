@@ -212,9 +212,58 @@ def const_rec(field, pin, tie, d):
 
 
 # ----------------------------------------------------------------- SLICE ---
-def slice_extra(comp, f, r, c, sl, design, dnet_to_lift, luts, ccu_by_name):
+def ram_fields(f, r, c, sl, pc, dpr):
+    """Distributed-RAM slice fields (RAMW slice C + DPRAM slices A/B = one lifted DPR16X4C, lifters/machxo2_dpram.py).
+    WDO#/WADO# are the RAMW slice outputs (exist iff the RAMW mode decoded); WD#MUX/WAD#MUX = 0 iff the write-data /
+    write-address input is unrouted; WCKMUX WCK unless CLK2 is inverted; WREMUX 0/WRE share bits (SLICEA.WREMUX)."""
+    out = []
+    if dpr is None:
+        if f.get("MODE") in ("DPRAM", "RAMW"):
+            out.append(rec("RAM.cell", "LIFT_MISSING", f"{f['MODE']} slice", None, "lift"))
+        return out
+    pins = dpr["pins"]
+    en = pc.enums.get((r, c), {})
+    if sl == "C":
+        for i in range(4):
+            for lab in ("WDO", "WADO"):
+                if f.get(f"{lab}{i}", _OFF) != _OFF:
+                    out.append(rec(f"RAM.{lab}", "MATCH", f"{lab}{i}", "RAMW output", "decode"))
+            for lab, pin in (("WD", f"DI{i}"), ("WAD", f"WAD{i}")):
+                v = f.get(f"{lab}{i}MUX", _OFF)
+                if v != _OFF:
+                    unrouted = pins[pin]["net"] is None
+                    out.append(rec(f"RAM.{lab}MUX", "MATCH" if (v == "0") == unrouted else "MISMATCH", f"{lab}{i}={v}",
+                                   f"{pin} " + ("unrouted" if unrouted else pins[pin]["net"]), "lift"))
+        return out
+    segsv = segs(f.get("DPRAM", ""))
+    if f.get("DPRAM", _OFF) != _OFF:
+        for k, dv in sorted(segsv[0].items()):      # DO0/DO1: contents of the slice's two LUTs
+            init = pc.lut_init.get((r, c, sl, k[2:]))
+            out.append(rec("RAM.DO", "MATCH" if init is not None and int(init, 2) == int(dv, 16)
+                           else "MISMATCH", f"{k}={dv}", None if init is None else f"0x{int(init, 2):04X}", "decode"))
+        for k, dv in sorted(segsv[2].items()):      # RAD#: read address, unrouted reads 0
+            n = pins.get(k, {}).get("net")
+            out.append(rec("RAM.RAD", "MATCH" if (dv == "0") == (n is None) else "MISMATCH", f"{k}={dv}",
+                           "unrouted" if n is None else n, "lift"))
+    if f.get("WCKMUX", _OFF) != _OFF:
+        have = "INV" if en.get("CLK2.CLKMUX") == "INV" else "WCK"
+        out.append(cmp_val("RAM.WCKMUX", f["WCKMUX"], have, "decode"))
+    if f.get("WREMUX", _OFF) != _OFF:
+        # SLICEA.WREMUX: 0 and WRE share F28B29, 1 and INV share the default (no bits)
+        have = pc.slice_enum.get((r, c, "A"), {}).get("WREMUX", "INV")
+        cls = lambda v: "straight" if v in ("0", "WRE") else "inverted"      # noqa: E731
+        out.append(rec("RAM.WREMUX", "MATCH" if cls(f["WREMUX"]) == cls(have) else "MISMATCH", f["WREMUX"], have, "decode"))
+        wre = pins["WRE"]["net"]
+        if f["WREMUX"] == "0":      # WRE tied 0 (Diamond ties the pin, no WRE net)
+            out.append(rec("RAM.WRE", "MATCH" if wre in (None, "1'b0") else "MISMATCH", "WRE=0", wre, "lift"))
+    return out
+
+
+def slice_extra(comp, f, r, c, sl, design, dnet_to_lift, luts, ccu_by_name, pc=None, dprs=None):
     """LUT pin nets, wide-mux presence/pins, CCU2 primitive cell for one Diamond SLICE."""
     out = []
+    if pc is not None and f.get("MODE") in ("DPRAM", "RAMW"):
+        out += ram_fields(f, r, c, sl, pc, (dprs or {}).get((r, c)))
     pins = comp["pins"]
     ccu = comp["config"] and f.get("MODE") == "CCU2"
     for k in (0, 1):
@@ -287,6 +336,30 @@ def slice_extra(comp, f, r, c, sl, design, dnet_to_lift, luts, ccu_by_name):
 
 
 # ------------------------------------------------------------------- EBR ---
+def fifo_ties(ties, b):
+    """FIFO8KB port ties (mapping: lifters/machxo2_ebr.py FIFO_TIE_HW).  CSW/CSR fold into CSDECODE (proof rows
+    EBR.CS.FIFO8KB); FULLI/EMPTYI read the CSDECODE bit 2 word."""
+    from lifters import machxo2_ebr
+    out = []
+    for tpin, tv in sorted(ties.items()):
+        if tv not in ("0", "1"):
+            continue
+        if re.fullmatch(r"CS[WR]\d", tpin):
+            if _tie_proven("EBR.CS.FIFO8KB"):
+                out.append(rec("EBR.tie", "NOT_IN_BITSTREAM", f"{tpin}={tv}", "(folded into CSDECODE)", "decode"))
+            else:
+                out.append(rec("EBR.tie", "LIFT_MISSING", f"{tpin}={tv}", None, "lift"))
+            continue
+        hw = (tpin,) if tpin in ("FULLI", "EMPTYI") else machxo2_ebr.fifo_tie_hw(tpin)
+        recs = [const_rec("EBR.tie", tpin, tv, b["pins"][h]) if h in b["pins"] else
+                rec("EBR.tie", "LIFT_MISSING", f"{tpin}={tv}", f"(no pin {h})", "lift") for h in hw or ()]
+        if not recs:
+            out.append(rec("EBR.tie", "LIFT_MISSING", f"{tpin}={tv}", "(unmapped FIFO8KB port)", "lift"))
+            continue
+        out.append(next((x for x in recs if x["verdict"] != "MATCH"), recs[0]))
+    return out
+
+
 def ebr_fields(comp, blocks, dnet_to_lift):
     f = P.config_fields(comp["config"])
     mode = f.get("MODE")
@@ -302,9 +375,11 @@ def ebr_fields(comp, blocks, dnet_to_lift):
         return [rec("EBR.present", "LIFT_MISSING", comp["site"], "; ".join(b["not_lifted"]), "lift")]
     want_prim = {"SP8KC": "DP8KC"}.get(mode, mode)
     out.append(rec("EBR.mode", "MATCH" if want_prim == b["prim"] else "MISMATCH", mode, b["prim"], "lift"))
-    if b["prim"] == "FIFO8KB" or want_prim != b["prim"]:
-        return out
     _a, params, _t = segs(f.get(mode, ""))
+    if b["prim"] == "FIFO8KB":
+        return out + fifo_ties(_t, b)
+    if want_prim != b["prim"]:
+        return out
     dflt = vendor_defaults(mode)
     lp = b["params"]
     rename = {}
@@ -331,15 +406,18 @@ def ebr_fields(comp, blocks, dnet_to_lift):
         if x:
             out.append(x)
     # ports Diamond ties to a constant (4th config segment): the lifted constant mux, else LIFT_MISSING
-    for pin, tv in sorted(_t.items()):
+    from lifters import machxo2_ebr
+    pm = machxo2_ebr.prim_pin_map(mode)     # PDPW8KC / SP8KC tie names -> DP8KC hardware pins (identity for DP8KC)
+    for tpin, tv in sorted(_t.items()):
+        pin = pm.get(tpin, tpin) if pm else tpin
         d = b["pins"].get(pin)
         if d is None or tv not in ("0", "1"):
             continue
         if re.match(r"^CS[AB]\d$", pin) and _tie_proven("EBR.CS"):
             # tie 1 + CSDECODE p is bit-identical to tie 0 + CSDECODE ~p: the tie is not separable from CSDECODE
-            out.append(rec("EBR.tie", "NOT_IN_BITSTREAM", f"{pin}={tv}", "(folded into CSDECODE)", "decode"))
+            out.append(rec("EBR.tie", "NOT_IN_BITSTREAM", f"{tpin}={tv}", "(folded into CSDECODE)", "decode"))
             continue
-        out.append(const_rec("EBR.tie", pin, tv, d))
+        out.append(const_rec("EBR.tie", tpin, tv, d))
     return out
 
 
@@ -579,6 +657,22 @@ def pio_fields(comp, dbroot, pc, rc, ghostfix, ident_ctx=None):
             if v == "MISMATCH" and ident and want in ident["dirs"]:
                 v = "BIT_IDENTICAL"
             out.append(rec("PIO.dir", v, want, ours_bt, "decode"))
+    if f.get("ODMUX", _OFF) != _OFF:
+        # ODMUX TRIMUX = pad driver enabled by the tri-state path; 1 = enable constant-off (F2B36 clear, INPUT_* type)
+        if ours_bt is None and ib.get("PERSISTENT") == "ON":
+            # sysCONFIG-owned pad without standard bits (same case as PIO.dir below)
+            out.append(rec("PIO.ODMUX", "NOT_IN_BITSTREAM", f["ODMUX"], None, "decode"))
+        elif ours_bt is None:
+            out.append(rec("PIO.ODMUX", "LIFT_MISSING", f["ODMUX"], None, "decode"))
+        else:
+            out.append(cmp_val("PIO.ODMUX", f["ODMUX"], "1" if ours_bt.startswith("INPUT_") else "TRIMUX", "decode"))
+    fn = re.match(r"^SYSCONFIG_PIN_(\w+)$", comp.get("name") or "")
+    if ib.get("PERSISTENT") == "ON" or fn:
+        # PERSISTENT is a SYSCONFIG port enable (CFG1 SLAVE/MASTER_SPI_PORT), not a pad bit (lifters/machxo2_cfgprims.py)
+        from lifters import machxo2_cfgprims
+        have = "ON" if fn and fn.group(1) in machxo2_cfgprims.persistent_pads(pc) else "OFF"
+        out.append(rec("PIO.PERSISTENT", "MATCH" if have == ib.get("PERSISTENT", "OFF") else "MISMATCH",
+                       ib.get("PERSISTENT", "OFF"), have, "decode"))
     for lab, ename, dval, ours in (
             ("DATAMUX", None, f.get("DATAMUX"),
              "IOLDO" if "IOLDO" in (tenum.get(pre + "DATAMUX_ODDR"), tenum.get(pre + "DATAMUX_OREG"))
@@ -595,11 +689,20 @@ def pio_fields(comp, dbroot, pc, rc, ghostfix, ident_ctx=None):
     return out
 
 
-def pio_pins(comp, rc, lift, design, d2l, io_cells):
+def pio_pins(comp, rc, lift, design, d2l, io_cells, pc):
     """PIO.pin: the net on each pad pin (PADDI = pad -> fabric, PADDO = fabric -> pad) vs the lift's net at the
     pad's fabric joint node (JQ in / JA out)."""
     r, c, letter = rc
     out = []
+    from lifters import machxo2_lift as _ML
+    ts_net = _ML.pad_tristate(design, lift, pc, r, c, letter)[0]
+    tv = segs(P.config_fields(comp["config"]).get("TRIMUX", ""))[2].get("PADDT")
+    if tv in ("0", "1"):         # PADDT tied: an unrouted JPADDT node reads 0
+        k = ts_net[-1] if ts_net and ts_net.startswith("1'b") else None
+        out.append(const_rec("PIO.tie", "PADDT", tv, {"net": ts_net, "const": 0 if ts_net is None else
+                                                      (int(k) if k else None)}))
+    if comp["pins"].get("PADDT"):
+        out.append(net_rec("PIO.pin", "PADDT", comp["pins"]["PADDT"], ts_net, d2l))
     for pin, direction in (("PADDI", "in"), ("PADDO", "out")):
         dn = comp["pins"].get(pin)
         if not dn:
@@ -688,6 +791,15 @@ def hip_fields(comp, pc, dbroot=None, resolve=None, dnet_to_lift=None, pad_net=N
                             dnet_to_lift)
                 if x:
                     out.append(x)
+            if t == "JTAG":
+                # JTDO1/2 tied 0: an input pin with no routed fabric net reads 0 (#204)
+                for tpin, tv in sorted(_t.items()):
+                    d = lp.get(tpin)
+                    if d is None or any(n.startswith(f"{tpin}: no fabric wire") for n in recs[0]["not_lifted"]):
+                        out.append(rec("HIP.JTAG.tie", "LIFT_MISSING", f"{tpin}={tv}", None, "lift"))
+                    else:
+                        out.append(const_rec("HIP.JTAG.tie", tpin, tv,
+                                             {"net": d["net"], "const": 0 if d["net"] is None else None}))
         return out
     if t in _CLKPRIM:
         return clkprim_fields(comp, pc, f)
@@ -741,6 +853,10 @@ def clkprim_fields(comp, pc, f):
            and (t not in _SITE_MATCHED or r["name"] == comp["site"])]
     if hit:
         out = [rec(f"HIP.{t}.present", "MATCH", comp["site"], hit[0]["name"], "decode")]
+        if t == "TSALL":      # TSALL.TSALL INV <=> pin tied 1 (tsall_const1 vs tsall_const0 decode differently)
+            tv = segs(f.get("TSALL", ""))[2].get("TSALL")
+            if tv in ("0", "1"):
+                out.append(const_rec("HIP.TSALL.tie", "TSALL", tv, hit[0]["pins"]["TSALL"]))
         if t == "ECLKSYNC":
             m = re.search(r"STOP=(\d)", comp["config"])
             stop = m.group(1) if m else ("1" if str(comp.get("pins", {}).get("STOP", "")).startswith("VCC") else "0")

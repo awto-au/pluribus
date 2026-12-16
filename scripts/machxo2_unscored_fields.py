@@ -44,7 +44,8 @@ SCORED = {
     },
     "PIO": {k: _always for k in (
         "IOBUF", "IOBUF.PULLMODE", "IOBUF.DRIVE", "IOBUF.SLEWRATE", "IOBUF.OPENDRAIN", "IOBUF.HYSTERESIS",
-        "IOBUF.CLAMP", "IOBUF.IO_TYPE", "DATAMUX", "TRIMUX", "PGMUX", "PADDI", "IOBUF.BANK_VCCIO")},
+        "IOBUF.CLAMP", "IOBUF.IO_TYPE", "DATAMUX", "TRIMUX", "PGMUX", "PADDI", "IOBUF.BANK_VCCIO",
+        "TRIMUX.PADDT", "ODMUX", "IOBUF.PERSISTENT")},      # PIO.tie / PIO.ODMUX / PIO.PERSISTENT (#204)
     "EBR": {k: _always for k in (
         "MODE", "DP8KC", "SP8KC", "PDPW8KC")},      # prim token itself; params below
     "PLL": {"MODE": _always, "EHXPLLJ": _always},
@@ -65,6 +66,7 @@ SCORED = {
 for _t, _m in (("TSALL", "TSALL"), ("START", "START"), ("DCC", "DCCA"), ("DCM", "DCMA"),
                ("ECLKBRIDGECS", "ECLKBRIDGECS"), ("PLLREFCS", "PLLREFCS"), ("CLKFBBUF", "CLKFBBUFA")):
     SCORED[_t] = {"MODE": _always, _m: _always}
+SCORED["TSALL"]["TSALL.TSALL"] = lambda f: f.get("TSALL.TSALL") == "1"     # HIP.TSALL.tie (tied 0 = UNDECIDABLE, no bits)
 # IOLOGIC family: enums read by iol_fields
 _IOL = {k: _always for k in (
     "MODE", "CLKIMUX", "CLKOMUX", "LSRMUX", "LSRIMUX", "LSROMUX", "TSMUX", "CEIMUX", "CEOMUX", "GSR",
@@ -82,11 +84,13 @@ SCORED_RX = {
                         r"WRITEMODE(_[AB])?|CSDECODE(_[ABRW])?|GSR|RESETMODE|ASYNC_RESET_RELEASE|WID)$"), _always),
             # constant port ties (EBR.tie): scored for pins the lifter exposes; DP8KC/SP8KC/PDPW8KC/FIFO8KB ties are compared
             (re.compile(r"^(DP8KC|SP8KC|PDPW8KC)\.(CE\w*|OCE\w*|CS\w*|RST\w*|WE\w*|DI\w*|AD\w*|BE\d)$"), _always)],
-    "SLICE": [(re.compile(r"^CCU2\.[ABCD][01]$"), _always)],     # CCU2.tie
+    "SLICE": [(re.compile(r"^CCU2\.[ABCD][01]$"), _always),     # CCU2.tie
+              (re.compile(r"^(WDO\d|WADO\d|WD\dMUX|WAD\dMUX|WCKMUX|WREMUX|DPRAM(\.\w+)?)$"), _always)],   # RAM.* (#204)
     "PLL": [(re.compile(r"^EHXPLLJ\.(CLK\w+|FRACN\w+|FEEDBK_PATH|DPHASE_SOURCE|INTFB_WAKE|MRST_ENA|"
                         r"OUTDIVIDER\w+|PLLRST_ENA|PLL_LOCK_MODE|PLL_USE_WB|PREDIVIDER\w+|STDBY_ENABLE|"
                         r"VCO_BYPASS\w+)$"), _always)],
     "EFB": [(re.compile(r"^EFB\.(EFB_\w+|SPI_\w+)$"), _always)],
+    "JTAG": [(re.compile(r"^JTAGF\.JTDO\d$"), _always)],     # HIP.JTAG.tie
 }
 # attributes that are scored for a SUBSET of designs by a hard-coded exemption, listed for the report
 NOTES = {
