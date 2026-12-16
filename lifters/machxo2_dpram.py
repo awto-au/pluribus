@@ -36,8 +36,9 @@ def cells(pc, resolve):
             pins[f"DI{i}"] = {"dir": "in", "net": resolve(r, c, _DI[i])}
             pins[f"WAD{i}"] = {"dir": "in", "net": resolve(r, c, _WAD[i])}
             pins[f"DO{i}"] = {"dir": "out", "net": resolve(r, c, _DO[i])}
-        # SLICEC.WREMUX default INV (bits.db): WRE = !LSR2; LSR2.LSRONMUX=0 forces LSR2 low (WRE tied 1).
-        inv = pc.slice_enum.get((r, c, "C"), {}).get("WREMUX", "INV") == "INV"
+        # The WRE mux bit is SLICEA.WREMUX (bits.db; Diamond lists WREMUX on A and B, never C).  Default INV:
+        # WRE = !LSR2; WRE (== Diamond "0") is straight.  LSR2.LSRONMUX=0 forces LSR2 low.
+        inv = pc.slice_enum.get((r, c, "A"), {}).get("WREMUX", "INV") == "INV"
         if pc.enums.get((r, c), {}).get("LSR2.LSRONMUX") == "0":
             pins["WRE"] = {"dir": "in", "net": "1'b1" if inv else "1'b0"}
         else:

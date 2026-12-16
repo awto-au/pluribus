@@ -84,8 +84,11 @@ def route_through_tiles(pc):
     Diamond routes a USE SECONDARY NET fabric-pad clock pad -> REFCLK0 -> CLKI_PLL -> JCLKOP_PLL ->
     G_JLPLLCLK -> VPRXCLKI; the tile then holds only MODE/CLKOP_ENABLE/OUTDIVIDER_MUXA2=REFCLK and
     no CLKFB arc.  Every EHXPLLJ cell routes its feedback (CLKFB arc).  Those tiles are wire, not a bel."""
+    # internal feedback (FEEDBK_PATH INT_*) has no CLKFB arc either: V07's PLL is INT_DIVD
     return {rc for rc, tt in pc.tile_type.items()
-            if "GPLL" in tt and pc.enums.get(rc, {}).get("MODE") == "EHXPLLJ"
+            if "GPLL" in tt and (en := pc.enums.get(rc, {})).get("MODE") == "EHXPLLJ"
+            and en.get("OUTDIVIDER_MUXA2") == "REFCLK"
+            and not str(en.get("FEEDBK_PATH", "")).startswith("INT_")
             and not any((r, c) == rc and sink.endswith("CLKFB") for (r, c, sink, _s) in pc.arcs)}
 
 

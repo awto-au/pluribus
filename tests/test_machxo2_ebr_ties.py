@@ -40,3 +40,21 @@ def test_pair_proofs_committed():
     rows = json.load(open(os.path.join(REPO, "tests", "baselines", "machxo2_tie_twin_proofs.json")))["proofs"]
     have = {r["class"] for r in rows if r["bits_identical"]}
     assert {"EBR.CS", "EBR.CE", "EBR.AD", "CCU2"} <= have
+
+
+def test_prim_pin_maps():
+    pd, sp = machxo2_ebr.prim_pin_map("PDPW8KC"), machxo2_ebr.prim_pin_map("SP8KC")
+    assert (pd["CEW"], pd["CER"], pd["OCER"], pd["RST"], pd["BE0"], pd["ADW0"], pd["DI9"]) == \
+        ("CEA", "CEB", "OCEB", "RSTB", "ADA0", "ADA4", "DIB0")
+    assert (sp["CE"], sp["OCE"], sp["WE"], sp["RST"], sp["CS2"], sp["AD12"]) == \
+        ("CEA", "OCEA", "WEA", "RSTA", "CSA2", "ADA12")
+    assert machxo2_ebr.prim_pin_map("DP8KC") == {}
+
+
+def test_fifo_flag_ties_read_cs_word_bit2():
+    pc = SimpleNamespace(tile_type={(6, 20): "EBR1"}, enums={(6, 19): {}, (6, 20): {"EBR.MODE": "FIFO8KB"}, (6, 21): {}},
+                         words={(6, 20): {"EBR.CSDECODE_A": "001", "EBR.CSDECODE_B": "000"}})
+    lift = SimpleNamespace(tile_rc={"EBR_R6C19:EBR0": (6, 19)})
+    p = machxo2_ebr.blocks(pc, lift, lambda r, c, w: None, os.path.join(REPO, "device-db"))[0]["pins"]
+    assert (p["FULLI"]["const"], p["EMPTYI"]["const"]) == (1, 0)
+    assert machxo2_ebr.fifo_tie_hw("ORE") == ("OCEA", "OCEB") and machxo2_ebr.fifo_tie_hw("DI10") == ("DIB1",)

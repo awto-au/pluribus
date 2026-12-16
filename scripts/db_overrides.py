@@ -95,6 +95,32 @@ def _add_lv_drive_codes(tt, bitgroup):
         tt.enums[name] = (defval, new)
 
 
+def _add_vccio_input_types(tt, bitgroup):
+    """Input standard against a bank VCCIO it does not match (#218; bankvccio fbi_*_25_v3.3 / fbi_*_33_v2.5, every PIC tile).
+
+    Diamond sets one extra pad bit for LVCMOS25 @ 3.3 V (INPUT_LVCMOS25 bits + flag1 -> INPUT_LVCMOS25R33) and
+    replaces INPUT_LVCMOS33's third bit by flag2 for LVCMOS33 @ 2.5 V (-> INPUT_LVCMOS33R25).  Flags sit a fixed
+    offset below INPUT_LVCMOS25's first bit: 4 / 2 frames (bits share a column) or 8 / 4 bits (bits share a frame).
+    The DB's own INPUT_LVCMOS25R33 (F1 F3 F6 F10) never decodes in 13,655 corpus pads and is replaced.
+    """
+    for name, (defval, options) in list(tt.enums.items()):
+        if not name.endswith(".BASE_TYPE") or "INPUT_LVCMOS25" not in options:
+            continue
+        anchor = sorted((f, b) for f, b, inv in options["INPUT_LVCMOS25"] if not inv)
+        if len(anchor) != 3:
+            continue
+        if len({b for _f, b in anchor}) == 1:
+            flags = [(anchor[0][0] - d, anchor[0][1]) for d in (4, 2)]
+        elif len({f for f, _b in anchor}) == 1:
+            flags = [(anchor[0][0], anchor[0][1] - d) for d in (8, 4)]
+        else:
+            continue
+        tok = lambda fb: f"F{fb[0]}B{fb[1]}"  # noqa: E731
+        tt.enums[name] = (defval, {**options,
+                                   "INPUT_LVCMOS25R33": bitgroup([tok(x) for x in anchor + [flags[0]]]),
+                                   "INPUT_LVCMOS33R25": bitgroup([tok(x) for x in anchor[:2] + [flags[1]]])})
+
+
 def _guard_input_base_types(tt, bitgroup):
     """INPUT_* BASE_TYPE options require the output-enable bit clear (#204).
 
@@ -164,6 +190,7 @@ def apply_overrides(tt, family, tiletype, bitgroup):
             del tt.muxes[sink]
     if family == "MachXO2" and tiletype.startswith("PIC_"):
         _add_lv_drive_codes(tt, bitgroup)
+        _add_vccio_input_types(tt, bitgroup)
         _guard_input_base_types(tt, bitgroup)
         _guard_opendrain_on(tt, bitgroup)
     ov = OVERRIDES.get(family, {}).get(tiletype)
@@ -191,8 +218,9 @@ def apply_overrides(tt, family, tiletype, bitgroup):
 # Dedicated pad -> PLL reference feeds the tile DB lacks: {device: [((col,row,wire), (col,row,wire))]}.
 # Pad A of col 11 reaches PLL JREFCLK5 (Diamond: R0C12_JDIA -> R1C2_JREFCLK5, 1,083 designs, #109).
 # JQ0 (the pad's only source, mux S1_JQ0 <- JDIA) stands in for JDIA, which is no DSU node.
+# Pad C of row 2 col 0 (L_GPLLT_IN) reaches PLL JREFCLK3 (Diamond: R2C0_JDIC -> R1C2_JREFCLK3, coverage9 sec_*, #221).
 DEVICE_LINKS = {
-    "LCMXO2-1200": [((11, 1, "JQ0"), (1, 1, "JREFCLK5"))],
+    "LCMXO2-1200": [((11, 1, "JQ0"), (1, 1, "JREFCLK5")), ((0, 2, "JQ2"), (1, 1, "JREFCLK3"))],
 }
 
 # Hard-wired DLLDEL CLKI pad, absent from the tile DB for bottom/top DLLDELs (#212).

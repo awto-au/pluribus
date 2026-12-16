@@ -4,7 +4,8 @@
     python3.15t scripts/v07_spi_check.py [--db tmp/board_loop/V07/pluribus.db] [--v tmp/board_loop/V07/V07.v]
 
 Fails (exit 1) unless: every EFB fabric input the SPI/WISHBONE path uses has a net, the SPI pad ports are
-named in V07.v, and the EFB SPI block (sel 0x54) is decoded. Log: tmp/logs/v07_spi_check.log.
+named in V07.v, the EFB SPI block (sel 0x54) is decoded, and the EHXPLLJ that clocks the WISHBONE
+master (CLKOS2) is a cell, not an off-fabric input port. Log: tmp/logs/v07_spi_check.log.
 """
 import argparse
 import logging
@@ -37,7 +38,10 @@ def main():
     fails += [f"V07.v: port {p} missing" for p in PAD_PORTS if not re.search(rf"\b{p}\b", v)]
     if not re.search(r"EFB_SPI\s*\(\s*\"ENABLED\"", v):
         fails.append("V07.v: EFB_SPI not ENABLED")
-    n_ok = len(EFB_INPUTS) + len(EFB_OUTPUTS) + len(PAD_PORTS) + 1 - len(fails)
+    # #221 regression: an INT_DIVD PLL lifted as route-through turned its clocks into input ports
+    if not c.execute("SELECT 1 FROM hard_ip WHERE prim='EHXPLLJ'").fetchone() or not re.search(r"\bEHXPLLJ\b", v):
+        fails.append("EHXPLLJ: PLL cell missing (WB clock CLKOS2 unsourced)")
+    n_ok = len(EFB_INPUTS) + len(EFB_OUTPUTS) + len(PAD_PORTS) + 2 - len(fails)
     log.info("V07 SPI path: %d / %d checks pass", n_ok, n_ok + len(fails))
     for f in fails:
         log.error("FAIL %s", f)

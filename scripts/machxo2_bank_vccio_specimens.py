@@ -6,6 +6,8 @@
   x_<edge>_in<T>_v<V> : input of IO_TYPE T in a bank forced to V (VCCIO and IO_TYPE decoupled)
   fbo/fbi/fbb_<edge>_{25_v2.5,33_v3.3} : every plain pad of the bank as output / input / BB bidir, LVCMOS25 @ 2.5 vs LVCMOS33 @ 3.3
   ilvds_T_v{2.5,3.3} : ILVDS pair on the top bank, LVDS25 input
+  fbi_<E>_25_v3.3 / fbi_<E>_33_v2.5 : every plain pad as input, IO_TYPE and bank VCCIO mismatched (pad-tile VCCIO bits)
+  fbo_<E>_12_v1.2 / fbo_<E>_S18_v1.8 : every plain pad as LVCMOS12 @ 1.2 V vs SSTL18_I @ 1.8 V output
 Edges: L = bank 3, T = bank 0, R = bank 1, B = bank 2 (control: the one edge known to encode 2.5 vs 3.3).
 Build: python3.15t scripts/machxo2_construct_build.py --dir corpus/machxo2/bankvccio
 Usage: python3.15t scripts/machxo2_bank_vccio_specimens.py [--out DIR]   Log: tmp/logs/machxo2_bank_vccio_specimens.log
@@ -45,6 +47,9 @@ def lpf(edge, bank_vccio, outs, ins, aux_out=False):
 # every function-less pad of each bank (device-db iodb.json, TQFP100)
 BANKPADS = {"L": "7 8 9 10 14 15 16 17 18 19 24 25", "T": "78 83 84 96 97 98 99",
             "R": "51 52 53 54 57 58 59 60 64 65 66 67 68 69 70 71 74 75"}
+
+
+BOTTOM_PADS = "40 41 42 43 45 47 48 49"   # bank 2, one pad per PIC_B0 slot; only the mismatch / LVCMOS12 sets use it
 
 
 def fb_design(kind, pads):
@@ -98,6 +103,12 @@ def main():
             for v, t in (("2.5", "LVCMOS25"), ("3.3", "LVCMOS33")):
                 names.append(write(a.out, f"{kind}_{e}_{t[-2:]}_v{v}", fb_design(kind, pads), fb_lpf(e, v, t, kind, pads),
                                    f"{e} bank, all {len(pads)} plain pads {kind}, {t} @ {v}"))
+    for e, pads in {**BANKPADS, "B": BOTTOM_PADS}.items():
+        pads = pads.split()
+        for kind, v, t, tag in (("fbi", "3.3", "LVCMOS25", "25"), ("fbi", "2.5", "LVCMOS33", "33"),
+                                ("fbo", "1.2", "LVCMOS12", "12"), ("fbo", "1.8", "SSTL18_I", "S18")):
+            names.append(write(a.out, f"{kind}_{e}_{tag}_v{v}", fb_design(kind, pads), fb_lpf(e, v, t, kind, pads),
+                               f"{e} bank, all {len(pads)} plain pads {kind}, {t} @ {v}"))
     for v in ("2.5", "3.3"):
         lp = (f'LOCATE COMP "clk" SITE "{AUX["clk"]}";\nIOBUF PORT "clk" IO_TYPE=LVCMOS33;\nBANK 0 VCCIO {v} V;\n'
               'LOCATE COMP "pad_p" SITE "97";\nIOBUF PORT "pad_p" IO_TYPE=LVDS25;\n'

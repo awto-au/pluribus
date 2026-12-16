@@ -66,10 +66,10 @@ def test_pllrefcs_bridge_needs_refclk1_unused(L):
 
 def test_pad_to_pll_ref_link_comes_from_overrides(L):
     import db_overrides
-    (a, b), = db_overrides.DEVICE_LINKS["LCMXO2-1200"]
-    d = _dsu(L, [a, b])
-    L.apply_clock_bridges(d, L.chip._native)
-    assert d.find(a) == d.find(b)
+    for a, b in db_overrides.DEVICE_LINKS["LCMXO2-1200"]:
+        d = _dsu(L, [a, b])
+        L.apply_clock_bridges(d, L.chip._native)
+        assert d.find(a) == d.find(b)
 
 
 def test_branch_hpbx_cols_1_to_4_share_the_interior_carrier(L):
