@@ -438,3 +438,9 @@ Serial run of the compare over old (2,779), constructs (208), coverage (54), glo
 - Left-edge PIC_L0 taps: `VSTX1000` (spine 1) -> `HSBX0200` -> group wire `0101`; `VSTX1100` (spine 5) -> `HSBX0600` -> `0501`, alongside the existing 0600/0700 -> 0100/0500 -> `0201`/`0601`. Keyed in `_VSTX_EDGE` / `_HSB_EDGE_TAP0`.
 - Gate coverage4 `batch15-20261215` -> this change: pips ORACLE_ONLY 22 -> 12, net MISMATCH 1 -> 0, FF clk ORACLE_ONLY 4 -> 0, IOLP MISMATCH 4 -> 0, `global_drop` DISAGREE 5 / INCONCLUSIVE 7 -> 0.
 - Open: `JC<n> -> JPADDT<x> -> PADDT<x>_PIO` pad-tristate hops at the off-grid pad column (both_L, both_R; 4 pips); lift does not model the pad T path.
+
+## Right-edge secondary taps (coverage11 iof_R_m1..3, #238)
+
+- Diamond route: `HSSX0500` (R6C18 / R11C18) -> `VSTX0700` (R3C22 / R8C22) -> `HSBX0500` of rows in the group -> `HSBX0501` -> `H00L` -> IOLOGIC CLK/CE.
+- Right-edge column (graph max_col): `G_VSTX0700` is spine 5 (left edge: spine 6); `G_HSBX0501` resolves to the same-column `HSBX0500` tap (tap column would be off-die). Other right-edge VSTX/HSBX names unproven.
+- Gate coverage11 + globals (f238): iof_R_m1..3 pips ORACLE_ONLY 14 -> 0, net MISMATCH 1 -> 0, IOLP/PIO MISMATCH -> 0. Coverage11 pips missing 49 -> 9, nets wrong 7 -> 4 (rest are other issues).
