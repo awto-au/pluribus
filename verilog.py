@@ -261,16 +261,13 @@ def load_data(conn, bs_id: int, prim: bool = False) -> dict:
         luts = [x for x in luts
                 if not ((m := _cc_re.match(x[0])) and m.groups() in _cc_slices)]
 
-    # Net names: net → (name, description, freq_mhz)
-    # `spec_` prefix marks every NON-confirmed name as speculative, right in the
-    # identifier — only confirmed names (physical pins, OSC/crystal, const nets)
-    # stay clean.  So a reader never mistakes an inferred/spatial guess for fact.
-    def _spec(name, conf):
-        return name if conf == "confirmed" else f"spec_{name}"
-
+    # Names: resolved once in the DB (name_cones resolve); `naming` maps rows to identifiers/comments.
+    # Unconfirmed auto/board names keep the `spec_` marker; llm (speculative) names get a comment only.
+    import naming
+    _nm = naming.load(q)
     net_name_rows = q("SELECT net, name, description, freq_mhz, confidence FROM net_names WHERE bitstream=:bs_id")
-    net_name_map = {net: _spec(name, conf) for net, name, _d, _f, conf in net_name_rows}
-    net_desc_map = {net: desc for net, _n, desc, _f, _c in net_name_rows if desc}
+    net_name_map = dict(_nm.net_ident)
+    net_desc_map = dict(_nm.net_note)
     net_freq_map = {net: f for net, _n, _d, f, _c in net_name_rows if f is not None}
     # Deduplicate: multiple nets can share a name (e.g. both K-slices of a 1-input LUT).
     # Append the net ID to disambiguate so wire declarations and references stay consistent.
@@ -319,8 +316,8 @@ def load_data(conn, bs_id: int, prim: bool = False) -> dict:
                 net_name_map[_n2] = f"{_clean}_{_n2}"
 
     # Cell names: cell → (name, description)
-    cell_name_rows = q("SELECT cell, name, description, confidence FROM cell_names WHERE bitstream=:bs_id")
-    cell_name_map  = {cell: _spec(name, conf) for cell, name, _desc, conf in cell_name_rows}
+    cell_name_map  = dict(_nm.cell_ident)
+    cell_note_map  = dict(_nm.cell_note)
     # Deduplicate cell names the same way as net names
     _cell_name_counts = _NameCounter(cell_name_map.values())
     _cell_name_seen: dict[str, int] = {}
@@ -545,6 +542,7 @@ def load_data(conn, bs_id: int, prim: bool = False) -> dict:
         "net_desc_map":     net_desc_map,
         "net_freq_map":     net_freq_map,
         "cell_name_map":    cell_name_map,
+        "cell_note_map":    cell_note_map,
         "cell_clkname_map": cell_clkname_map,
         "ff_q_cell_map":    ff_q_cell_map,
         "ff_q_wire_map":        ff_q_wire_map,
@@ -1597,6 +1595,7 @@ def emit_ffs(data: dict) -> list[str]:
     net_name_map     = data["net_name_map"]
     const_net_map    = data["const_net_map"]
     cell_name_map    = data["cell_name_map"]
+    cell_note_map    = data.get("cell_note_map", {})
     cell_clkname_map = data["cell_clkname_map"]
     ff_q_wire_map    = data["ff_q_wire_map"]
     port_names       = data["port_names"]
@@ -1728,14 +1727,17 @@ def emit_ffs(data: dict) -> list[str]:
                         for _b2, _i in [_split_idx(reg_id(_c2))]
                         if _b2 == base and _i is not None and is_preset(_c2))
             _init = "0" if not _ones else f"{hi - lo + 1}'h{_ones:x}"
-            lines.append(f"    reg [{hi}:{lo}] {base} = {_init}{pres};  // {hi - lo + 1}-bit reg  clk={clk_name}")
+            _vn = next((cell_note_map[_c2] for _c2, *_ in ffs if cell_note_map.get(_c2) and _split_idx(reg_id(_c2))[0] == base), "")
+            lines.append(f"    reg [{hi}:{lo}] {base} = {_init}{pres};  // {_vn + '  ' if _vn else ''}{hi - lo + 1}-bit reg  clk={clk_name}")
             continue
         if cell_ident in _declared_regs:
             continue
         _declared_regs.add(cell_ident)
         human_label = cell_name_map.get(cell, "")
         ce_name     = rn(ce)  if ce  else "1'b1"
-        if human_label:
+        if cell_note_map.get(cell):
+            comment = f"  // {cell_note_map[cell]}  clk={clk_name}"
+        elif human_label:
             comment = f"  // {human_label}  clk={clk_name}"
         else:
             ce_part = f"  CE={ce_name}" if ce_name != "1'b1" else ""

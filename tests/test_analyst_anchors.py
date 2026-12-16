@@ -100,45 +100,50 @@ def test_board_named_net_keeps_name_and_is_reported():
     L.net_names["n99"] = ("XTAL_IN", "pins_tsv")
     aprops, rep = N.collect_analyst(L, AA.read_annotations(FIX))
     r = next(x for x in rep if x["name"] == "ADC_CLK_IN")
-    assert r["status"] == "resolved" and "board name" in r["note"]
+    assert r["status"] == "resolved" and "pad name" in r["note"]
     assert not any(p.target == "n99" for p in aprops)
 
 
 RTL = """module aw2 (
     input wire clk
 );
-    reg spec_reg_r5c5_6 = 1'b0;  // spec_reg_r5c5[6]  clk=n1
-    reg spec_reg_r6c8_7 = 1'b0;  // spec_reg_r6c8[7]  clk=n1
-    reg spec_reg_r7c7_0 = 1'b0;  // spec_reg_r7c7[0]  clk=n1
-    reg spec_reg_r8c8_1 = 1'b0;  // spec_reg_r8c8[1]  clk=n1
-    wire lut_r5c5_Ak0;
-    assign lut_r5c5_Ak0 = ~spec_reg_r5c5_6;
-    always @(posedge clk) begin
-        spec_reg_r6c8_7 <= lut_r5c5_Ak0;
-    end
+    reg FORCE_TRIGGER_REG = 1'b0;  // [analyst] force bit | replaced spi X  clk=n1
+    reg [1:0] ctr = 0;  // [structure] counter  2-bit reg  clk=n1
+    reg spec_reg_r7c7_0 = 1'b0;  // [llm] guess gpt-oss:20b: x  clk=n1
+    reg PAD_CAP = 1'b0;  // [pads] captured pad  clk=n1
+    reg spec_reg_r8c8_1 = 1'b0;  // clk=n1
 endmodule
 """
 
 
-def test_rtl_names_rename_comment_metric():
-    rows = [dict(anchor="ff_r5c5_A0", kind="cell", name="FORCE_TRIGGER_REG", source="analyst", conf="inferred",
-                 detail="force bit | #248", alias="reg_r5c5[6]"),
-            dict(anchor="ff_r6c8_B1", kind="cell", name="ctr_0", source="structure", conf="inferred", detail="", alias="reg_r6c8[7]"),
-            dict(anchor="ff_r7c7_A0", kind="cell", name="guess", source="llm", conf="speculative", detail="llm: x", alias="reg_r7c7[0]"),
-            dict(anchor="lut_r5c5_Ak0.F", kind="net", name="force_n", source="spi", conf="inferred", detail="", alias="")]
-    rename, info, skipped = RN.build(RTL, rows)
-    assert rename == {"spec_reg_r5c5_6": "FORCE_TRIGGER_REG", "spec_reg_r6c8_7": "ctr_0", "lut_r5c5_Ak0": "force_n"}
-    out = RN.apply(RTL, rename, info)
-    assert "assign force_n = ~FORCE_TRIGGER_REG;" in out and "ctr_0 <= force_n;" in out
-    assert "// r5c5_6 [analyst] force bit | #248" in out                      # anchor comment + analyst desc
-    assert "reg spec_reg_r7c7_0 = 1'b0;  // r7c7_0 [llm] guess: llm: x" in out   # llm: comment only
-    m = RN.classify(out, info, rename)
-    assert m == dict(total=4, meaning_bearing=1, by_source_analyst=1, by_source_spi=0, by_source_pads=0,
-                     structure=1, llm=1, positional=1)
+def test_rtl_metric_counts_by_declaration_tag():
+    m = RN.classify(RTL)
+    assert m == dict(total=6, meaning_bearing=2, by_source_analyst=1, by_source_board=0, by_source_spi=0, by_source_pads=1,
+                     structure=2, llm=1, positional=1)
 
 
-def test_rtl_names_avoid_collisions_and_keywords():
-    rows = [dict(anchor="ff_r5c5_A0", kind="cell", name="clk", source="spi", conf="inferred", detail="", alias="reg_r5c5[6]"),
-            dict(anchor="ff_r6c8_B1", kind="cell", name="begin", source="spi", conf="inferred", detail="", alias="reg_r6c8[7]")]
-    rename, _info, _ = RN.build(RTL, rows)
-    assert rename["spec_reg_r5c5_6"] == "clk_r5c5_A0" and rename["spec_reg_r6c8_7"] == "begin_r6c8_B1"
+def test_analyst_replaces_board_net_name_and_records_it():
+    L, reg, stage = lift(5, 5)
+    L.net_names["n10"] = ("TRIG_MODE_HF_q", "fpga_nets_tsv")
+    L.net_names["n99"] = ("XTAL_IN", "pins_tsv")
+    props = [N.Proposal("net", "n10", "TRIG_FORCE_q", "analyst"), N.Proposal("net", "n10", "SPI_NAME", "spi"),
+             N.Proposal("net", "n99", "NEW", "analyst"), N.Proposal("net", "n20", "STRUCT", "structure")]
+    final = {p.target: p for p in N.resolve(L, props)}
+    assert final["n10"].name == "TRIG_FORCE_q" and final["n10"].replaced == "board TRIG_MODE_HF_q"   # spi proposal never ranked above the board name
+    assert "n99" not in final and final["n20"].name == "STRUCT"      # pad name never replaced
+
+
+def test_naming_llm_is_comment_only_and_prefix_rules():
+    import naming
+    rows = {"net_names": [("n1", "TRIG_FORCE_q", "d | replaced spi A", "inferred", "name_cones:analyst"),
+                          ("n2", "guess_q", "x", "speculative", "name_cones:llm"),
+                          ("n3", "clk_est", None, "estimate", "auto_spatial"),
+                          ("n4", "XTAL", None, "confirmed", "pins_tsv")],
+            "name_anchors": [("c1", "analyst"), ("c2", "llm")],
+            "cell_names": [("c1", "TRIG_FORCE", "d", "inferred"), ("c2", "guess", "x", "speculative"),
+                           ("c3", "reg_r1c1[0]", None, "speculative")]}
+    q = lambda sql: next(v for k, v in rows.items() if k in sql.split("FROM")[1])   # noqa: E731
+    n = naming.load(q)
+    assert n.net_ident == {"n1": "TRIG_FORCE_q", "n3": "spec_clk_est", "n4": "XTAL"}
+    assert n.cell_ident == {"c1": "TRIG_FORCE", "c3": "spec_reg_r1c1[0]"}
+    assert n.cell_note["c2"].startswith("[llm] guess") and n.net_note["n1"] == "[analyst] d | replaced spi A"

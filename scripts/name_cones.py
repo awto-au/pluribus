@@ -3,7 +3,9 @@
 
   python3.15t scripts/name_cones.py --bitstream V07 [--board boards/<b>] [--out-dir tmp/stage/V07] [--llm [--llm-model M]]
 
-Sources, strongest first (a stronger source wins a target; board-supplied names are never replaced):
+Priority (ONE place, resolve()): analyst > board TSV (pins/nets) > spi > pads > structure > llm.  Only analyst replaces a
+board net name (never a pad name); the replaced name goes into the detail.  llm names are comment-only downstream.
+Sources:
   spi        spi_registers.bit_fields[].expect: ff_level/level/reset_when FFs -> <REG>_<FIELD>[_<bit>]; CE LUT -> <REG>_WR_EN
   pads       pad_map labels propagated through BUF LUTs, capture FFs, ODDR D0/D1/RST, output drivers
   structure  CDC synchroniser stages, shift chains, CCU2 counters, EBR buses
@@ -32,7 +34,7 @@ sys.path.insert(0, str(REPO))
 log = logging.getLogger("name_cones")
 
 BOARD_SOURCES = ("pins_tsv", "fpga_nets_tsv")        # never replaced
-PRIORITY = {"analyst": 100, "spi": 90, "pads": 80, "structure": 60, "llm": 40}
+PRIORITY = {"analyst": 100, "spi": 90, "pads": 80, "structure": 60, "llm": 40}   # board TSV = 95 (resolve)
 CONF = {"analyst": "inferred", "spi": "inferred", "pads": "inferred", "structure": "inferred", "llm": "speculative"}
 OLLAMA = "http://localhost:11434"
 # Per-call limit: cold model load measured 92 s (gpt-oss:20b, 2026-12-16), warm replies are far shorter; x1.6 of cold.
@@ -72,6 +74,7 @@ class Proposal:
     source: str          # analyst | spi | pads | structure | llm
     detail: str = ""
     alias: str = ""      # lift-time positional name this replaced (set by apply_names)
+    replaced: str = ""   # lower-priority names this one outranked ("spi X; board Y"), kept in the declaration comment
 
 
 @dataclass
@@ -123,6 +126,9 @@ class Lift:
 
     def is_board(self, net):
         return self.net_names.get(net, ("", ""))[1] in BOARD_SOURCES
+
+    def is_pad_bound(self, net):
+        return self.net_names.get(net, ("", ""))[1] == "pins_tsv"
 
     def is_auto(self, net):
         nm = self.net_names.get(net)
@@ -224,10 +230,10 @@ def collect_analyst(lift, rows):
         if r["kind"] == "cell":
             props.append(Proposal("cell", r["target"], r["name"], "analyst", det))
             q = lift.ffs[r["target"]]["q"]
-            if q and not lift.is_board(q):
+            if q and not lift.is_pad_bound(q):
                 props.append(Proposal("net", q, r["name"] + "_q", "analyst", det))
-        elif lift.is_board(r["target"]):
-            r["note"] = f"net keeps its board name {lift.net_names[r['target']][0]!r}; description recorded here only"
+        elif lift.is_pad_bound(r["target"]):
+            r["note"] = f"net keeps its pad name {lift.net_names[r['target']][0]!r}; description recorded here only"
         else:
             props.append(Proposal("net", r["target"], r["name"], "analyst", det))
     return props, report
@@ -472,15 +478,23 @@ def collect_llm(lift, claimed, cache_path, run_llm, model):
 # ── resolution ──────────────────────────────────────────────────────────────
 
 def resolve(lift, props):
-    """Pick one proposal per target (priority, then first), unique names, skip board-named nets."""
-    best = {}
+    """One proposal per target: analyst > board TSV > spi > pads > structure > llm (PRIORITY; board = rank 95).
+
+    Only analyst outranks a board net name (never a pad name).  Outranked names are kept in Proposal.replaced.
+    """
+    by_key = defaultdict(list)
     for p in props:
-        if p.kind == "net" and lift.is_board(p.target):
+        if p.kind == "net" and lift.is_board(p.target) and (p.source != "analyst" or lift.is_pad_bound(p.target)):
             continue
-        k = (p.kind, p.target)
-        if k not in best or PRIORITY[p.source] > PRIORITY[best[k].source]:
-            best[k] = p
-    used = {n for n, s in lift.net_names.values() if s in BOARD_SOURCES}
+        by_key[(p.kind, p.target)].append(p)
+    best, replaced = {}, {}
+    for k, ps in by_key.items():
+        best[k] = max(ps, key=lambda q: PRIORITY[q.source])
+        rep = [f"{q.source} {q.name}" for q in ps if q is not best[k] and q.source != "llm" and q.name != best[k].name]
+        if k[0] == "net" and lift.is_board(k[1]):
+            rep.append(f"board {lift.net_names[k[1]][0]}")
+        replaced[k] = "; ".join(dict.fromkeys(rep))
+    used = {n for t, (n, s) in lift.net_names.items() if s in BOARD_SOURCES and not (("net", t) in best and best[("net", t)].source == "analyst")}
     used |= {ident(p["label"]) for p in lift.pads if p.get("label")}
     out = []
     for k in sorted(best, key=lambda k: (-PRIORITY[best[k].source], k)):
@@ -493,7 +507,7 @@ def resolve(lift, props):
         if name in used:
             continue
         used.add(name)
-        out.append(Proposal(p.kind, p.target, name, p.source, p.detail))
+        out.append(Proposal(p.kind, p.target, name, p.source, p.detail, replaced=replaced[k]))
     return out
 
 
@@ -592,6 +606,8 @@ def apply_names(conn, bs, lift, final, pins, wires):
     from sqlalchemy import text
     rows = []
     for p in final:
+        if p.replaced:
+            p.detail = f"{p.detail} | replaced {p.replaced}" if p.detail else f"replaced {p.replaced}"
         tbl, key = ("net_names", "net") if p.kind == "net" else ("cell_names", "cell")
         prev = conn.execute(text(f"select * from {tbl} where bitstream=:b and {key}=:t"), {"b": bs, "t": p.target}).mappings().first()
         prev_d = {k: v for k, v in dict(prev).items() if k not in ("id", "bitstream", key, "updated_at")} if prev else None
