@@ -46,6 +46,7 @@ SEED = [
     # not gate members: proof builds (registered in corpus_builds) and twins
     _g("eclkiso", "machxo2_eclkiso_specimens:main", out_flag=False, issue="#216"),
     _g("eclkiso2", "machxo2_eclkiso2_specimens:main", out_flag=False, issue="#216"),
+    _g("eclkiso3", "machxo2_eclkiso3_specimens:main", out_flag=False, issue="#216"),
     _g("iologic", "machxo2_iologic_specimens:main"),
     _g("twins/cell", "machxo2_cell_twins:main", kind="twin", issue="#232"),
     _g("twins/tie", "machxo2_tie_twins:main", kind="twin", issue="#232"),
