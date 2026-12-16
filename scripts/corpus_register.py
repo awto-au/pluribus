@@ -16,6 +16,7 @@ import argparse
 import datetime
 import hashlib
 import logging
+import os
 import re
 import sys
 import tomllib
@@ -167,6 +168,8 @@ def main():
     ap.add_argument("--root", default=None, help="alternative corpus tree (default corpus/<family>)")
     ap.add_argument("--data-repo", default=None, help="machxo2: checkout holding the (gitignored) corpus builds")
     args = ap.parse_args()
+    import dbtools                                  # one family->DB resolver (#231)
+    os.environ["PLURIBUS_SQLITE_PATH"] = dbtools.family_db(args.family)
     if args.family == "machxo2":
         register_machxo2(args.data_repo)
     else:
