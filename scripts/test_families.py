@@ -20,6 +20,7 @@ FAMILIES: dict[str, dict] = {
             "tests/test_spi_reg_check.py",
             "tests/test_lut_convention.py",
             "tests/test_vendor_keep_const.py",
+            "tests/test_board_release.py",
             "tests/test_native_trellis_threads.py",
         ],
         "script_prefixes": ("machxo2_",),
