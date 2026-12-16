@@ -1,0 +1,3 @@
+top = "top"
+purpose = "coverage PIO specimen: T input LVCMOS25 in bank VCCIO 2.5 (#204)"
+profile = "pio"

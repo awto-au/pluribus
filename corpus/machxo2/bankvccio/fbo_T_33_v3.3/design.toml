@@ -1,0 +1,3 @@
+top = "top"
+purpose = "coverage PIO specimen: T bank, all 7 plain pads fbo, LVCMOS33 @ 3.3 (#204)"
+profile = "pio"
