@@ -1,0 +1,3 @@
+top = "top"
+purpose = "coverage9 specimen: mixed secondary nets [('lsr', 'all'), ('lsr', 'ul'), ('clk', 'all'), ('lsr', 'lr')]"
+profile = "coverage9"

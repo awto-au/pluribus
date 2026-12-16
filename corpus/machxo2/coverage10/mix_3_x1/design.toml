@@ -1,0 +1,3 @@
+top = "top"
+purpose = "coverage10 specimen: behavioural ('i2c_bb', 'spi_m', 'uart_tx') x1"
+profile = "coverage10"

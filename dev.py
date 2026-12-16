@@ -313,6 +313,51 @@ def cmd_test_all(extra: list[str]) -> int:
     return bad[0] if bad else 0
 
 
+def _cli(group: str, extra: list[str]) -> int:
+    """Forward to scripts/pluribus_cli.py (the one front door for per-family tooling, #235)."""
+    argv = ["python3.15t", str(REPO / "scripts" / "pluribus_cli.py")]
+    fam = []
+    rest = list(extra)
+    if "--family" in rest:
+        i = rest.index("--family")
+        fam, rest = rest[i:i + 2], rest[:i] + rest[i + 2:]
+    argv += fam + [group] + rest
+    log("run: " + " ".join(argv))
+    rc = subprocess.call(argv, cwd=REPO)
+    log(f"rc={rc}: pluribus_cli {group}", "INFO" if rc == 0 else "ERROR")
+    return rc
+
+
+@command("specimen_sets registry, generators, Diamond builds", args="[--family F] list|seed|add NAME ...|gen SET|build SET", kind="action")
+def cmd_specimen(extra: list[str]) -> int:
+    return _cli("specimen", extra)
+
+
+@command("proof-kind registry (machxo2)", args="[--family F] list|rebuild|export", kind="action")
+def cmd_proof(extra: list[str]) -> int:
+    return _cli("proof", extra)
+
+
+@command("family Diamond-oracle gate (not the pre-commit `gate`)", args="[--family F] --tag T [--sets ...]", kind="action")
+def cmd_family_gate(extra: list[str]) -> int:
+    return _cli("gate", extra)
+
+
+@command("family gate report / diff", args="[--family F] [--run R] [--diff A B]", kind="action")
+def cmd_report(extra: list[str]) -> int:
+    return _cli("report", extra)
+
+
+@command("family DB: schema init, corpus registration", args="[--family F] init|register-corpus", kind="action")
+def cmd_db(extra: list[str]) -> int:
+    return _cli("db", extra)
+
+
+@command("TSV text copy of the family DB (provenance-export/)", args="[--family F]", kind="action")
+def cmd_export(extra: list[str]) -> int:
+    return _cli("export", extra)
+
+
 @command("fail-fast pre-commit gate: " + " + ".join(GATE), kind="aggregate")
 def cmd_gate(_extra: list[str]) -> int:
     for name in GATE:

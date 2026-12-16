@@ -1,0 +1,3 @@
+top = "top"
+purpose = "coverage11 specimen: 3 clock sources ['p1', 'gc0', 'dv0']; 2 EBR on clock"
+profile = "coverage11"

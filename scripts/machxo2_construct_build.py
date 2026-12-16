@@ -105,6 +105,9 @@ def first_errors(d, n=3):
 
 def run_flow(d, env):
     """diamondc with a stall guard (no new log bytes for 60 s) and a backstop."""
+    sys.path.insert(0, str(REPO))
+    import dbtools
+    dbtools.refuse_worktree_corpus(d)      # outputs are gitignored: a worktree build is lost on cleanup (#235)
     logp = os.path.join(d, "diamond.log")
     t0 = time.monotonic()
     with open(logp, "w") as fh:

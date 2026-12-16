@@ -4,8 +4,7 @@
     python3.15t scripts/machxo2_gate.py --tag base [--workers 4] [--sets old constructs coverage globals]
     python3.15t scripts/machxo2_gate.py --diff base after    # SQL over two recorded runs
 
-Sets: old = diamond-fuzz (2779), constructs, coverage, globals (multi-clock / secondary-control designs),
-coverage2 (scripts/machxo2_coverage_specimens.py: corners, H06/V06 spans, edge stubs, IOLOGIC).
+Sets = the gate members of the family DB's specimen_sets table (./dev.py specimen list; #235).
 The record is the family DB (gate_runs / gate_results / gate_verdicts, #234); tmp/ocmp/<tag>/ is a disposable cache.
 A --sets subset is recorded params.scope='partial' and skips done-criteria evaluation. Report and run diff:
 scripts/machxo2_report.py. Headline counts every non-MATCH as a fault; proven-absent verdicts are separate columns.
@@ -22,27 +21,21 @@ import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, REPO)
 import machxo2_oracle_fields as XF  # noqa: E402
-DIRS = {
-    "old": ("diamond-fuzz/targets", "corpus/machxo2/diamond-fuzz"),
-    "constructs": ("corpus/machxo2/constructs",) * 2,
-    "coverage": ("corpus/machxo2/coverage",) * 2,
-    "globals": ("corpus/machxo2/globals",) * 2,
-    "coverage2": ("corpus/machxo2/coverage2",) * 2,
-    "coverage3": ("corpus/machxo2/coverage3",) * 2,
-    "globals2": ("corpus/machxo2/globals2",) * 2,
-    "coverage4": ("corpus/machxo2/coverage4",) * 2,
-    "coverage5": ("corpus/machxo2/coverage5",) * 2,
-    "coverage6": ("corpus/machxo2/coverage6",) * 2,
-    "coverage7": ("corpus/machxo2/coverage7",) * 2,
-    "coverage8": ("corpus/machxo2/coverage8",) * 2,
-    "bankvccio": ("corpus/machxo2/bankvccio",) * 2,
-    "coverage9": ("corpus/machxo2/coverage9",) * 2,
-    "coverage10": ("corpus/machxo2/coverage10",) * 2,
-    "coverage11": ("corpus/machxo2/coverage11",) * 2,
-    "wre1": ("corpus/machxo2/wre1",) * 2,
-    "efbpad1": ("corpus/machxo2/efbpad1",) * 2,
-}
+
+_DIRS = None
+
+
+def dirs():
+    """{set: (targets_dir, corpus_dir)} of the gate members, in gate order: the family DB's specimen_sets table (#235)."""
+    global _DIRS
+    if _DIRS is None:
+        from provenance import specimen_sets as SP
+        _DIRS = SP.load_gate_dirs("machxo2")
+    return _DIRS
+
+
 DEVICE = "LCMXO2-1200"
 
 
@@ -94,7 +87,7 @@ def design_rows(cj):
 def set_rows(root, name, summary):
     """Per-design verdict rows of one set (corpus/machxo2/<set>/*/compare.json written by the compare run)."""
     from concurrent.futures import ThreadPoolExecutor
-    out_dir = os.path.join(root, DIRS[name][1])
+    out_dir = os.path.join(root, dirs()[name][1])
     failed = {t for t, _ in summary["failed"]}
     names = sorted(d for d in os.listdir(out_dir) if os.path.exists(os.path.join(out_dir, d, "compare.json")) and d not in failed)
 
@@ -142,8 +135,8 @@ def coverage_lines(sets=None, root=REPO):
     import machxo2_oracle_coverage as C
     db = C.restrict(C.load_db(os.path.join(REPO, "device-db", "MachXO2")), DEVICE)
     cfgs = []
-    for n in sets or DIRS:
-        cfgs += glob.glob(os.path.join(root, DIRS[n][1], "*", "decoded.config"))
+    for n in sets or dirs():
+        cfgs += glob.glob(os.path.join(root, dirs()[n][1], "*", "decoded.config"))
     if not cfgs:
         return ["  COVERAGE    no decoded.config found: untested"]
     used, _ = C.exercised(cfgs, db)
@@ -160,7 +153,7 @@ def coverage_lines(sets=None, root=REPO):
 
 def record(tag, root, per_set, summaries, partial):
     """Write this run (gate_runs, per-set gate_results, per-design gate_verdicts) to the machxo2 family DB
-    (dbtools.family_db). The sets must be declared corpus members; ensure_member adds a new DIRS set on its first run."""
+    (dbtools.family_db). The sets must be declared corpus members; ensure_member adds a new set on its first run."""
     sys.path.insert(0, REPO)
     import dbtools
     os.environ["PLURIBUS_SQLITE_PATH"] = dbtools.family_db("machxo2")
@@ -173,7 +166,7 @@ def record(tag, root, per_set, summaries, partial):
     with db.engine().begin() as conn:
         E.ensure_family(conn, "machxo2")
         for n in per_set:
-            rel = DIRS[n][1]
+            rel = dirs()[n][1]
             C.ensure_member(conn, "machxo2", n, "oracle-build", E.git_head(REPO), device=DEVICE, source_ref=rel,
                             gate_script="scripts/machxo2_gate.py", required=True,
                             expected={"headline": 100, "wrong": 0,
@@ -187,7 +180,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--tag")
     ap.add_argument("--workers", type=int, default=4)
-    ap.add_argument("--sets", nargs="*", default=list(DIRS))
+    ap.add_argument("--sets", nargs="*", default=list(dirs()))
     ap.add_argument("--old-targets", help="dir holding the old fuzz targets' impl1/*.bit (untracked; "
                     "a worktree lacks them: point at the main checkout)")
     ap.add_argument("--corpus-root", default=REPO,
@@ -204,12 +197,12 @@ def main():
     if not a.tag:
         ap.error("--tag is required for a run")
     root = os.path.abspath(a.corpus_root)
-    partial = set(a.sets) != set(DIRS)     # a subset never evaluates the done criterion
+    partial = set(a.sets) != set(dirs())     # a subset never evaluates the done criterion
     od = os.path.join(REPO, "tmp", "ocmp", a.tag)     # disposable cache of the set summaries, not the record
     os.makedirs(od, exist_ok=True)
     per_set, summaries = {}, {}
     for n in a.sets:
-        tdir, out = DIRS[n]
+        tdir, out = dirs()[n]
         if n == "old" and a.old_targets:
             tdir = a.old_targets
         cmd = [sys.executable, os.path.join(REPO, "scripts", "machxo2_oracle_compare.py"),

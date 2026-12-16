@@ -1,0 +1,20 @@
+module top (clk, d0, d1, d2, d3, rst, oa0, oa1, oa2, oa3, ob0, ob1, ob2, ob3);
+  input clk, d0, d1, d2, d3, rst;
+  output oa0, oa1, oa2, oa3, ob0, ob1, ob2, ob3;
+  wire m0a, m0b;
+  IDDRXE u0 (.D(d0), .SCLK(clk), .RST(rst), .Q0(m0a), .Q1(m0b));
+  FD1S3AX #(.GSR("DISABLED")) fa0 (.D(m0a), .CK(clk), .Q(oa0));
+  FD1S3AX #(.GSR("DISABLED")) fb0 (.D(m0b), .CK(clk), .Q(ob0));
+  wire m1a, m1b;
+  IDDRXE u1 (.D(d1), .SCLK(clk), .RST(rst), .Q0(m1a), .Q1(m1b));
+  FD1S3AX #(.GSR("DISABLED")) fa1 (.D(m1a), .CK(clk), .Q(oa1));
+  FD1S3AX #(.GSR("DISABLED")) fb1 (.D(m1b), .CK(clk), .Q(ob1));
+  wire m2a, m2b;
+  IDDRXE u2 (.D(d2), .SCLK(clk), .RST(rst), .Q0(m2a), .Q1(m2b));
+  FD1S3AX #(.GSR("DISABLED")) fa2 (.D(m2a), .CK(clk), .Q(oa2));
+  FD1S3AX #(.GSR("DISABLED")) fb2 (.D(m2b), .CK(clk), .Q(ob2));
+  wire m3a, m3b;
+  IDDRXE u3 (.D(d3), .SCLK(clk), .RST(rst), .Q0(m3a), .Q1(m3b));
+  FD1S3AX #(.GSR("DISABLED")) fa3 (.D(m3a), .CK(clk), .Q(oa3));
+  FD1S3AX #(.GSR("DISABLED")) fb3 (.D(m3b), .CK(clk), .Q(ob3));
+endmodule

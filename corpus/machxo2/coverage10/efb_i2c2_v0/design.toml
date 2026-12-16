@@ -1,0 +1,3 @@
+top = "top"
+purpose = "coverage10 specimen: EFB ('i2c2',) variant 0, wishbone / PLL / TC / UFM pins fabric-driven"
+profile = "coverage10"

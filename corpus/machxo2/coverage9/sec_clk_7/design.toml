@@ -1,0 +1,3 @@
+top = "top"
+purpose = "coverage9 specimen: 4 secondary clk nets in ['ll', 'all', 'all', 'ul']"
+profile = "coverage9"

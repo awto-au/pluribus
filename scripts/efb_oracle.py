@@ -233,6 +233,9 @@ def run_diamond(d, log, need_bit=True):
 def _run_diamond(d, log, need_bit=True):
     """diamondc run.tcl in d.  Returns (ok, elapsed_s, detail)."""
     import time
+    sys.path.insert(0, str(REPO))
+    import dbtools
+    dbtools.refuse_worktree_corpus(d)      # outputs are gitignored: a worktree build is lost on cleanup (#235)
     exe, env = diamond_env()
     # Vendor synthesis must see simulation-only constant ties as undriven (verilog.py emit_wires, #208)
     fv = d / "fuzz.v"

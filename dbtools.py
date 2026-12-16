@@ -50,6 +50,19 @@ def family_db(family, corpus=None, create=False):
     return p
 
 
+def refuse_worktree_corpus(path):
+    """Die when `path` is inside a worktree's own corpus/: Diamond outputs are gitignored and are lost when the
+    worktree is removed (#216, #235). Builds go to <main checkout>/corpus, as family_db() does for databases."""
+    here = os.path.realpath(REPO)
+    if here == os.path.realpath(MAIN):
+        return path
+    p = os.path.realpath(path)
+    if p == os.path.join(here, "corpus") or p.startswith(os.path.join(here, "corpus") + os.sep):
+        db.die(f"refusing a Diamond build in a worktree's corpus/ ({path}); build into {os.path.join(MAIN, 'corpus')} "
+               f"(pass the main checkout's path, e.g. --dir {os.path.join(MAIN, 'corpus/machxo2/<set>')})")
+    return path
+
+
 def alias_of(path):
     """databases/cycloneiv/gx150.db -> cycloneiv_gx150; a bare file -> its stem."""
     rel = os.path.relpath(os.path.abspath(path), DB_DIR)

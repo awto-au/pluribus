@@ -1,0 +1,3 @@
+top = "top"
+purpose = "coverage8 specimen: EHXPLLJ outputs ['CLKOP', 'CLKOS', 'CLKOS2'] into regions ['ul', 'lr', 'ur']"
+profile = "coverage8"

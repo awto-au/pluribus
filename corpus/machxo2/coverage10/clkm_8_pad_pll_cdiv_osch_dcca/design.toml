@@ -1,0 +1,3 @@
+top = "top"
+purpose = "coverage10 specimen: clock sources ['dcc', 'osc', 'dv0', 'gc1', 'p0', 'p3', 'dx0', 'gc0'] uses mixed (clock/CE/LSR/data)"
+profile = "coverage10"

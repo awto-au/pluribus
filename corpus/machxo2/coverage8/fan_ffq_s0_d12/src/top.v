@@ -1,0 +1,24 @@
+module top (clk, a, b, c, d, e, f, g, o0, o1, o2, o3);
+  input clk, a, b, c, d, e, f, g;
+  output o0, o1, o2, o3;
+  wire sig;
+  wire sd;
+  LUT4 #(.init(16'h6996)) u_a (.A(a), .B(b), .C(c), .D(d), .Z(sd));
+  FD1S3AX #(.GSR("DISABLED")) u_s (.D(sd), .CK(clk), .Q(sig));
+  wire q0, dd0;
+  assign dd0 = sig ^ a;
+  FD1S3AX #(.GSR("DISABLED")) f0 (.D(dd0), .CK(clk), .Q(q0));
+  wire q1, dd1;
+  assign dd1 = sig ^ q0;
+  FD1S3AX #(.GSR("DISABLED")) f1 (.D(dd1), .CK(clk), .Q(q1));
+  wire q2, dd2;
+  assign dd2 = sig ^ q1;
+  FD1S3AX #(.GSR("DISABLED")) f2 (.D(dd2), .CK(clk), .Q(q2));
+  wire q3, dd3;
+  assign dd3 = sig ^ q2;
+  FD1S3AX #(.GSR("DISABLED")) f3 (.D(dd3), .CK(clk), .Q(q3));
+  assign o0 = q0;
+  assign o1 = q1;
+  assign o2 = q2;
+  assign o3 = q3;
+endmodule

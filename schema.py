@@ -1271,6 +1271,26 @@ corpus_members = Table("corpus_members", metadata,
     UniqueConstraint("family", "name"),
 )
 
+# Registry of specimen / twin / fuzz sets (#235): where each set's design sources come from and whether the gate scores it.
+# The gate set list (scripts/machxo2_gate.py) is read from here (gate_member), not from a code constant.
+specimen_sets = Table("specimen_sets", metadata,
+    Column("id",            Integer, primary_key=True, autoincrement=True),
+    Column("family",        Text, ForeignKey("families.id"), nullable=False),
+    Column("name",          Text, nullable=False),     # gate member name: old | coverage2 | eclkiso | twins/cell
+    Column("kind",          Text, nullable=False),     # specimen | fuzz | twin
+    Column("device",        Text),
+    Column("generator",     Text),                     # "<module>:<function>" under scripts/; NULL = no generator (old fuzz targets)
+    Column("params",        JSON),                     # generator argv extras; {"out_flag": false} = generator has no --out
+    Column("seed",          Text),                     # generator seed when it takes one
+    Column("targets_dir",   Text, nullable=False),     # repo-relative: design sources the compare reads
+    Column("corpus_dir",    Text, nullable=False),     # repo-relative: Diamond outputs (main checkout only)
+    Column("gate_member",   Boolean, nullable=False, server_default="0"),
+    Column("gate_order",    Integer),                  # position in the gate run (gate members only)
+    Column("issue",         Text),
+    Column("commit",        Text),                     # commit that registered the row
+    UniqueConstraint("family", "name"),
+)
+
 gate_runs = Table("gate_runs", metadata,
     Column("id",            Integer, primary_key=True, autoincrement=True),
     Column("family",        Text, ForeignKey("families.id"), nullable=False),

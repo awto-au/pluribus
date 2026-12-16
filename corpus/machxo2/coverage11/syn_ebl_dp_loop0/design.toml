@@ -1,0 +1,4 @@
+top = "top"
+purpose = "coverage11 specimen: dp x1 at EBR cols [7]: DO fed to inputs of itself"
+profile = "coverage11"
+synth = "synplify"

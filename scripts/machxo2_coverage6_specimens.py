@@ -19,6 +19,7 @@ import sys
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import machxo2_coverage_specimens as CS  # noqa: E402
+import machxo2_specimen_common as SC  # noqa: E402
 
 LOG = os.path.join(REPO, "tmp", "logs", "machxo2_coverage6_specimens.log")
 BOTTOM = {"A": ["29", "34", "36", "38", "40", "42", "48"],   # bottom pads by PIO letter (TQFP100, iodb.json)
@@ -36,13 +37,7 @@ def lpf(items, clk="88"):
 
 
 def write(out, name, v, lp, note):
-    d = os.path.join(out, name)
-    os.makedirs(os.path.join(d, "src"), exist_ok=True)
-    open(os.path.join(d, "src", "top.v"), "w").write(v)
-    open(os.path.join(d, "placement.lpf"), "w").write("\n".join(lp) + "\n")
-    open(os.path.join(d, "design.toml"), "w").write(
-        f'top = "top"\npurpose = "coverage6 specimen: {note} (#204)"\nprofile = "coverage6"\n')
-    return name
+    return SC.write(out, name, v, lp, f"coverage6 specimen: {note} (#204)", "coverage6")
 
 
 # ---- DQSDLL --------------------------------------------------------------------------------------

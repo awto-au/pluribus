@@ -1,0 +1,3 @@
+top = "top"
+purpose = "coverage10 specimen: behavioural ('spi_m', 'fifo', 'crc16') x1"
+profile = "coverage10"

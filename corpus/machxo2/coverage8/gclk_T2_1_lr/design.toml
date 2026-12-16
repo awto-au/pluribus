@@ -1,0 +1,3 @@
+top = "top"
+purpose = "coverage8 specimen: PCLKT2_1 (pad 38) clocking a chain in lr"
+profile = "coverage8"

@@ -13,7 +13,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "scripts"))
-MAIN = Path("/mnt/2tb/git/pluribus")      # checkout holding the gitignored corpus builds
+import dbtools  # noqa: E402
+MAIN = Path(dbtools.MAIN)      # main checkout (git common dir): holds the gitignored corpus builds
 TWINS = REPO / "corpus" / "machxo2" / "twins"
 FAMILY, DEVICE = "machxo2", "LCMXO2-1200"
 TOOL = "Diamond 3.14"
@@ -50,6 +51,8 @@ def identity(bit_a, bit_b):
 
 
 def engine_conn():
+    import dbtools
+    os.environ.setdefault("PLURIBUS_SQLITE_PATH", dbtools.family_db(FAMILY))
     import db
     return db.engine().begin()
 

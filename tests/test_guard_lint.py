@@ -29,7 +29,6 @@ ALLOW = {
     ("machxo2_construct_build.py", "run_flow"): "own log-growth stall + backstop guard",
     ("verify_common.py", "probe"): "cancellable yosys sat probe: Popen handle is tracked and killed on cancel",
     ("cyclonev_clock_tree_extract.py", "main"): "version-control query only, no EDA tool",
-    ("carve_classify_flow.py", "peek"): "curl range fetch, no EDA tool",
     ("fuzz_lec.py", "run_candidate"): "runs verilog.py (python) only; the yosys call is guarded",
     ("run_pipeline.py", "main"): "runs pluribus python stages only",
     ("sim_no_ip.py", "main"): "runs verilog.py (python) only; iverilog is guarded",

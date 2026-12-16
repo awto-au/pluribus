@@ -11,7 +11,9 @@ Log:   tmp/logs/machxo2_pio_bank_diff.log
 import argparse, hashlib, json, os, re, sys
 from collections import defaultdict
 REPO = os.environ.get("PLURIBUS_REPO") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-MAIN = os.environ.get("PLURIBUS_DATA") or "/mnt/2tb/git/pluribus"
+sys.path.insert(0, REPO)
+import dbtools  # noqa: E402
+MAIN = dbtools.MAIN
 ROOTS = [os.path.join(MAIN, "diamond-fuzz", "targets"), os.path.join(MAIN, "corpus", "machxo2", "coverage5")]
 
 

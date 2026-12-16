@@ -22,7 +22,9 @@ from datetime import datetime
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-DB = REPO / "databases/cycloneiv/gx150.db"
+sys.path.insert(0, str(REPO))
+import dbtools  # noqa: E402
+DB = Path(dbtools.family_db("cycloneiv"))
 LEDGER = REPO / "docs/progress-history.jsonl"
 COVER = REPO / "docs/coverage-history.jsonl"
 OUT = REPO / "reports/coverage.html"

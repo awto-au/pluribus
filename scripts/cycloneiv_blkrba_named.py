@@ -28,6 +28,7 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "scripts"))
 sys.path.insert(0, str(REPO))
 import cycloneiv_geom as cg  # noqa: E402
+import dbtools  # noqa: E402
 from provenance import evidence_io as eio  # noqa: E402
 
 log = logging.getLogger("cycloneiv_blkrba_named")
@@ -105,7 +106,7 @@ def main():
     res["lab_cells"] = {k: [list(tile_xy(geom, *c)) for c in cl] for k, cl in lab_cells.items()}
 
     # measured ctrl diffs from the DB
-    con = sqlite3.connect(REPO / "databases/cycloneiv/gx150.db")
+    con = sqlite3.connect(dbtools.family_db("cycloneiv"))
     tot = collections.Counter()
     named_hits = collections.Counter()
     per = {}

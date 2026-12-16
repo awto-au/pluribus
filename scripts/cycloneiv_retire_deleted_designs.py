@@ -29,7 +29,9 @@ def repo():
 
 REPO = repo()
 LOG = REPO / "tmp/logs/cycloneiv_retire_deleted_designs.log"
-DB = Path(os.environ.get("PLURIBUS_SQLITE_PATH") or REPO / "databases/cycloneiv/gx150.db")
+sys.path.insert(0, str(REPO))
+import dbtools  # noqa: E402
+DB = Path(dbtools.family_db("cycloneiv"))
 CORPUS = REPO / "corpus/cycloneiv"
 
 

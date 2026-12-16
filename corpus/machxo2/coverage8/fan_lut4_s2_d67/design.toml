@@ -1,0 +1,3 @@
+top = "top"
+purpose = "coverage8 specimen: lut4 at R3C4 fanning out to 4 FFs at distances (6, 7)"
+profile = "coverage8"

@@ -28,7 +28,8 @@ import machxo2_twin_common as TC  # noqa: E402
 os.environ.setdefault("TRELLIS_DBROOT", toolchain.trellis_dbroot())
 
 LOG = REPO / "tmp" / "logs" / "machxo2_cell_twins.log"
-MAIN = Path("/mnt/2tb/git/pluribus")
+import dbtools  # noqa: E402
+MAIN = Path(dbtools.MAIN)
 # name: (source dir, rtl path inside it, bit path inside it)
 SPECS = {
     "old_dcca": (MAIN / "diamond-fuzz/targets/dcca", "fuzz.v", "impl1/fuzz_impl1.bit"),
