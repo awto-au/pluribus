@@ -1,0 +1,140 @@
+"""MachXO2 RTL raising (lifters/machxo2_rtl.py, scripts/machxo2_simplify.py; #245 track 2)."""
+import random
+import shutil
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO))
+sys.path.insert(0, str(REPO / "scripts"))
+from lifters import machxo2_rtl as m  # noqa: E402
+
+
+def _roundtrip(tt, k):
+    names = [f"v{i}" for i in range(k)]
+    ex = m.render(tt, names).s
+    leaves, tt2 = m.parse_expr(ex, {}, {})
+    # evaluate parsed tt back over the original variable order
+    got = 0
+    for a in range(1 << k):
+        idx = 0
+        for i, lf in enumerate(leaves):
+            idx |= ((a >> int(lf[1:])) & 1) << i
+        got |= ((tt2 >> idx) & 1) << a
+    return ex, got
+
+
+@pytest.mark.parametrize("k", [1, 2, 3, 4])
+def test_render_exhaustive_or_random(k):
+    rng = random.Random(k)
+    space = range(1 << (1 << k)) if k <= 3 else (rng.getrandbits(16) for _ in range(3000))
+    for tt in space:
+        ex, got = _roundtrip(tt, k)
+        assert got == tt, (tt, ex)
+
+
+def test_render_known_forms():
+    assert m.render(0b1000, ["a", "b"]).s in ("a & b", "b & a")
+    assert "?" in m.render(0b11001010, ["a", "b", "s"]).s          # 2:1 mux
+    assert m.render(0b0110, ["a", "b"]).s in ("a ^ b", "b ^ a")
+
+
+def _ccu_model(init, a, b, c, d, cin):
+    prop = (init >> (a | b << 1 | c << 2 | d << 3)) & 1
+    gen = 1 ^ ((init >> (12 | a | b << 1)) & 1)
+    return prop ^ cin, (cin if prop else gen)
+
+
+def test_ccu2_half_is_full_adder_for_any_init():
+    rng = random.Random(7)
+    for _ in range(300):
+        init = rng.getrandbits(16)
+        pins = {"A0": "pa", "B0": "pb", "C0": "pc", "D0": "pd"}
+        x, y = m.classify_half(init, "NO", pins, "0")
+        for a in range(32):
+            va = {"pa": a & 1, "pb": a >> 1 & 1, "pc": a >> 2 & 1, "pd": a >> 3 & 1}
+            cin = a >> 4 & 1
+
+            def sv(sg):
+                if sg[0] == "c":
+                    return sg[1]
+                if sg[0] == "n":
+                    return va[sg[1]] ^ sg[2]
+                leaves, tt = m.parse_expr(sg[1], {}, {})
+                return (tt >> sum(va[l] << i for i, l in enumerate(leaves))) & 1
+            xs, ys = sv(x), sv(y)
+            s, co = _ccu_model(init, va["pa"], va["pb"], va["pc"], va["pd"], cin)
+            assert s == xs ^ ys ^ cin
+            assert co == (xs & ys | xs & cin | ys & cin)
+
+
+NETLIST = """module aw2 (
+    input  wire clk,
+    input  wire rst,
+    input  wire en,
+    input  wire a,
+    input  wire b,
+    output wire y,
+    output wire z,
+    output wire gt
+);
+    wire NC = 1'b0;
+    wire n1, n2, n3, n4, n5, c0, c1, c2, s1, s2, s3, s4, q_alias;
+    reg r0 = 1'b0;
+    reg r1 = 1'b0;
+    reg r2 = 1'b0;
+    reg r3 = 1'b0;
+    reg sh0 = 1'b0;
+    reg sh1 = 1'b0;
+    reg sh2 = 1'b0;
+    reg ra = 1'b0;
+    reg rb = 1'b0;
+    localparam [15:0] _lut_a = 16'b1110111011101110;
+    assign n1 = _lut_a[{NC, NC, a, b}];
+    assign n2 = (a ? n1 : b);
+    assign n3 = ~(n1 & n2);
+    assign q_alias = r0;
+    assign y = n3;
+    assign z = sh2 ^ q_alias;
+    CCU2D #(.INIT0(16'b1111000000000000), .INIT1(16'b0000010101010101), .INJECT1_0("NO"), .INJECT1_1("NO")) ccu2_a (.CIN(1'b0), .A0(1'b0), .B0(1'b0), .C0(1'b0), .D0(1'b0), .A1(r0), .B1(1'b0), .C1(1'b0), .D1(1'b0), .S1(s1), .COUT(c0));
+    CCU2D #(.INIT0(16'b1111101010101010), .INIT1(16'b1111101010101010), .INJECT1_0("NO"), .INJECT1_1("NO")) ccu2_b (.CIN(c0), .A0(r1), .B0(1'b0), .C0(1'b0), .D0(1'b0), .A1(r2), .B1(1'b0), .C1(1'b0), .D1(1'b0), .S0(s2), .S1(s3), .COUT(c1));
+    CCU2D #(.INIT0(16'b0101100110011001), .INIT1(16'b0101100110011001), .INJECT1_0("NO"), .INJECT1_1("NO")) ccu2_c (.CIN(1'b1), .A0(ra), .B0(rb), .C0(1'b0), .D0(1'b0), .A1(r3), .B1(a), .C1(1'b0), .D1(1'b0), .S0(s4), .S1(), .COUT(c2));
+    assign gt = c2;
+    // 4 FFs
+    always @(posedge clk) begin
+        if (rst) r0 <= 1'b0;
+        else if (en) r0 <= s1;
+        if (rst) r1 <= 1'b0;
+        else if (en) r1 <= s2;
+        if (rst) r2 <= 1'b0;
+        else if (en) r2 <= s3;
+    end
+    always @(posedge clk) begin
+        sh0 <= n3;
+        sh1 <= sh0;
+        sh2 <= sh1;
+        r3 <= s4;
+        ra <= n2;
+        rb <= a;
+    end
+endmodule
+"""
+
+
+def test_end_to_end_equivalence_on_synthetic_netlist(tmp_path):
+    if shutil.which("yosys") is None:
+        pytest.skip("yosys not installed")
+    import machxo2_simplify as ms
+    body, st, chains = m.emit(NETLIST)
+    assert st["shift_regs"] == 1
+    assert st["counters"] == 1
+    assert any(c.kind in ("compare", "sub") for c in chains) or st["chains"] >= 2
+    assert "localparam" not in body
+    eq = ms.check_equiv(NETLIST, body, tmp_path, "t_equiv")
+    assert eq["all_proven"], eq
+    # negative control: a mutated copy must be rejected
+    bad = body.replace("assign y =", "assign y = ~").replace("assign y = ~", "assign y = ~", 1)
+    ctl = ms.check_equiv(NETLIST, bad, tmp_path, "t_ctl")
+    assert not ctl["all_proven"]

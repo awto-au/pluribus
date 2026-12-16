@@ -1,0 +1,1224 @@
+"""MachXO2 RTL raising: structural lift (V07.v style) -> readable RTL (#245 track 2, plan step B.3).
+
+Input is the structural Verilog the lifter emits (LUT assigns, `always` FF blocks, CCU2D instances,
+hard-IP instances).  Output is the same module with:
+  - LUT4 INITs folded into minimised boolean / ?: expressions, single-fanout cones inlined
+  - Q-output aliases collapsed
+  - CCU2D chains recognised as adders / subtractors / incrementers / comparators
+  - FF groups with enable / sync reset, counters (`cnt <= cnt + 1`) and shift registers as vectors
+  - EBR / EFB / PLL / IO / DPRAM / ODDR instances copied verbatim
+Register and pad names are never changed, so a yosys name-matched equivalence check against the raw
+netlist is possible (scripts/machxo2_simplify.py).  No board constants.
+"""
+import re
+from dataclasses import dataclass, field
+from itertools import product
+
+AUTO_NAME = re.compile(
+    r"^(n\d+|lut_r\d+c\d+_\w+|ccu2_\w+|ofx\w*|GND\w*|"
+    r"spec_(reg|lut|and\d*|or\d*|xor\d*|mux|nand\d*|nor\d*|inv|buf)\w*)$")
+MAXK = 6          # max leaves of an inlined expression (truth table 64 bits)
+MAXLIT = 14       # max literal count of an inlined expression
+
+
+# ----------------------------------------------------------------------------------------------
+# truth tables: int over k vars, bit index = sum(v_i << i)
+
+def tt_eval(tt, assign):
+    return (tt >> assign) & 1
+
+
+def tt_cofactor(tt, k, i, val):
+    """Cofactor of tt (k vars) wrt var i = val; result has k-1 vars (var i removed)."""
+    out, n = 0, 0
+    for a in range(1 << k):
+        if (a >> i) & 1 == val:
+            lo = a & ((1 << i) - 1)
+            hi = a >> (i + 1)
+            out |= ((tt >> a) & 1) << (lo | (hi << i))
+            n += 1
+    return out
+
+
+def tt_depends(tt, k, i):
+    return tt_cofactor(tt, k, i, 0) != tt_cofactor(tt, k, i, 1)
+
+
+def tt_reduce(tt, leaves):
+    """Drop leaves the function does not depend on (and merge duplicate leaves)."""
+    leaves = list(leaves)
+    # merge duplicates
+    i = 0
+    while i < len(leaves):
+        j = i + 1
+        while j < len(leaves):
+            if leaves[j] == leaves[i]:
+                k = len(leaves)
+                new = 0
+                for a in range(1 << (k - 1)):
+                    b = a
+                    # expand: insert var j with value of var i
+                    lo = b & ((1 << j) - 1)
+                    hi = b >> j
+                    vi = (b >> i) & 1
+                    full = lo | (vi << j) | (hi << (j + 1))
+                    new |= ((tt >> full) & 1) << a
+                tt = new
+                del leaves[j]
+            else:
+                j += 1
+        i += 1
+    i = 0
+    while i < len(leaves):
+        if not tt_depends(tt, len(leaves), i):
+            tt = tt_cofactor(tt, len(leaves), i, 0)
+            del leaves[i]
+        else:
+            i += 1
+    return tt, leaves
+
+
+# ----------------------------------------------------------------------------------------------
+# minimal-expression rendering (SOP / POS via Quine-McCluskey, Shannon mux, XOR split)
+
+def _qm(minterms, k):
+    """Prime implicants (value, mask) of the on-set, then greedy cover; returns list of (value, mask)."""
+    if not minterms:
+        return []
+    cur = {(m, 0) for m in minterms}
+    primes = set()
+    while cur:
+        nxt, used = set(), set()
+        cl = sorted(cur)
+        for a in range(len(cl)):
+            for b in range(a + 1, len(cl)):
+                (v1, m1), (v2, m2) = cl[a], cl[b]
+                if m1 == m2:
+                    d = v1 ^ v2
+                    if d and d & (d - 1) == 0:
+                        nxt.add((v1 & ~d, m1 | d))
+                        used.add(cl[a])
+                        used.add(cl[b])
+        primes |= cur - used
+        cur = nxt
+    primes = sorted(primes)
+    cover = []
+    left = set(minterms)
+    cov = {p: {m for m in left if (m & ~p[1]) == p[0]} for p in primes}
+    # essential
+    for m in sorted(left):
+        ps = [p for p in primes if m in cov[p]]
+        if len(ps) == 1 and ps[0] not in cover:
+            cover.append(ps[0])
+    for p in cover:
+        left -= cov[p]
+    while left:
+        p = max(primes, key=lambda q: (len(cov[q] & left), -bin(q[1]).count("1")))
+        cover.append(p)
+        left -= cov[p]
+    return cover
+
+
+@dataclass(frozen=True)
+class Ex:
+    s: str          # text
+    cost: int       # literal count
+    prec: int       # 0 atom, 1 unary/prefix atom, 2 &, 3 ^, 4 |, 5 ?:
+
+    def wrap(self, limit):
+        return self.s if self.prec <= limit else f"({self.s})"
+
+
+def _lit(name, neg):
+    return Ex(("~" if neg else "") + name, 1, 1 if neg else 0)
+
+
+def _join(parts, op, prec):
+    if len(parts) == 1:
+        return parts[0]
+    lim = prec - 1
+    return Ex(f" {op} ".join(p.wrap(lim if op != "^" else prec) for p in parts),
+              sum(p.cost for p in parts), prec)
+
+
+def _sop(tt, k, names, neg_out=False):
+    mins = [a for a in range(1 << k) if (tt >> a) & 1]
+    cover = _qm(mins, k)
+    terms = []
+    for v, mask in cover:
+        lits = [_lit(names[i], not (v >> i) & 1) for i in range(k) if not (mask >> i) & 1]
+        terms.append(_join(lits, "&", 2) if lits else Ex("1'b1", 0, 0))
+    return _join(terms, "|", 4)
+
+
+def _neg(e):
+    if e.s.startswith("~") and e.prec <= 1 and not e.s.startswith("~("):
+        return Ex(e.s[1:], e.cost, 0)
+    if e.prec <= 1:
+        return Ex("~" + e.s, e.cost, 1)
+    return Ex("~(" + e.s + ")", e.cost, 1)
+
+
+def render(tt, names):
+    """Smallest expression found for the function tt over `names` (list of strings or Ex)."""
+    names = [n.s if isinstance(n, Ex) else n for n in names]
+    pre = {}
+    memo = {}
+
+    def best(tt, k, idx):
+        key = (tt, idx)
+        if key in memo:
+            return memo[key]
+        nm = [names[i] for i in idx]
+        if tt == 0:
+            r = Ex("1'b0", 0, 0)
+        elif tt == (1 << (1 << k)) - 1:
+            r = Ex("1'b1", 0, 0)
+        elif k == 1:
+            r = _lit(nm[0], tt == 1)
+        else:
+            cands = [_sop(tt, k, nm)]
+            full = (1 << (1 << k)) - 1
+            cands.append(_neg(_sop(full ^ tt, k, nm)))      # POS
+            for i in range(k):
+                f0 = tt_cofactor(tt, k, i, 0)
+                f1 = tt_cofactor(tt, k, i, 1)
+                rest = idx[:i] + idx[i + 1:]
+                if f0 == f1:
+                    continue
+                # XOR split
+                if f1 == ((1 << (1 << (k - 1))) - 1) ^ f0:
+                    g = best(f0, k - 1, rest)
+                    x = _lit(nm[i], False)
+                    cands.append(Ex(f"{x.s} ^ {g.wrap(2)}", 1 + g.cost, 3))
+                    continue
+                # mux
+                g1 = best(f1, k - 1, rest)
+                g0 = best(f0, k - 1, rest)
+                if g0.cost + g1.cost + 1 <= 8:
+                    cands.append(Ex(f"{nm[i]} ? {g1.wrap(4)} : {g0.wrap(4)}", 1 + g0.cost + g1.cost, 5))
+            r = min(cands, key=lambda e: (e.cost, e.prec == 5, len(e.s)))
+        memo[key] = r
+        return r
+
+    k = len(names)
+    return best(tt, k, tuple(range(k)))
+
+
+# ----------------------------------------------------------------------------------------------
+# expression parser for the lift's assign RHS
+
+TOK = re.compile(r"\s*(1'b[01]|[A-Za-z_]\w*|[~!&|^?:()\[\]{},])")
+
+
+def _tokens(s):
+    pos, out = 0, []
+    s = s.strip()
+    while pos < len(s):
+        m = TOK.match(s, pos)
+        if not m:
+            raise ValueError(f"bad token at {s[pos:pos + 12]!r} in {s!r}")
+        out.append(m.group(1))
+        pos = m.end()
+        while pos < len(s) and s[pos].isspace():
+            pos += 1
+    return out
+
+
+class _P:
+    def __init__(self, toks, luts):
+        self.t, self.i, self.luts = toks, 0, luts
+
+    def peek(self):
+        return self.t[self.i] if self.i < len(self.t) else None
+
+    def eat(self, x=None):
+        v = self.peek()
+        if x is not None and v != x:
+            raise ValueError(f"expected {x} got {v}")
+        self.i += 1
+        return v
+
+    def expr(self):
+        c = self.orx()
+        if self.peek() == "?":
+            self.eat()
+            a = self.expr()
+            self.eat(":")
+            b = self.expr()
+            return ("mux", c, a, b)
+        return c
+
+    def orx(self):
+        a = self.xorx()
+        while self.peek() == "|":
+            self.eat()
+            a = ("or", a, self.xorx())
+        return a
+
+    def xorx(self):
+        a = self.andx()
+        while self.peek() == "^":
+            self.eat()
+            a = ("xor", a, self.andx())
+        return a
+
+    def andx(self):
+        a = self.un()
+        while self.peek() == "&":
+            self.eat()
+            a = ("and", a, self.un())
+        return a
+
+    def un(self):
+        v = self.peek()
+        if v in ("~", "!"):
+            self.eat()
+            return ("not", self.un())
+        if v == "(":
+            self.eat()
+            e = self.expr()
+            self.eat(")")
+            return e
+        if v and v.startswith("1'b"):
+            self.eat()
+            return ("c", int(v[3]))
+        if v and (v[0].isalpha() or v[0] == "_"):
+            self.eat()
+            if self.peek() == "[":
+                self.eat()
+                self.eat("{")
+                idx = [self.expr()]
+                while self.peek() == ",":
+                    self.eat()
+                    idx.append(self.expr())
+                self.eat("}")
+                self.eat("]")
+                if v not in self.luts:
+                    raise ValueError(f"unknown lut param {v}")
+                return ("lut", self.luts[v], idx)
+            return ("v", v)
+        raise ValueError(f"unexpected {v}")
+
+
+def _ev(n, env):
+    t = n[0]
+    if t == "c":
+        return n[1]
+    if t == "v":
+        return env[n[1]]
+    if t == "not":
+        return 1 ^ _ev(n[1], env)
+    if t == "and":
+        return _ev(n[1], env) & _ev(n[2], env)
+    if t == "or":
+        return _ev(n[1], env) | _ev(n[2], env)
+    if t == "xor":
+        return _ev(n[1], env) ^ _ev(n[2], env)
+    if t == "mux":
+        return _ev(n[2], env) if _ev(n[1], env) else _ev(n[3], env)
+    if t == "lut":
+        idx = 0
+        for e in n[2]:
+            idx = (idx << 1) | _ev(e, env)
+        return (n[1] >> idx) & 1
+    raise ValueError(t)
+
+
+def _vars(n, out):
+    if n[0] == "v":
+        if n[1] not in out:
+            out.append(n[1])
+    elif n[0] == "lut":
+        for e in n[2]:
+            _vars(e, out)
+    elif n[0] != "c":
+        for c in n[1:]:
+            _vars(c, out)
+
+
+def parse_expr(rhs, luts, consts):
+    """-> (leaves, tt) with constants folded; raises ValueError if not a plain 1-bit expression."""
+    p = _P(_tokens(rhs), luts)
+    ast = p.expr()
+    if p.i != len(p.t):
+        raise ValueError("trailing tokens")
+    vs = []
+    _vars(ast, vs)
+    leaves = [v for v in vs if v not in consts]
+    if len(leaves) > 10:
+        raise ValueError("too many leaves")
+    tt = 0
+    for a in range(1 << len(leaves)):
+        env = dict(consts)
+        for i, v in enumerate(leaves):
+            env[v] = (a >> i) & 1
+        tt |= _ev(ast, env) << a
+    tt, leaves = tt_reduce(tt, leaves)
+    return leaves, tt
+
+
+# ----------------------------------------------------------------------------------------------
+# netlist model
+
+IDENT = re.compile(r"\b[A-Za-z_]\w*\b")
+PRIMS = ("CCU2D", "DPR16X4C", "DP8KC", "PDPW8KC", "EHXPLLJ", "EFB", "ODDRXE", "BB", "DPR16X4", "IDDRXE",
+         "ODDRX", "IDDRX", "DELAYE")
+
+
+def strip_comment(line):
+    i = line.find("//")
+    return line if i < 0 else line[:i]
+
+
+@dataclass
+class Node:                   # combinational function of leaf nets
+    leaves: list
+    tt: int
+
+
+@dataclass
+class FF:
+    q: str
+    clk: str
+    d: str
+    ce: str = None
+    lsr: str = None
+    lsrval: int = None
+    order: int = 0
+
+
+@dataclass
+class CCU:
+    name: str
+    init0: int
+    init1: int
+    inj0: str
+    inj1: str
+    pins: dict
+    line_no: int
+
+
+@dataclass
+class Design:
+    lines: list
+    ports: set = field(default_factory=set)
+    consts: dict = field(default_factory=dict)
+    luts: dict = field(default_factory=dict)
+    comb: dict = field(default_factory=dict)       # net -> Node
+    comb_order: list = field(default_factory=list)
+    ffs: list = field(default_factory=list)
+    ccus: list = field(default_factory=list)
+    regs: set = field(default_factory=set)
+    reg_idx: list = field(default_factory=list)
+    drop_idx: set = field(default_factory=set)
+    unparsed_assigns: int = 0
+    unparsed_always: int = 0
+    first_comb: int = None
+    first_ff: int = None
+    first_ccu: int = None
+    hdr_end: int = 0
+
+
+RE_PORT = re.compile(r"^\s+(?:input|output|inout)\s+wire\s+(\w+)")
+RE_CONST = re.compile(r"^    wire (\w+) = 1'b([01]);")
+RE_LUTP = re.compile(r"^    localparam \[15:0\] (\w+) = 16'b([01]{16});")
+RE_ASSIGN = re.compile(r"^    assign (\w+) = (.*?);\s*(//.*)?$")
+RE_REG = re.compile(r"^    reg (\w+)\s*=\s*1'b[01];")
+RE_ALWAYS = re.compile(r"^    always @\(posedge (\w+)\) begin\s*$")
+RE_CCU = re.compile(r"^    CCU2D #\(\.INIT0\(16'b([01]{16})\), \.INIT1\(16'b([01]{16})\), "
+                    r"\.INJECT1_0\(\"(\w+)\"\), \.INJECT1_1\(\"(\w+)\"\)\) (\w+) \((.*)\);\s*$")
+RE_PIN = re.compile(r"\.(\w+)\(([^()]*)\)")
+RE_IF = re.compile(r"^\s+if \((\w+)\)\s+(\w+) <= (1'b[01]|\w+);\s*(//.*)?$")
+RE_ELIF = re.compile(r"^\s+else(?: if \((\w+)\))?\s+(\w+) <= (1'b[01]|\w+);\s*(//.*)?$")
+RE_STMT = re.compile(r"^\s+(\w+) <= (1'b[01]|\w+);\s*(//.*)?$")
+
+
+def parse(text):
+    lines = text.split("\n")
+    d = Design(lines=lines)
+    start = next(i for i, l in enumerate(lines) if l.startswith("module aw2 ("))
+    end = next(i for i in range(start, len(lines)) if lines[i].startswith("endmodule"))
+    ifndef = False
+    i = start
+    while i < end:
+        l = lines[i]
+        m = RE_PORT.match(l)
+        if m:
+            d.ports.add(m.group(1))
+        m = RE_CONST.match(l)
+        if m:
+            d.consts[m.group(1)] = int(m.group(2))
+        m = RE_LUTP.match(l)
+        if m:
+            d.luts[m.group(1)] = int(m.group(2), 2)
+            d.drop_idx.add(i)
+            d.first_comb = i if d.first_comb is None else d.first_comb
+        if l.startswith("`"):
+            ifndef = l.startswith("`ifndef") or (ifndef and not l.startswith("`endif"))
+        m = RE_REG.match(l)
+        if m:
+            d.regs.add(m.group(1))
+            d.reg_idx.append(i)
+            d.drop_idx.add(i)
+        m = RE_CCU.match(l)
+        if m:
+            pins = dict(RE_PIN.findall(m.group(6)))
+            d.ccus.append(CCU(m.group(5), int(m.group(1), 2), int(m.group(2), 2), m.group(3), m.group(4),
+                              {k: v.strip() for k, v in pins.items()}, i))
+            d.drop_idx.add(i)
+            d.first_ccu = i if d.first_ccu is None else d.first_ccu
+        m = RE_ASSIGN.match(l)
+        if m and not ifndef:
+            net, rhs = m.group(1), m.group(2)
+            if "1'bz" in rhs:
+                pass
+            else:
+                try:
+                    leaves, tt = parse_expr(rhs, d.luts, d.consts)
+                    if net in d.comb:
+                        raise ValueError("multiple drivers")
+                    d.comb[net] = Node(leaves, tt)
+                    d.comb_order.append(net)
+                    d.drop_idx.add(i)
+                    d.first_comb = i if d.first_comb is None else d.first_comb
+                except (ValueError, KeyError):
+                    d.unparsed_assigns += 1
+        m = RE_ALWAYS.match(l)
+        if m:
+            j, ok, body = i + 1, True, []
+            while not lines[j].startswith("    end"):
+                body.append(j)
+                j += 1
+            ffs = _parse_always(lines, body, m.group(1), len(d.ffs))
+            if ffs is None:
+                d.unparsed_always += 1
+            else:
+                d.ffs += ffs
+                for x in range(i, j + 1):
+                    d.drop_idx.add(x)
+                # drop preceding header comment lines "// N FFs — ..."
+                x = i - 1
+                while x > start and lines[x].startswith("    // ") and "FFs" in lines[x]:
+                    d.drop_idx.add(x)
+                    x -= 1
+                d.first_ff = i if d.first_ff is None else d.first_ff
+                i = j
+        i += 1
+    d.start, d.end = start, end
+    d.hdr_end = next(i for i in range(start, end) if lines[i].startswith(");"))
+    return d
+
+
+def _parse_always(lines, body, clk, order0):
+    ffs, k, n = [], 0, 0
+    body = [b for b in body if lines[b].strip()]
+    while k < len(body):
+        l = lines[body[k]]
+        m = RE_IF.match(l)
+        if m:
+            cond, q, v = m.group(1), m.group(2), m.group(3)
+            nxt = lines[body[k + 1]] if k + 1 < len(body) else ""
+            m2 = RE_ELIF.match(nxt)
+            if v.startswith("1'b") and m2 and m2.group(2) == q:
+                ffs.append(FF(q, clk, m2.group(3), ce=m2.group(1), lsr=cond, lsrval=int(v[3]), order=order0 + n))
+                k += 2
+            elif m2 is None:
+                ffs.append(FF(q, clk, v, ce=cond, order=order0 + n))
+                k += 1
+            else:
+                return None
+            n += 1
+            continue
+        m = RE_STMT.match(l)
+        if m:
+            ffs.append(FF(m.group(1), clk, m.group(2), order=order0 + n))
+            n += 1
+            k += 1
+            continue
+        return None
+    return ffs
+
+
+# ----------------------------------------------------------------------------------------------
+# CCU2D recognition
+
+def classify_half(init, inj, pins, sfx):
+    """Any CCU2D half (INJECT NO) is a full-adder bit: S = x ^ y ^ cin, COUT = maj(x, y, cin), with
+    x = gen(A,B) = ~INIT[{1,1,B,A}] and y = prop(A,B,C,D) ^ x  (prop = INIT[{D,C,B,A}], vendor CCU2D model).
+    Returns (x, y) signals: ("c", v) | ("n", net, inverted) | ("e", text, 0, leaves)."""
+    if inj != "NO":
+        return None
+    pn = [pins.get(p + sfx) for p in "ABCD"]
+    if any(v is None for v in pn):
+        return None
+    leaves = []
+    for v in pn:
+        if not v.startswith("1'b") and v not in leaves:
+            leaves.append(v)
+
+    def val(v, a):
+        return int(v[3]) if v.startswith("1'b") else (a >> leaves.index(v)) & 1
+    xtt = ytt = 0
+    for a in range(1 << len(leaves)):
+        A, B, C, D = (val(v, a) for v in pn)
+        prop = (init >> (A | B << 1 | C << 2 | D << 3)) & 1
+        gen = 1 ^ ((init >> (12 | A | B << 1)) & 1)
+        xtt |= gen << a
+        ytt |= (prop ^ gen) << a
+    return _tt_signal(xtt, leaves), _tt_signal(ytt, leaves)
+
+
+def _tt_signal(tt, leaves):
+    tt, lv = tt_reduce(tt, leaves)
+    if not lv:
+        return ("c", tt & 1)
+    if len(lv) == 1:
+        return ("n", lv[0], 0 if tt == 0b10 else 1)
+    return ("e", render(tt, lv).s, 0, tuple(lv))
+
+
+def sig_nets(sg):
+    return [sg[1]] if sg[0] == "n" else (list(sg[3]) if sg[0] == "e" else [])
+
+
+@dataclass
+class Chain:
+    idx: int
+    ccus: list
+    bits: list = field(default_factory=list)     # each: dict(x=sig, y=sig, s=net or None)
+    cin: tuple = None                             # ("c",v) or ("n",net)
+    cout: str = None
+    kind: str = "add"
+    expr: str = None
+    xs: list = None
+    ys: list = None
+    width: int = 0
+    wire: str = None
+    flags: dict = field(default_factory=dict)
+
+
+def build_chains(d, readers):
+    """Group CCU2D into carry chains; returns (chains, leftover ccus that stay raw)."""
+    by_cin = {}
+    for c in d.ccus:
+        by_cin.setdefault(c.pins.get("CIN"), []).append(c)
+    cout_of = {c.pins.get("COUT"): c for c in d.ccus if c.pins.get("COUT")}
+    chains, used = [], set()
+    starts = []
+    for c in d.ccus:
+        cin = c.pins.get("CIN")
+        prev = cout_of.get(cin)
+        # chain continues only if the carry net has exactly this one reader
+        if prev is None or readers.get(cin, 0) != 1 or len(by_cin.get(cin, [])) != 1:
+            starts.append(c)
+    leftover = []
+    for s in starts:
+        seq, cur = [s], s
+        while True:
+            co = cur.pins.get("COUT")
+            nxts = by_cin.get(co, [])
+            if co and readers.get(co, 0) == 1 and len(nxts) == 1 and nxts[0] not in seq:
+                cur = nxts[0]
+                seq.append(cur)
+            else:
+                break
+        halves, ok = [], True
+        for c in seq:
+            for sfx, init, inj in (("0", c.init0, c.inj0), ("1", c.init1, c.inj1)):
+                cl = classify_half(init, inj, c.pins, sfx)
+                if cl is None:
+                    ok = False
+                    break
+                halves.append(dict(x=cl[0], y=cl[1], s=c.pins.get("S" + sfx)))
+            if not ok:
+                break
+        if not ok:
+            leftover += seq
+            continue
+        cin = s.pins.get("CIN", "1'b0")
+        cinsig = ("c", int(cin[3])) if cin in ("1'b0", "1'b1") else ("n", cin, 0)
+        ch = Chain(len(chains), seq, halves, cinsig, seq[-1].pins.get("COUT"))
+        chains.append(ch)
+    return chains, leftover
+
+
+def _canon_bit(b):
+    """Order (x,y) per bit: positive net first, then const, then inverted net."""
+    def rank(s):
+        return 1 if s[0] == "c" else (2 if s[2] else 0)
+    x, y = b["x"], b["y"]
+    if rank(y) < rank(x):
+        x, y = y, x
+    return x, y
+
+
+def _sig_str(s, flip=False):
+    if s[0] == "c":
+        return f"1'b{s[1] ^ int(flip)}"
+    if s[0] == "e":
+        return f"~({s[1]})" if flip else s[1]
+    inv = s[2] ^ int(flip)
+    return ("~" if inv else "") + s[1]
+
+
+def _num(bits):
+    v = 0
+    for i, b in enumerate(bits):
+        v |= b << i
+    return v
+
+
+def _vec(sigs, flip=False):
+    """Concat text (MSB first) of signals given LSB first; number if all const; bare name for one positive net."""
+    if all(x[0] == "c" for x in sigs):
+        v = _num([x[1] ^ int(flip) for x in sigs])
+        return f"{len(sigs)}'h{v:x}"
+    if len(sigs) == 1 and sigs[0][0] == "n" and not (sigs[0][2] ^ int(flip)):
+        return sigs[0][1]
+    return "{" + ", ".join(_sig_str(x, flip) for x in reversed(sigs)) + "}"
+
+
+def finish_chain(ch, used_s, cout_used):
+    """Fold leading constant bits, choose add/sub/compare form, produce expression text."""
+    bits = [dict(b) for b in ch.bits]
+    cin = ch.cin
+    while bits and cin[0] == "c":
+        x, y = _canon_bit(bits[0])
+        if x[0] == "c" and y[0] == "c" and not used_s(bits[0]["s"]):
+            cin = ("c", 1 if x[1] + y[1] + cin[1] >= 2 else 0)
+            bits.pop(0)
+        else:
+            break
+    while bits and not cout_used and not used_s(bits[-1]["s"]):
+        bits.pop()                                   # high bits nobody reads cannot affect the low sum bits
+    if not bits:
+        ch.kind, ch.width, ch.cin = "const", 0, cin
+        return ch
+    xy = [_canon_bit(b) for b in bits]
+    n = len(bits)
+    ch.width, ch.bits, ch.cin = n, bits, cin
+    ch.xs, ch.ys = [p[0] for p in xy], [p[1] for p in xy]
+    xs, ys = ch.xs, ch.ys
+    s_read = [used_s(b["s"]) for b in bits]
+    allx_pos = all(s[0] in "ce" or not s[2] for s in xs)
+    ally_neg = all(s[0] == "c" or (s[0] == "n" and s[2]) for s in ys)
+    ally_c = all(s[0] == "c" for s in ys)
+    only_cout = not any(s_read) and cout_used
+    if allx_pos and ally_neg and cin[0] == "c" and (only_cout or (cin[1] == 1 and not ally_c)):
+        X, B = _vec(xs), _vec(ys, flip=True)
+        if only_cout:
+            ch.kind, ch.wire = "compare", f"cmp_{ch.idx}"
+            ch.expr = f"{X} >= {B}" if cin[1] == 1 else f"{X} > {B}"
+        else:
+            ch.kind, ch.wire = "sub", f"sub_{ch.idx}"
+            ch.expr = f"{{1'b0, {X}}} - {{1'b0, {B}}}"
+        return ch
+    ch.wire = f"add_{ch.idx}"
+    X = _vec(xs)
+    if allx_pos and ally_c and cin[0] == "c":
+        yv = _num([s[1] for s in ys])
+        if yv == 0 and cin == ("c", 0):
+            ch.kind, ch.expr = "copy", X
+        elif yv == 0 and cin == ("c", 1):
+            ch.kind, ch.expr = "incr", f"{X} + 1"
+        else:
+            cs = " + 1" if cin == ("c", 1) else ""
+            ch.kind, ch.expr = "addc", f"{X} + {n}'d{yv}{cs}"
+        return ch
+    cs = "" if cin == ("c", 0) else f" + {_sig_str(cin)}"
+    ch.kind, ch.expr = "add", f"{X} + {_vec(ys)}{cs}"
+    return ch
+
+
+# ----------------------------------------------------------------------------------------------
+# main transform
+
+def is_auto(name, auto=AUTO_NAME):
+    return bool(auto.match(name))
+
+
+def _raw_readers(d):
+    """identifier -> count over lines that stay verbatim (comments stripped, declarations skipped)."""
+    cnt = {}
+    for i, l in enumerate(d.lines[d.start + 1:d.end], d.start + 1):
+        if i in d.drop_idx:
+            continue
+        t = strip_comment(l)
+        if re.match(r"\s*(wire|reg)\b", t):
+            continue
+        for w in IDENT.findall(t):
+            cnt[w] = cnt.get(w, 0) + 1
+    return cnt
+
+
+def _ccu_inputs(c):
+    return [v for p, v in c.pins.items() if re.fullmatch(r"[ABCD][01]|CIN", p)]
+
+
+def transform(text, auto=AUTO_NAME, do_inline=True, do_ccu=True, do_alias=True):
+    d = parse(text)
+    stats = dict(raw_lines=len(d.lines), raw_assigns=len(d.comb), raw_ffs=len(d.ffs), raw_ccu2d=len(d.ccus),
+                 raw_localparams=len(d.luts), unparsed_assigns=d.unparsed_assigns,
+                 unparsed_always=d.unparsed_always)
+    comb = {k: Node(list(v.leaves), v.tt) for k, v in d.comb.items()}
+    ffs = [FF(**vars(f)) for f in d.ffs]
+    rawr = _raw_readers(d)
+    # ---------------------------------------------------------------- readers (pre-transform)
+    readers = {}
+
+    def bump(n, k=1):
+        readers[n] = readers.get(n, 0) + k
+    for nd in comb.values():
+        for lf in nd.leaves:
+            bump(lf)
+    for f in ffs:
+        for x in (f.d, f.ce, f.lsr, f.clk):
+            if x and not x.startswith("1'b"):
+                bump(x)
+    for c in d.ccus:
+        for v in _ccu_inputs(c):
+            bump(v)
+    for w, k in rawr.items():
+        bump(w, k)
+    # ---------------------------------------------------------------- aliases (Q outputs, pass-throughs)
+    alias = {}
+    if do_alias:
+        for net, nd in comb.items():
+            if (len(nd.leaves) == 1 and nd.tt == 0b10 and net not in d.ports and is_auto(net, auto)
+                    and net not in d.regs):
+                alias[net] = nd.leaves[0]
+    def res(n):
+        k = 0
+        while n in alias and k < 10000:
+            n, k = alias[n], k + 1
+        return n
+    for net in alias:
+        comb.pop(net)
+    for nd in comb.values():
+        nd.leaves = [res(l) for l in nd.leaves]
+        nd.tt, nd.leaves = tt_reduce(nd.tt, nd.leaves)
+    for f in ffs:
+        f.d, f.clk = res(f.d), res(f.clk)
+        f.ce = res(f.ce) if f.ce else f.ce
+        f.lsr = res(f.lsr) if f.lsr else f.lsr
+    stats["aliases_collapsed"] = len(alias)
+    # ---------------------------------------------------------------- CCU2 chains
+    chains, leftover, s_sub = [], list(d.ccus), {}
+    if do_ccu and d.ccus:
+        saved = [(c, dict(c.pins)) for c in d.ccus]
+        for c in d.ccus:
+            c.pins = {p: (res(v) if re.fullmatch(r"[ABCD][01]|CIN", p) else v) for p, v in c.pins.items()}
+        chains0, leftover = build_chains(d, readers)
+        for c, pins in saved:
+            if c in leftover:
+                c.pins = pins
+        for ch in chains0:
+            def used_s(net):
+                return bool(net) and readers.get(net, 0) > 0
+            cout_used = bool(ch.cout) and readers.get(ch.cout, 0) > 0
+            finish_chain(ch, used_s, cout_used)
+            if ch.kind == "const":
+                if ch.cout:
+                    s_sub[ch.cout] = _sig_str(ch.cin)
+                continue
+            chains.append(ch)
+            n = ch.width
+            ch.has_cout = bool(ch.cout) and cout_used
+            for i, b in enumerate(ch.bits):
+                if b["s"]:
+                    s_sub[b["s"]] = f"{ch.wire}[{i}]"
+            if ch.cout:
+                s_sub[ch.cout] = ch.wire if ch.kind == "compare" else (f"{ch.wire}_ge" if ch.kind == "sub"
+                                                                     else f"{ch.wire}[{n}]")
+        stats["chains"] = len(chains)
+        for k, v in list(s_sub.items()):
+            pass
+    for nd in comb.values():
+        nd.leaves = [s_sub.get(l, l) for l in nd.leaves]
+    for f in ffs:
+        f.d, f.clk = s_sub.get(f.d, f.d), s_sub.get(f.clk, f.clk)
+        f.ce = s_sub.get(f.ce, f.ce) if f.ce else f.ce
+        f.lsr = s_sub.get(f.lsr, f.lsr) if f.lsr else f.lsr
+    # ---------------------------------------------------------------- FF D / CE / LSR sink nodes
+    sinks = {}
+    for f in ffs:
+        sinks[("d", f.q)] = Node([f.d], 0b10) if not f.d.startswith("1'b") else Node([], int(f.d[3]))
+        if f.ce:
+            sinks[("ce", f.q)] = Node([f.ce], 0b10)
+        if f.lsr:
+            sinks[("lsr", f.q)] = Node([f.lsr], 0b10)
+    # ---------------------------------------------------------------- fanout over the final structure
+    fan, blocked = {}, set(d.ports)
+
+    def fbump(n, block=False):
+        fan[n] = fan.get(n, 0) + 1
+        if block:
+            blocked.add(n)
+    for nd in comb.values():
+        for lf in nd.leaves:
+            fbump(lf)
+    for nd in sinks.values():
+        for lf in nd.leaves:
+            fbump(lf)
+    for f in ffs:
+        fbump(f.clk, True)
+    for c in leftover:
+        for v in _ccu_inputs(c):
+            fbump(v, True)
+    for ch in chains:
+        for sg in ch.xs + ch.ys + [ch.cin]:
+            for nn in sig_nets(sg):
+                fbump(nn, True)
+    for w, k in rawr.items():
+        for _ in range(k):
+            fbump(w, True)
+    # ---------------------------------------------------------------- inline single-fanout cones
+    inlined = set()
+    if do_inline:
+        def absorb(nd):
+            changed = True
+            while changed:
+                changed = False
+                for lf in nd.leaves:
+                    if not (lf in comb and lf not in blocked and fan.get(lf, 0) == 1 and is_auto(lf, auto)
+                            and lf not in d.regs and lf not in inlined):
+                        continue
+                    ch = comb[lf]
+                    new_leaves = [x for x in nd.leaves if x != lf]
+                    for x in ch.leaves:
+                        if x not in new_leaves:
+                            new_leaves.append(x)
+                    if len(new_leaves) > MAXK:
+                        continue
+                    tt, nl = tt_reduce(_compose(nd, lf, ch, new_leaves), new_leaves)
+                    if render(tt, nl).cost > MAXLIT:
+                        continue
+                    nd.tt, nd.leaves = tt, nl
+                    inlined.add(lf)
+                    changed = True
+                    break
+        for net in _topo(comb):
+            absorb(comb[net])
+        for nd in sinks.values():
+            absorb(nd)
+        for net in inlined:
+            comb.pop(net, None)
+    stats["inlined_nets"] = len(inlined)
+    # ---------------------------------------------------------------- dead logic
+    dead, changed = set(), True
+    while changed:
+        changed = False
+        rd = set()
+        for nd in list(comb.values()) + list(sinks.values()):
+            rd.update(nd.leaves)
+        for ch in chains:
+            for sg in ch.xs + ch.ys + [ch.cin]:
+                rd.update(sig_nets(sg))
+        for net in list(comb):
+            if net not in rd and net not in blocked and is_auto(net, auto):
+                comb.pop(net)
+                dead.add(net)
+                changed = True
+    stats["dead_removed"] = len(dead)
+    return d, comb, sinks, ffs, chains, leftover, s_sub, alias, stats, blocked, rawr
+
+
+def _topo(comb):
+    order, seen, tmp = [], set(), set()
+
+    def visit(n):
+        if n in seen or n not in comb:
+            return
+        if n in tmp:
+            raise ValueError(f"combinational loop at {n}")
+        tmp.add(n)
+        for lf in comb[n].leaves:
+            visit(lf)
+        tmp.discard(n)
+        seen.add(n)
+        order.append(n)
+    for n in list(comb):
+        visit(n)
+    return order
+
+
+def _compose(parent, leaf, child, new_leaves):
+    pos = {n: i for i, n in enumerate(new_leaves)}
+    tt = 0
+    for a in range(1 << len(new_leaves)):
+        cv = 0
+        for i, n in enumerate(child.leaves):
+            cv |= ((a >> pos[n]) & 1) << i
+        cbit = (child.tt >> cv) & 1
+        pv = 0
+        for i, n in enumerate(parent.leaves):
+            b = cbit if n == leaf else (a >> pos[n]) & 1
+            pv |= b << i
+        tt |= ((parent.tt >> pv) & 1) << a
+    return tt
+
+
+# ----------------------------------------------------------------------------------------------
+# emission
+
+def _expr_of(nd):
+    if not nd.leaves:
+        return f"1'b{nd.tt & 1}"
+    if nd.tt == 0b10 and len(nd.leaves) == 1:
+        return nd.leaves[0]
+    return render(nd.tt, nd.leaves).s
+
+
+WRAP = 110
+
+
+def wrap_line(line):
+    """Break an over-long emitted line after ', ' (whitespace only, semantics unchanged)."""
+    if len(line) <= WRAP:
+        return [line]
+    code, sep, cmt = line.partition("  //")
+    ind = len(code) - len(code.lstrip()) + 8
+    out, cur = [], ""
+    for part in re.split(r"(?<=, )", code):
+        if cur and len(cur) + len(part) > WRAP:
+            out.append(cur.rstrip())
+            cur = " " * ind + part
+        else:
+            cur += part
+    out.append(cur + (sep + cmt if sep else ""))
+    return out
+
+
+def word_feedback(text, words):
+    """Self-feeding word groups: [(word id, bits, feedback bits)] where a bit's D cone reaches a Q of the same word.
+
+    words: {reg name: (id, size)}.  Cones are followed through combinational nets; aliases (Q nets) resolved.
+    These are state-register / counter / shift candidates; FSM extraction itself is not attempted."""
+    d = parse(text)
+    drv = {n: nd.leaves for n, nd in d.comb.items()}
+    fan = {}
+    for f in d.ffs:
+        fan[f.q] = [x for x in (f.d, f.ce, f.lsr) if x and not x.startswith("1'b")]
+    by_word = {}
+    for q, (wid, size) in words.items():
+        by_word.setdefault(wid, []).append(q)
+    out = []
+    for wid, qs in by_word.items():
+        if len(qs) < 2:
+            continue
+        qset = set(qs)
+        hit = set()
+        for q in qs:
+            seen, stack = set(), list(fan.get(q, []))
+            while stack:
+                n = stack.pop()
+                if n in seen:
+                    continue
+                seen.add(n)
+                if n in qset:
+                    hit.add(n)
+                    continue
+                if n in d.regs:
+                    continue
+                stack.extend(drv.get(n, []))
+            # also Q aliases: net driven by identity of a reg in the word
+        if hit:
+            out.append((wid, len(qs), len(hit)))
+    return out
+
+
+def emit(text, words=None, **kw):
+    (d, comb, sinks, ffs, chains, leftover, s_sub, alias_map, stats, blocked, rawr) = transform(text, **kw)
+    lines = d.lines
+    sub = dict(alias_map)
+    sub.update(s_sub)
+    sub_re = (re.compile(r"\b(" + "|".join(re.escape(k) for k in sorted(sub, key=len, reverse=True)) + r")\b")
+              if sub else None)
+    decl = re.compile(r"\s*(wire|reg|input|output|inout)\b")
+
+    def subst(l):
+        if not sub_re or decl.match(l):
+            return l
+        code, sep, cmt = l.partition("//")
+        return sub_re.sub(lambda m: sub[m.group(1)], code) + sep + cmt
+    for ch in chains:
+        ch.expr = subst(ch.expr)
+        ch.cin_s = subst(_sig_str(ch.cin))
+    # ---- which chain wires are fully consumed by a vector FF assignment (counter / vector add)
+    refs = {}
+    texts = [_expr_of(nd) for nd in comb.values()] + [_expr_of(nd) for nd in sinks.values()]
+    texts += [subst(l) for i, l in enumerate(lines[d.start + 1:d.end], d.start + 1) if i not in d.drop_idx]
+    texts += [ch.expr for ch in chains]
+    for t in texts:
+        for m in re.finditer(r"\b((?:add|sub|cmp)_\d+(?:_ge)?)\b", strip_comment(t)):
+            refs[m.group(1)] = refs.get(m.group(1), 0) + 1
+    ff_text, ff_stats = _emit_ffs(ffs, sinks, chains, refs, words)
+    stats.update(ff_stats)
+    out_comb, wires = [], []
+    for ch in chains:
+        if ch.flags.get("absorbed"):
+            continue
+        w = ch.width
+        if ch.kind == "compare":
+            wires.append(f"    wire {ch.wire};")
+            out_comb.append(f"    assign {ch.wire} = {ch.expr};  // carry-chain comparator, {w} bits")
+        else:
+            wires.append(f"    wire [{w}:0] {ch.wire};")
+            out_comb.append(f"    assign {ch.wire} = {ch.expr};  // carry chain: {ch.kind}, {w} bits")
+            if ch.kind == "sub" and refs.get(f"{ch.wire}_ge"):
+                wires.append(f"    wire {ch.wire}_ge;")
+                out_comb.append(f"    assign {ch.wire}_ge = ~{ch.wire}[{w}];")
+    muxes = 0
+    for net in sorted(comb):
+        e = _expr_of(comb[net])
+        muxes += "?" in e
+        out_comb.append(f"    assign {net} = {e};")
+    stats["muxes"] = muxes
+    stats["assign_lines"] = len(out_comb)
+    out_comb = [w for l in out_comb for w in wrap_line(l)]
+    ccu_text = [subst(lines[c.line_no]) for c in leftover]
+    res, placed = [], set()
+    for i, l in enumerate(lines):
+        if i in d.drop_idx:
+            if i == d.first_ccu and "u" not in placed:
+                res += ccu_text
+                placed.add("u")
+            continue
+        if i == d.hdr_end and "c" not in placed:
+            # registers and chain wires declared right after the port list: every later use follows them
+            res.append(l)
+            res += [lines[j] for j in d.reg_idx] + wires
+            placed.add("c")
+            continue
+        if i == d.end:
+            # all logic last: every wire / reg / hard-IP output net it reads is declared above (iverilog, #245)
+            res += ["    // ── Combinational logic (simplified, equivalence-checked against the raw lift) ──"]
+            res += out_comb + [""] + ff_text
+            placed.add("f")
+        res.append(subst(l) if d.start < i < d.end else l)
+    if "c" not in placed or "f" not in placed:
+        raise ValueError("no combinational anchor in input")
+    body = _drop_unreferenced_decls("\n".join(res))
+    stats["out_lines"] = body.count("\n") + 1
+    stats["ccu_left_raw"] = len(leftover)
+    return body, stats, chains
+
+
+RE_DECL1 = re.compile(r"^    wire (\w+)\s*(?:=\s*[^;]*)?;\s*(//.*)?$")
+
+
+def _drop_unreferenced_decls(body):
+    lines = body.split("\n")
+    start = next(i for i, l in enumerate(lines) if l.startswith("module aw2 ("))
+    end = next(i for i in range(start, len(lines)) if lines[i].startswith("endmodule"))
+    cnt = {}
+    for i in range(start, end):
+        if RE_DECL1.match(lines[i]):
+            continue
+        for w in IDENT.findall(strip_comment(lines[i])):
+            cnt[w] = cnt.get(w, 0) + 1
+    keep = []
+    for i, l in enumerate(lines):
+        if start < i < end:
+            m = RE_DECL1.match(l)
+            if m and cnt.get(m.group(1), 0) == 0:
+                continue
+        keep.append(l)
+    return "\n".join(keep)
+
+
+def _emit_ffs(ffs, sinks, chains, refs, words=None):
+    st = dict(ff_groups=0, shift_regs=0, counters=0, vector_assigns=0)
+    chain_by_wire = {ch.wire: ch for ch in chains}
+    groups = {}
+    for f in ffs:
+        dn, cen, ln = sinks[("d", f.q)], sinks.get(("ce", f.q)), sinks.get(("lsr", f.q))
+        f.dx = _expr_of(dn)
+        f.cex = _expr_of(cen) if cen else None
+        f.lx = _expr_of(ln) if ln else None
+        groups.setdefault((f.clk, f.cex, f.lx), []).append(f)
+    out = []
+    for (clk, cex, lx), fl in sorted(groups.items(), key=lambda kv: min(f.order for f in kv[1])):
+        hdr = f"    // {len(fl)} FF" + ("s" if len(fl) > 1 else "") + f", clk={clk}"
+        if cex:
+            hdr += f", CE={cex}"
+        if lx:
+            hdr += f", sync reset/set={lx}"
+        out += [hdr, f"    always @(posedge {clk}) begin"]
+        stmts = _vectorise(fl, chain_by_wire, refs, st)
+        if words:
+            # keep FFs of one structural word (DANA group) adjacent, label each run; statement order is free
+            stmts.sort(key=lambda t: (words.get(t[1][0], (1 << 30, 0))[0], min(f.order for f in fl if f.q in t[1])))
+        last_w = None
+        for kind, qs, dd, lv in stmts:
+            if words:
+                w = words.get(qs[0])
+                if w and w[0] != last_w:
+                    out.append(f"        // word group W{w[0]} ({w[1]} bits, structural grouping)")
+                last_w = w[0] if w else None
+            q = qs[0] if len(qs) == 1 else "{" + ", ".join(reversed(qs)) + "}"
+            cmt = {"cnt": "  // counter", "vec": "  // carry-chain arithmetic", "shift": "  // shift register"}.get(kind, "")
+            cond = f"if ({cex}) " if cex else ""
+            if lx:
+                val = f"1'b{lv}" if len(qs) == 1 else f"{len(qs)}'d{0 if lv == 0 else (1 << len(qs)) - 1}"
+                out.append(f"        if ({lx}) {q} <= {val};")
+                out.append(f"        else {cond}{q} <= {dd};{cmt}")
+            elif cex:
+                out.append(f"        if ({cex}) {q} <= {dd};{cmt}")
+            else:
+                out.append(f"        {q} <= {dd};{cmt}")
+        out += ["    end", ""]
+        st["ff_groups"] += 1
+    return [w for l in out for w in wrap_line(l)], st
+
+
+def _vectorise(fl, chain_by_wire, refs, st):
+    """[(kind, [q LSB first], d text, lsrval)] covering fl, original order."""
+    fl = sorted(fl, key=lambda f: f.order)
+    taken, stmts = set(), []
+    byq = {f.q: f for f in fl}
+    pat = re.compile(r"^((?:add)_\d+)\[(\d+)\]$")
+    by_chain = {}
+    for f in fl:
+        m = pat.match(f.dx)
+        if m and m.group(1) in chain_by_wire:
+            by_chain.setdefault(m.group(1), []).append((int(m.group(2)), f))
+    for w, items in by_chain.items():
+        items.sort(key=lambda t: t[0])
+        ch = chain_by_wire[w]
+        idxs = [i for i, _ in items]
+        # all W bits written exactly once, wire referenced nowhere else (no carry-out read)
+        if (len(items) >= 2 and idxs == list(range(ch.width)) and refs.get(w, 0) == ch.width
+                and len(set(f.lsrval for _, f in items)) == 1):
+            qs = [f.q for _, f in items]
+            selfb = sum(1 for x, q in zip(ch.xs, qs) if x[0] == "n" and not x[2] and x[1] == q)
+            is_cnt = selfb >= max(2, ch.width - 1)
+            stmts.append(("cnt" if is_cnt else "vec", qs, ch.expr, items[0][1].lsrval))
+            ch.flags["absorbed"] = True
+            st["counters" if is_cnt else "vector_assigns"] += 1
+            taken.update(qs)
+    nxt = {}
+    for f in fl:
+        if f.q not in taken and f.dx in byq and f.dx != f.q and f.dx not in taken:
+            nxt.setdefault(f.dx, []).append(f)
+    for s in fl:
+        if s.q in taken or (s.dx in byq and s.dx != s.q and s.dx not in taken):
+            continue
+        seq = [s]
+        while len(nxt.get(seq[-1].q, [])) == 1:
+            n = nxt[seq[-1].q][0]
+            if n.q in [x.q for x in seq] or n.lsrval != s.lsrval:
+                break
+            seq.append(n)
+        if len(seq) >= 3:
+            qs = [f.q for f in seq]
+            stmts.append(("shift", qs, "{" + ", ".join(reversed([s.dx] + qs[:-1])) + "}", s.lsrval))
+            st["shift_regs"] += 1
+            taken.update(qs)
+    for f in fl:
+        if f.q not in taken:
+            stmts.append(("ff", [f.q], f.dx, f.lsrval))
+    order = {f.q: f.order for f in fl}
+    stmts.sort(key=lambda t: min(order[q] for q in t[1]))
+    return stmts
