@@ -176,13 +176,12 @@ def build_tb(tb, plan, frames, run_ns, ff_names, sck_half_ns, tie=None, undriven
         tb = tb.replace("    // ADC data:", pll_block + "    // ADC data:", 1)
     # Vendor primitives (DP8KC, ODDRXE, EHXPLLJ) bind GSR_INST.GSRNET / PUR_INST.PURNET by
     # hierarchical name from the testbench scope (Diamond simulation convention).
-    tb = tb.replace("    // ADC data:", "    GSR GSR_INST (.GSR(1'b1));\n    PUR PUR_INST (.PUR(1'b1));\n\n"
+    tb = tb.replace("    // ADC data:", "    reg [7:0] spi_rx;\n    integer spi_i;   // declared before the stimulus block (iverilog: no use before declaration)\n"
+                    "    GSR GSR_INST (.GSR(1'b1));\n    PUR PUR_INST (.PUR(1'b1));\n\n"
                     "    // ADC data:", 1)
     cs_hold_ns = sck_half_ns if cs_hold_ns is None else cs_hold_ns   # last SCK fall -> CS high
     helpers = f"""
     // --- SPI master (MCU side) on the pads: mode 0, MSB first, {sck_half_ns} ns SCK half period ---
-    reg [7:0] spi_rx;
-    integer spi_i;
     task spi_begin; begin FPGA_nCS = 1'b0; #{sck_half_ns}; end endtask
     task spi_byte(input [7:0] b); begin
         for (spi_i = 7; spi_i >= 0; spi_i = spi_i - 1) begin
@@ -223,11 +222,11 @@ def undriven_wires(rtl_path, top):
                                  r.stdout + r.stderr)))
 
 
-def run_vvp(vvp, cwd, run_us, log):
+def run_vvp(vvp, cwd, run_us, log, extra=()):
     limit = max(VVP_FLOOR_S, VVP_S_PER_US * run_us)
     t0 = time.monotonic()
     import heavy_guard
-    r = heavy_guard.guarded(["vvp", str(vvp), "+efb_trace"], "vvp", log, overall_s=limit, cwd=str(cwd))  # #122
+    r = heavy_guard.guarded(["vvp", str(vvp), "+efb_trace", *extra], "vvp", log, overall_s=limit, cwd=str(cwd))  # #122
     if r.timed_out:
         log.error("vvp exceeded %.0f s (limit = max(%d, %.1f s/us x %g us)) -- killed",
                   limit, VVP_FLOOR_S, VVP_S_PER_US, run_us)
@@ -270,7 +269,9 @@ def prepare(board_dir, label, config, work, log):
     r = subprocess.run(["python3.15t", "verilog.py", "--bitstream", label, "--out",
                         str(work / "rtl_gen.v"), "--top", board_cfg["board"]["top"],
                         "--header-note", str(board_dir / "verilog_header.txt"),
-                        "--tb-out", str(work / "tb_gen.v")], cwd=str(REPO),
+                        "--tb-out", str(work / "tb_gen.v")]
+                       + (["--pll-fin", str(board_cfg["pll"]["fin_mhz"])] if board_cfg.get("pll", {}).get("fin_mhz") else []),
+                       cwd=str(REPO),
                        capture_output=True, text=True)
     if r.returncode != 0:
         sys.exit(f"verilog.py failed:\n{r.stderr[-2000:]}")

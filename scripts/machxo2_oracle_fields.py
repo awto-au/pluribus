@@ -564,6 +564,11 @@ def iol_pins(comp, cells, dnet_to_lift):
 
 
 # -------------------------------------------------------------------- PIO ---
+# Input BASE_TYPE options added by db_overrides._add_vccio_input_types: (bank VCCIO the pad bits encode, Diamond-side type)
+_PAD_VCCIO = {"INPUT_LVCMOS25R33": "3.3", "INPUT_LVCMOS33R25": "2.5"}
+_PAD_VCCIO_STD = {"INPUT_LVCMOS25R33": "INPUT_LVCMOS25", "INPUT_LVCMOS33R25": "INPUT_LVCMOS33"}
+
+
 def pio_fields(comp, dbroot, pc, rc, ghostfix, ident_ctx=None):
     r, c, letter = rc
     f = P.config_fields(comp["config"])
@@ -597,7 +602,8 @@ def pio_fields(comp, dbroot, pc, rc, ghostfix, ident_ctx=None):
                 x = rec("PIO.OPENDRAIN", "MATCH", "OFF", "(no ON option decoded)", "decode")
             out.append(x)
     if "BANK_VCCIO" in ib and ident_ctx is not None:
-        x = cmp_val("PIO.BANK_VCCIO", ib["BANK_VCCIO"], ident_ctx(pc, r, c), "decode")
+        pad_v = _PAD_VCCIO.get(tenum.get(pre + "BASE_TYPE"))   # input standard read against another VCCIO: pad bits carry it (#218)
+        x = cmp_val("PIO.BANK_VCCIO", ib["BANK_VCCIO"], pad_v or ident_ctx(pc, r, c), "decode")
         if x["verdict"] == "LIFT_MISSING" and ib["BANK_VCCIO"] == "3.3" and ib.get("IO_TYPE"):
             d_ = "BIDIR" if f.get("PADDI", _OFF) != _OFF and f.get("DATAMUX", _OFF) != _OFF else \
                 "IN" if f.get("PADDI", _OFF) != _OFF else "OUT"
@@ -632,7 +638,7 @@ def pio_fields(comp, dbroot, pc, rc, ghostfix, ident_ctx=None):
         else:
             opts = tile_enums(dbroot, tt)[pre + "BASE_TYPE"][1]
             full = ours_bt.split("_", 1)[0] + "_" + want      # LVCMOS33 and LVTTL33 share bits
-            same = full == ours_bt or (full in opts and opts[full] == opts[ours_bt])
+            same = full == ours_bt or (full in opts and opts[full] == opts.get(ours_bt)) or full == _PAD_VCCIO_STD.get(ours_bt)
             v = "MATCH" if same else "MISMATCH"
             if v == "MISMATCH" and ident and want in ident["io_types"]:
                 v = "BIT_IDENTICAL"       # another Diamond IO_TYPE and this one share these exact pad bits

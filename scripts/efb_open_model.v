@@ -153,9 +153,9 @@ module EFB #(
             if (rrdy) begin roe = 1'b1; irq[1] = 1'b1; end
             rxdr = rx_sh;
             rrdy = 1'b1; irq[3] = 1'b1;
+            txb = trdy ? 8'h00 : txdr;   // next byte's TX data: TXDR if the fabric loaded it during this byte
             if (trdy) toe = 1'b1; else begin trdy = 1'b1; irq[4] = 1'b1; end
             spi_bytes = spi_bytes + 1;
-            txb = trdy ? 8'h00 : txdr;
         end
         bitcnt = bitcnt + 3'd1;
     end
