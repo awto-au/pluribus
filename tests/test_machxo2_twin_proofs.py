@@ -80,3 +80,8 @@ def test_design_row_proves_its_pair_without_shape():
 
 def test_shape_claims_are_isolated_chains(oracle_verdicts):
     assert oracle_verdicts.shapes and all(len(k) == 5 and k[4] == 0 for k in oracle_verdicts.shapes)
+
+
+def test_pcx_te1_pad63_shape_is_proven(oracle_verdicts):
+    """coverage11 pcx_30_3/pcx_36_3 chain 1: isolated eclkiso_TE1_pad63 twin proves the footprint (#216)."""
+    assert ("TECLKSYNC1", "JECLKCIB1", "63", "TCLKDIV1", 0) in oracle_verdicts.shapes

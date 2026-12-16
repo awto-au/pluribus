@@ -13,7 +13,8 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(REPO, "corpus", "machxo2", "eclkiso")
 # (ECLKSYNC site, pad pin): side T = top (fabric route JECLKCIB*), B = bottom (pad route JINECK*)
 SHAPES = [("BECLKSYNC0", "34"), ("BECLKSYNC1", "38"), ("TECLKSYNC0", "12"), ("TECLKSYNC0", "20"),
-          ("TECLKSYNC0", "63"), ("TECLKSYNC1", "12"), ("TECLKSYNC1", "20")]
+          ("TECLKSYNC0", "63"), ("TECLKSYNC1", "12"), ("TECLKSYNC1", "20"),
+          ("TECLKSYNC1", "63")]   # TE1 pad63: coverage11 pcx_30_3/pcx_36_3 chain 1
 V = """module top (ec0, din, q);
   input ec0, din;
   output q;
