@@ -986,10 +986,9 @@ class MachXO2Lift:
         # CIB_CFG0 tile location varies by device — look it up from the parsed
         # config rather than hardcoding, so LCMXO2-1200 (col=3) vs other sizes
         # (col=4 or larger) all resolve correctly.
-        cfg0_loc = next(
-            ((r, c) for (r, c), t in pc.tile_type.items() if t == "CIB_CFG0"),
-            (1, 4),
-        )
+        # the decode omits CIB_CFG0 when it has no set bit: place it from a sibling CFG tile (#223)
+        from lifters import machxo2_cfgprims
+        cfg0_loc = machxo2_cfgprims.tile_loc(pc, "CIB_CFG0") or (1, 4)
         efb_conns = self.load_efb_fixed_conns()
         if not pc.efb_blocks:   # no EFB config: its pad-hardwired ports (SPI/I2C pads) do not exist
             efb_conns = [x for x in efb_conns if not self._EFB_PAD_WIRE.search(x[0])]
@@ -1564,8 +1563,8 @@ class MachXO2Lift:
                 k = self.gkey(r, c, name)
                 if k is not None and k in dsu.p:
                     net_of(k)
-        for port in d.efb_resolved:     # enabled I2C1 pad->EFB: no arc names it, so the pad net is otherwise unnamed
-            if port in EFB_PAD_INPUT_BLOCK and efb_port_owned(port, pc.efb_blocks) and port in dsu.p:
+        for port in d.efb_resolved:     # pad->EFB hard-wired pip: no arc names it, so the pad net is otherwise unnamed (#223)
+            if port in EFB_PAD_INPUT_BLOCK and port in dsu.p:
                 net_of(port)
         for k in (*getattr(self, "eclk_default_keys", ()), *getattr(self, "pllcs_keys", ())):
             net_of(k)    # gearing ECLK pins on the default mux state; PLLREFCS output nets
@@ -2570,13 +2569,18 @@ def pad_net(design, lift, row, col, pio, direction):
 
 # Pad-hardwired EFB inputs -> the 0x72 block of the peripheral that owns them.  The pad node exists with
 # the peripheral off, so a design using that pin for something else would show it as an EFB connection (#100).
-EFB_PAD_INPUT_BLOCK = {"JI2C1SCLI": 0x40, "JI2C1SDAI": 0x40}
+EFB_PAD_INPUT_BLOCK = {"JI2C1SCLI": 0x40, "JI2C1SDAI": 0x40,
+                       "JSPISCKI": 0x54, "JSPIMISOI": 0x54, "JSPIMOSII": 0x54,
+                       "JUFMSN": None}      # UFM emits no 0x72 block: its pad pin is never reported as a port
 
 
 def efb_port_owned(port, efb_blocks):
-    """False for a pad-hardwired EFB input whose peripheral has no 0x72 config block (disabled)."""
-    need = EFB_PAD_INPUT_BLOCK.get(port)
-    return need is None or need in efb_blocks
+    """False for a pad-hardwired EFB input whose peripheral has no 0x72 config block (disabled).
+    The pad net is still named (the pip is physical); only the reported port table is gated."""
+    if port not in EFB_PAD_INPUT_BLOCK:
+        return True
+    need = EFB_PAD_INPUT_BLOCK[port]
+    return need is not None and need in efb_blocks
 
 
 def pad_tristate(design, lift, pc, row, col, pio):

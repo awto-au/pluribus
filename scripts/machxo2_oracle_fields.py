@@ -115,7 +115,8 @@ def cmp_val(field, dval, ours, src, missing=False):
 
 # EFB attributes proven absent from the bitstream (bitstream pairs differing only in the
 # attribute are identical bar the timestamp; #204).  Reported, excluded from headline totals.
-NOT_IN_BITSTREAM = ("EFB_UFM", "EFB_WB_CLK_FREQ")
+NOT_IN_BITSTREAM = ("EFB_UFM", "EFB_WB_CLK_FREQ",
+                    *(f"I2C{n}_{a}" for n in (1, 2) for a in ("ADDRESSING", "SLAVE_ADDR", "BUS_PERF")))
 
 
 # ----------------------------------------------------- tile enum (bits.db) ---

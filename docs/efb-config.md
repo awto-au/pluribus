@@ -9,7 +9,7 @@ Vendor oracle: Diamond 3.14, `scripts/efb_oracle.py` (build, report, compare). O
 | 0x40 | EFB_I2C1 | 5 | `efb_i2c1` target |
 | 0x4a | EFB_I2C2 | 5 | `efb_i2c2` target |
 | 0x54 | EFB_SPI | 10 | this doc |
-| 0x5e | EFB_TC | 18 | payload varies with timer config; not decoded |
+| 0x5e | EFB_TC | 18 | TC_MODE, TC_RESETN decoded (below); rest of payload not decoded |
 | none | EFB_UFM, EFB_WB_CLK_FREQ | | Not in the bitstream, proven below. Scored NOT_IN_BITSTREAM |
 
 ## UFM / WB_CLK_FREQ: whole-.bit proof (#204, 2026-12-16, Diamond 3.14, `efb_oracle.py bitdiff`)
@@ -28,6 +28,12 @@ Vendor oracle: Diamond 3.14, `scripts/efb_oracle.py` (build, report, compare). O
 - Payloads identical across each pair: I2C1/I2C2 `80 04 00 00 00`, SPI slave default, TC `88 55 ff ff ff 7f 00...`.
 - Decision: neither EFB_UFM nor EFB_WB_CLK_FREQ is derivable from the bitstream, with or without I2C/TC enabled. The WB clock rate is a design/timing property; I2C/TC prescalers are runtime registers written over Wishbone. No lifter change; SPI decode untouched.
 - I2C-enabled variants need the pins on the dedicated pads (TQFP100 I2C1 SCL 86 / SDA 85, I2C2 SCL 84 / SDA 83), else par fails with "I2C port ... tied to low but the I2C is enabled"; `efb_oracle.py` drives them from pins.
+
+## I2C / TC attributes (#223, 2026-12-16, Diamond 3.14, `efb_oracle.py` i2c*/tc* variants)
+
+- I2C block (sel 0x40 / 0x4a, 5 bytes), I2C1 single-attribute builds: byte0 0x80 enable, 0x40 `I2C1_GEN_CALL`, 0x20 `I2C1_WAKEUP`; byte1 0x04 in every build; byte2 `I2C1_CLK_DIVIDER` - 1. Not yet in `efb_decode` (I2C2 flag bits unmeasured).
+- `I2Cn_ADDRESSING`, `I2Cn_SLAVE_ADDR`, `I2Cn_BUS_PERF`: payload unchanged and whole `.bit` identical bar the header Date (`efb_oracle.py bitdiff`, pairs i2c1_wb100 / i2c2_base vs addr10, slave7, perf400). Scored NOT_IN_BITSTREAM, with UFM / WB_CLK_FREQ. Diamond DRC: 10BIT needs a 10-digit address, primary I2C address LSB 2 bits `01`.
+- TC block (sel 0x5e): byte0 bit 7 = `TC_RESETN` ENABLED (0x88 vs 0x08); byte1 bits 1:0 = `TC_MODE` (0 WATCHDOG, 1 CTCM, 2 FASTPWM, 3 PFCPWM). WATCHDOG needs `EFB_TC_PORTMODE="WB"` (par error otherwise). Decoded by `efb_decode.decode_tc`.
 
 ## SPI block (sel 0x54) = registers 0x54..0x5D, byte i = register 0x54+i
 
@@ -51,7 +57,8 @@ Vendor oracle: Diamond 3.14, `scripts/efb_oracle.py` (build, report, compare). O
 - `efb_oracle.py compare`: EFB input pin -> driver flop (slice letter + Q index), oracle `ncdread` vs lifted DB.
 - Diamond slice sites are one column right of the lifter's tile column; the offset is identical for all 19 flop-driven pins.
 - Result (2026-12-15, after the #109 global-clock work): 21 / (21 matched + 0 missing + 0 wrong + 2 extra). Extras `I2C1SCLI`/`I2C1SDAI`: the design's `csn`/`d` pins (85/86, R0C11 PIO D/C) ARE the I2C1 hard pads, so the pad nets reach those EFB ports through the CIB_CFG0 fixed conns while I2C1 is disabled and Diamond ties the ports to ground.
-- Fix (#100): a pad-hardwired EFB input is lifted only when its peripheral has a 0x72 block (`machxo2_lift.efb_port_owned`; I2C1 = sel 0x40). Fixture re-lift: 21 / (21 + 0 + 0 + 0). SPI/UFM pad inputs are not gated (V07 SPI path unchanged).
+- Fix (#100): a pad-hardwired EFB input is lifted only when its peripheral has a 0x72 block (`machxo2_lift.efb_port_owned`; I2C1 = sel 0x40). Fixture re-lift: 21 / (21 + 0 + 0 + 0). SPI pad inputs gate on sel 0x54; UFMSN is never reported (UFM emits no block).
+- Pad nets are named whenever the fixed conn exists, reported or not (#223): the pad -> EFB pip is physical, and with no 0x72 block the pad conns are not lifted (an EFB with only UFM enabled leaves no config bit, so it cannot be told from a design without an EFB; efb_ufm_v0/v1 keep 6 ORACLE_ONLY pad pips each, naming those pad nets regresses PIO.pin on SPI-pad DELAYE designs). CIB_CFG0 is placed from a sibling CFG tile when the decode omits it (default-payload designs set no CIB_CFG0 bit; the old (1, 4) fallback joined every WB pin to the wrong column on LCMXO2-1200).
 - WBCLKI: oracle route pad `clk` -> `JPCLKT01` -> `VPRXCLKI0` -> DCC -> `VPTX` -> `HPBX` -> CFG2 `JCLK1` -> `JWBCLKI_EFB`. The DSU already joins it (`apply_pclk_pad_conns` + spine rules). The residual "wrong" was `load.py` pad discovery: the clock pad's `JQ0` is on no `.config` arc (bit-less `JPADDI>JINCK` default mux), so the pad was missing from `pad_map`. `pad_nets_without_arcs` now adds it.
 - SPISCSN matches (pad net on `JCE0`). V07: `JCE0` (CFG3) is fed from `G_HSBX0201`, which the DSU joins through VSRX0200 to pad 27 `FPGA_nCS`; `JWBCLKI` is driven by PLL `JCLKOS2`.
 - Test: `tests/test_machxo2_efb_spi_wiring.py` (fixture `tests/fixtures/machxo2_efb_wb_in.config`).

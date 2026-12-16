@@ -67,6 +67,19 @@ def decode_spi(payload):
     return attrs, unexplained
 
 
+# TC block (sel 0x5E, 18 bytes), measured by single-attribute builds (docs/efb-config.md, #223):
+# byte 0 bit 7 = TC_RESETN ENABLED; byte 1 bits 1:0 = TC_MODE.  Other bits are not decoded yet.
+TC_MODES = {0: "WATCHDOG", 1: "CTCM", 2: "FASTPWM", 3: "PFCPWM"}
+
+
+def decode_tc(payload):
+    """payload: list[int] (18 bytes).  Returns attrs for the measured TC fields."""
+    if len(payload) != 18:
+        return {}
+    return {"TC_RESETN": "ENABLED" if payload[0] & 0x80 else "DISABLED",
+            "TC_MODE": TC_MODES[payload[1] & 0x03]}
+
+
 def decode(efb_config):
     """efb_config: rows (sel, kind, length, payload) with payload a JSON/list str.
 
@@ -85,6 +98,9 @@ def decode(efb_config):
             a, u = decode_spi(data)
             attrs.update(a)
             unexplained += u
+        elif sel == 0x5E:
+            attrs.update(decode_tc(data))
+            notes.append(f"sel 0x5e payload {data}: only TC_MODE, TC_RESETN decoded")
         else:
             notes.append(f"sel 0x{sel:02x} payload {data} not decoded")
     notes.append("EFB_UFM: emits no 0x72 block, not recoverable from config")
