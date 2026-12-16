@@ -1,6 +1,6 @@
 #!/usr/bin/env python3.15t
-"""For each BIT_IDENTICAL group in tests/baselines/machxo2_pio_identity.json, diff the CRAM of the
-group's specimens over every tile except CIB/routing-only ones, and print the differing bits per
+"""For each BIT_IDENTICAL group (evidence kind 'bit-group' in the machxo2 family DB, written by machxo2_pio_identity.py),
+diff the CRAM of the group's specimens over every tile except CIB/routing-only ones, and print the differing bits per
 tile (#204).  A group where no non-CIB bit differs is undecidable from the bitstream.
 Usage: python3.15t scripts/machxo2_pio_group_diff.py
 Log:   tmp/logs/machxo2_pio_group_diff.log
@@ -8,6 +8,7 @@ Log:   tmp/logs/machxo2_pio_group_diff.log
 import json, os, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))
 import machxo2_pio_bank_diff as D  # noqa: E402
 from machxo2_pio_bank_bits import tile_of  # noqa: E402
 
@@ -22,15 +23,24 @@ def bitpath(t):
             return p
 
 
+def groups():
+    import dbtools
+    con = dbtools.open_ro(dbtools.family_db("machxo2"))
+    try:
+        return {k: json.loads(r) for k, r in con.execute("select name, result from evidence where kind='bit-group'")}
+    finally:
+        con.close()
+
+
 def main():
-    tab = json.load(open(os.path.join(REPO, "tests", "baselines", "machxo2_pio_identity.json")))
+    tab = groups()
     n = 0
     for key, g in sorted(tab.items()):
         if len(g["io_types"]) < 2:
             continue
         n += 1
         print("==", key, g["io_types"])
-        ts = sorted(g["specimens"].items())
+        ts = sorted((t, d.split("/", 1)[1]) for t, d in g["specimens"].items())
         for i in range(len(ts)):
             for j in range(i + 1, len(ts)):
                 (ia, a), (ib, b) = ts[i], ts[j]

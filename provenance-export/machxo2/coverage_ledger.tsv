@@ -1,0 +1,2 @@
+family	device	commit	ts	inventory_class	tier	status	n_objects	denominator	source
+machxo2	LCMXO2-1200	3854b707454e705c3bef0b3baa63055defaa70aa	2026-12-16T01:14:17	-	vendor-decoded	open	142	die_bits	claims

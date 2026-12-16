@@ -13,10 +13,11 @@ STATUSES = ("open", "confirmed", "verified-by-sampling", "oracle-verified", "sus
 VERIFIED_STATUSES = ("oracle-verified", "verified-by-sampling")
 KNOWN_STATUSES = ("open", "confirmed", "verified-by-sampling", "oracle-verified")   # counts as known in coverage
 EVIDENCE_KINDS = ("specimen-pair", "vendor-decode", "oracle-compare", "audit", "elimination",
-                  "absence", "image-hit", "roundtrip", "derived-table", "twin-identity")   # derived-table: computed from other rows by a named generator, kept verbatim
+                  "absence", "image-hit", "roundtrip", "derived-table", "twin-identity",
+                  "bit-group", "corpus-sample")   # derived-table: computed from other rows by a named generator, kept verbatim
 CONFIRMING_KINDS = ("specimen-pair", "audit", "oracle-compare", "roundtrip")   # never a claim (circularity)
 SPACES = ("bit", "tile-bit", "pip", "mux-input", "cell-param", "net-attr", "stream-option",
-          "coord-map", "port-map")
+          "coord-map", "port-map", "oracle-verdict")
 SCOPE_KINDS = ("cells", "range", "tile", "tile-class", "keys", "formula", "all")
 SCOPE_SPECIFICITY = {"cells": 0, "keys": 0, "tile": 1, "range": 2, "tile-class": 3, "formula": 4, "all": 5}
 EXPECTATION_STATUSES = ("open", "confirmed", "refuted", "parked")

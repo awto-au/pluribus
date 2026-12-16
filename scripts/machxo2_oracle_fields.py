@@ -17,38 +17,24 @@ CLASSES = ("LUT.", "CCU2.", "WMUX.", "EBR.", "PLL.", "IOL.", "IOLP.", "PIO.", "H
 _OFF = "#OFF"
 # BASE_TYPE -> DRIVE Diamond reports; re_iostd_* : the pad bits do not vary with LPF DRIVE 4/8/12/16
 _FIXED_DRIVE = {"OUTPUT_HSTL18_I": "8", "OUTPUT_SSTL18_I": "8", "OUTPUT_PCI33": "24"}
-_IDENTITY_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                              "tests", "baselines", "machxo2_pio_identity.json")
-_IDENT = {}
-_VCCIO_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                           "tests", "baselines", "machxo2_bank_vccio_proofs.json")
-_VCCIO = {}
+
+
+def V():
+    """Process-wide oracle-verdict claims (provenance/proof_kinds.py): the only source of relabels, loaded once."""
+    from provenance import proof_kinds
+    return proof_kinds.verdicts()
+
+
+def R(rule_id):
+    """Verdict a live rule claim relabels to, or None when the rule has no claim (the scorer then keeps its unrelabelled verdict)."""
+    return V().rule(rule_id)
 
 
 def vccio_twin_proof(tile, io_type, direction):
-    """Proof row (scripts/machxo2_bank_vccio_pairs.py) that a 3.3 V pad of this edge/IO_TYPE/direction has the
+    """Claim meaning (scripts/machxo2_bank_vccio_pairs.py) that a 3.3 V pad of this edge/IO_TYPE/direction has the
     exact bits of its 2.5 V twin (whole .bit identical bar the header), or None (#218)."""
-    if "t" not in _VCCIO:
-        rows = json.load(open(_VCCIO_PATH))["proofs"] if os.path.exists(_VCCIO_PATH) else []
-        _VCCIO["t"] = {(r["tile_prefix"], r["io_type"], r["dir"]): r for r in rows}
-    for (pre, io, d), r in _VCCIO["t"].items():
-        if str(tile).startswith(pre) and io == io_type and d == direction:
-            return r
-    return None
+    return V().vccio_proof(tile, io_type, direction)
 
-
-def identity_key(tile, raw, vccio):
-    """Pad bits + bank VCCIO; VCCIO only matters where a low-voltage DRIVE code (LV_*) is read against it."""
-    if not any(str(v).startswith("LV_") for _k, v in raw):
-        vccio = None
-    return f"{tile}|{vccio}|" + ";".join(f"{k}={v}" for k, v in sorted(map(tuple, raw)))
-
-
-def identity_class(tile, raw, vccio):
-    """{'io_types': [...], 'dirs': [...]} Diamond settings seen on this exact decoded pad bits, or None."""
-    if "t" not in _IDENT:
-        _IDENT["t"] = json.load(open(_IDENTITY_PATH)) if os.path.exists(_IDENTITY_PATH) else {}
-    return _IDENT["t"].get(identity_key(tile, raw, vccio))
 
 # ------------------------------------------------------- vendor param defaults ---
 _VDEF, _VLOCK = {}, threading.Lock()
@@ -111,12 +97,6 @@ def cmp_val(field, dval, ours, src, missing=False):
     if missing or ours is None:
         return rec(field, "LIFT_MISSING", dval, None, src)
     return rec(field, "MATCH" if norm(dval) == norm(ours) else "MISMATCH", dval, ours, src)
-
-
-# EFB attributes proven absent from the bitstream (bitstream pairs differing only in the
-# attribute are identical bar the timestamp; #204).  Reported, excluded from headline totals.
-NOT_IN_BITSTREAM = ("EFB_UFM", "EFB_WB_CLK_FREQ",
-                    *(f"I2C{n}_{a}" for n in (1, 2) for a in ("ADDRESSING", "SLAVE_ADDR", "BUS_PERF")))
 
 
 # ----------------------------------------------------- tile enum (bits.db) ---
@@ -188,18 +168,9 @@ def _depends(init, i):
     return any(((init >> a) & 1) != ((init >> (a ^ (1 << i))) & 1) for a in range(16))
 
 
-_TIE_PROOFS = {}
-
-
 def _tie_proven(cls):
-    """True when tests/baselines/machxo2_tie_twin_proofs.json holds a byte-identical Diamond pair for cls (#219)."""
-    if "t" not in _TIE_PROOFS:
-        path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                            "tests", "baselines", "machxo2_tie_twin_proofs.json")
-        rows = json.load(open(path))["proofs"] if os.path.exists(path) else []
-        _TIE_PROOFS["t"] = {r["class"] for r in rows if r["bits_identical"] and r["config_identical"]
-                            and r["claim"].startswith("CS tied 1")}
-    return cls in _TIE_PROOFS["t"]
+    """True when a twin-tie claim (CS tied 1 + CSDECODE p == tie 0 + CSDECODE ~p, byte-identical Diamond pair) covers cls (#219)."""
+    return V().tie_folded(cls)
 
 
 def const_rec(field, pin, tie, d):
@@ -591,7 +562,7 @@ _PAD_VCCIO = {"INPUT_LVCMOS25R33": "3.3", "INPUT_LVCMOS33R25": "2.5"}
 _PAD_VCCIO_STD = {"INPUT_LVCMOS25R33": "INPUT_LVCMOS25", "INPUT_LVCMOS33R25": "INPUT_LVCMOS33"}
 
 
-def pio_fields(comp, dbroot, pc, rc, ghostfix, ident_ctx=None):
+def pio_fields(comp, dbroot, pc, rc, ghostfix, ident_ctx=None, padkey=None):
     r, c, letter = rc
     f = P.config_fields(comp["config"])
     tt = pc.tile_type.get((r, c))
@@ -604,24 +575,20 @@ def pio_fields(comp, dbroot, pc, rc, ghostfix, ident_ctx=None):
     for k in ("PULLMODE", "DRIVE", "SLEWRATE", "OPENDRAIN"):
         if k in ib:
             x = enum_rec(dbroot, tt, tenum, f"PIO.{k}", pre + k, ib[k])
-            if (k == "DRIVE" and x["verdict"] in ("LIFT_MISSING", "MISMATCH")
+            if (k == "DRIVE" and x["verdict"] in ("LIFT_MISSING", "MISMATCH") and R("pio-drive-fixed")
                     and _FIXED_DRIVE.get(tenum.get(pre + "BASE_TYPE")) == ib[k]):
-                # Diamond reports a fixed DRIVE for these; the pad bits are identical for LPF DRIVE 4/8/12/16
-                x = rec("PIO.DRIVE", "MATCH", ib[k], "(fixed by IO_TYPE)", "decode")
+                x = rec("PIO.DRIVE", R("pio-drive-fixed"), ib[k], "(fixed by IO_TYPE)", "decode")
             if k == "DRIVE" and x["verdict"] == "LIFT_MISSING":
                 bt = tenum.get(pre + "BASE_TYPE") or ""
-                if bt.startswith("INPUT_"):
-                    # output enable (F2B36) clear: Diamond BIDIR with tri-state held high, no drive bits (3/3 bb_ts_high)
-                    x = rec("PIO.DRIVE", "NOT_IN_BITSTREAM", ib[k], bt, "decode")
-                elif ib[k] in ("16", "24") and tenum.get(pre + "OPENDRAIN") == "ON":
-                    # DRIVE 16 (LVCMOS12/15/18/33) / 24 (LVCMOS25): Diamond emits OPENDRAIN ON and no drive bits (#204, coverage5 od16_*, lvdrive_*)
-                    x = rec("PIO.DRIVE", "NOT_IN_BITSTREAM", ib[k], "(encoded as OPENDRAIN ON)", "decode")
+                if bt.startswith("INPUT_") and R("pio-drive-input-no-oe"):
+                    x = rec("PIO.DRIVE", R("pio-drive-input-no-oe"), ib[k], bt, "decode")
+                elif ib[k] in ("16", "24") and tenum.get(pre + "OPENDRAIN") == "ON" and R("pio-drive-od16"):
+                    x = rec("PIO.DRIVE", R("pio-drive-od16"), ib[k], "(encoded as OPENDRAIN ON)", "decode")
             out.append(x)
         elif k == "OPENDRAIN":
             x = enum_rec(dbroot, tt, tenum, "PIO.OPENDRAIN", pre + k, "OFF")
-            # BASE_TYPE/DRIVE/PULLMODE share OFF's bits, so OFF never decodes; ON would
-            if x["verdict"] == "LIFT_MISSING":
-                x = rec("PIO.OPENDRAIN", "MATCH", "OFF", "(no ON option decoded)", "decode")
+            if x["verdict"] == "LIFT_MISSING" and R("pio-opendrain-off"):
+                x = rec("PIO.OPENDRAIN", R("pio-opendrain-off"), "OFF", "(no ON option decoded)", "decode")
             out.append(x)
     if "BANK_VCCIO" in ib and ident_ctx is not None:
         pad_v = _PAD_VCCIO.get(tenum.get(pre + "BASE_TYPE"))   # input standard read against another VCCIO: pad bits carry it (#218)
@@ -636,9 +603,8 @@ def pio_fields(comp, dbroot, pc, rc, ghostfix, ident_ctx=None):
     if ib.get("HYSTERESIS", "NA") != "NA":
         out.append(enum_rec(dbroot, tt, tenum, "PIO.HYSTERESIS", pre + "HYSTERESIS", ib["HYSTERESIS"]))
     if "CLAMP" in ib and ib["CLAMP"] in ("ON", "PCI") and f.get("PADDI", _OFF) == _OFF \
-            and pre + "CLAMP" not in tenum:
-        # output-only pad: 16/16 PCI33 outputs (Diamond CLAMP=ON) have F4B41 clear, no other output carries CLAMP
-        out.append(rec("PIO.CLAMP", "NOT_IN_BITSTREAM", ib["CLAMP"], tenum.get(pre + "CLAMP", "OFF"), "decode"))
+            and pre + "CLAMP" not in tenum and R("pio-clamp-output-only"):
+        out.append(rec("PIO.CLAMP", R("pio-clamp-output-only"), ib["CLAMP"], tenum.get(pre + "CLAMP", "OFF"), "decode"))
     elif "CLAMP" in ib:
         out.append(enum_rec(dbroot, tt, tenum, "PIO.CLAMP", pre + "CLAMP",
                                 "PCI" if ib["CLAMP"] == "ON" and "ON" not in tile_enums(dbroot, tt)[pre + "CLAMP"][1]
@@ -646,44 +612,41 @@ def pio_fields(comp, dbroot, pc, rc, ghostfix, ident_ctx=None):
     has_in = f.get("PADDI", _OFF) != _OFF
     has_out = f.get("DATAMUX", _OFF) != _OFF
     ours_bt = tenum.get(pre + "BASE_TYPE")
-    ident = None
-    if ident_ctx is not None:
-        raw = [(k, v) for k, v in pc.enums.get((r, c), {}).items() if k.startswith(pre)]
-        ident = identity_class(tt, raw, ident_ctx(pc, r, c))
+
+    def ident():
+        """BIT_IDENTICAL claim of this pad's raw CRAM bits (machxo2_pad_bits), parsed only when a verdict would be a fault."""
+        k = padkey(letter, r, c) if padkey else None
+        return V().pio_identity(k) if k else None
     if "IO_TYPE" in ib:
         want = ib["IO_TYPE"]
         if ours_bt is None:
             out.append(rec("PIO.IO_TYPE", "LIFT_MISSING", want, None, "decode"))
-        elif ours_bt == "FAILSAFE_RCV":
-            # hard-IP-owned pad: only F4B39 set, no standard bits (6/6 cfgspi pads, Diamond LVCMOS33 BIDIR)
-            out.append(rec("PIO.IO_TYPE", "NOT_IN_BITSTREAM", want, ours_bt, "decode"))
+        elif ours_bt == "FAILSAFE_RCV" and R("pio-iotype-failsafe"):
+            out.append(rec("PIO.IO_TYPE", R("pio-iotype-failsafe"), want, ours_bt, "decode"))
         else:
             opts = tile_enums(dbroot, tt)[pre + "BASE_TYPE"][1]
             full = ours_bt.split("_", 1)[0] + "_" + want      # LVCMOS33 and LVTTL33 share bits
             same = full == ours_bt or (full in opts and opts[full] == opts.get(ours_bt)) or full == _PAD_VCCIO_STD.get(ours_bt)
             v = "MATCH" if same else "MISMATCH"
-            if v == "MISMATCH" and ident and want in ident["io_types"]:
-                v = "BIT_IDENTICAL"       # another Diamond IO_TYPE and this one share these exact pad bits
+            if v == "MISMATCH" and (g := ident()) and want in g["io_types"]:
+                v = g["verdict"]          # another Diamond IO_TYPE and this one share these exact pad bits
             out.append(rec("PIO.IO_TYPE", v, want, ours_bt, "decode"))
     if has_in or has_out:
         want = "BIDIR" if has_in and has_out else "INPUT" if has_in else "OUTPUT"
-        if ours_bt is None and ib.get("PERSISTENT") == "ON":
-            # sysCONFIG-owned pad (PERSISTENT=ON, no IO_TYPE): no PIO standard bits (syscfg_mstspi_enable pad 27)
-            out.append(rec("PIO.dir", "NOT_IN_BITSTREAM", want, None, "decode"))
+        if ours_bt is None and ib.get("PERSISTENT") == "ON" and R("pio-dir-persistent"):
+            out.append(rec("PIO.dir", R("pio-dir-persistent"), want, None, "decode"))
         elif ours_bt is None:
             out.append(rec("PIO.dir", "LIFT_MISSING", want, None, "decode"))
         else:
-            # FAILSAFE_RCV alone = hard-IP-owned pad (output enable F2B36 clear); Diamond: BIDIR in 96/96 (#204)
-            have = "BIDIR" if ours_bt == "FAILSAFE_RCV" else ours_bt.split("_", 1)[0]
-            v = "MATCH" if have == want else "MISMATCH"
-            if v == "MISMATCH" and ident and want in ident["dirs"]:
-                v = "BIT_IDENTICAL"
+            have = "BIDIR" if ours_bt == "FAILSAFE_RCV" and R("pio-dir-failsafe") else ours_bt.split("_", 1)[0]
+            v = R("pio-dir-failsafe") if have == want and ours_bt == "FAILSAFE_RCV" else "MATCH" if have == want else "MISMATCH"
+            if v == "MISMATCH" and (g := ident()) and want in g["dirs"]:
+                v = g["verdict"]
             out.append(rec("PIO.dir", v, want, ours_bt, "decode"))
     if f.get("ODMUX", _OFF) != _OFF:
         # ODMUX TRIMUX = pad driver enabled by the tri-state path; 1 = enable constant-off (F2B36 clear, INPUT_* type)
-        if ours_bt is None and ib.get("PERSISTENT") == "ON":
-            # sysCONFIG-owned pad without standard bits (same case as PIO.dir below)
-            out.append(rec("PIO.ODMUX", "NOT_IN_BITSTREAM", f["ODMUX"], None, "decode"))
+        if ours_bt is None and ib.get("PERSISTENT") == "ON" and R("pio-odmux-persistent"):
+            out.append(rec("PIO.ODMUX", R("pio-odmux-persistent"), f["ODMUX"], None, "decode"))
         elif ours_bt is None:
             out.append(rec("PIO.ODMUX", "LIFT_MISSING", f["ODMUX"], None, "decode"))
         else:
@@ -814,14 +777,13 @@ def hip_fields(comp, pc, dbroot=None, resolve=None, dnet_to_lift=None, pad_net=N
                 if x:
                     out.append(x)
             if t == "JTAG":
-                # JTDO1/2 tied 0: an input pin with no routed fabric net reads 0 (#204)
                 for tpin, tv in sorted(_t.items()):
                     d = lp.get(tpin)
                     if d is None or any(n.startswith(f"{tpin}: no fabric wire") for n in recs[0]["not_lifted"]):
                         out.append(rec("HIP.JTAG.tie", "LIFT_MISSING", f"{tpin}={tv}", None, "lift"))
                     else:
                         out.append(const_rec("HIP.JTAG.tie", tpin, tv,
-                                             {"net": d["net"], "const": 0 if d["net"] is None else None}))
+                                             {"net": d["net"], "const": 0 if d["net"] is None and R("hip-jtag-tie-unrouted") else None}))
         return out
     if t in _CLKPRIM:
         return clkprim_fields(comp, pc, f, twin_proven)
@@ -829,7 +791,7 @@ def hip_fields(comp, pc, dbroot=None, resolve=None, dnet_to_lift=None, pad_net=N
     return [rec(f"HIP.{t}.present", "LIFT_MISSING", f.get("MODE", t), None, "lift")]
 
 
-# DQSDLLC.FIN is not in the bitstream: coverage6 dll_def (FIN=100) and dll_fin25 (FIN=25) decode identically (#212).
+# DQSDLLC.FIN: twin-attr claim field|HIP.DQSDLL.FIN (coverage6 dll_def vs dll_fin25, scripts/machxo2_attr_pairs.py).
 _DLL_NIB = {"DQSDLL": ("FIN",), "DLLDEL": ()}
 _DLL_PARAMS = {"DQSDLL": ("GSR", "LOCK_SENSITIVITY", "FORCE_MAX_DELAY"), "DLLDEL": ("DEL_ADJ", "DEL_VAL")}
 
@@ -849,7 +811,8 @@ def dll_fields(comp, pc, dbroot, resolve, dnet_to_lift, f, pad_net=None):
     out = [rec(f"HIP.{t}.present", "MATCH", comp["site"], cell["name"], "lift")]
     for k in _DLL_NIB[t]:
         if k in p or k in dflt:
-            out.append(rec(f"HIP.{t}.{k}", "NOT_IN_BITSTREAM", p.get(k, dflt.get(k)), None, "decode"))
+            out.append(rec(f"HIP.{t}.{k}", "NOT_IN_BITSTREAM" if V().not_in_bitstream(f"HIP.{t}.{k}") else "LIFT_MISSING",
+                           p.get(k, dflt.get(k)), None, "decode"))
     for k in _DLL_PARAMS[t]:
         out.append(cmp_val(f"HIP.{t}.{k}", p.get(k, dflt.get(k)), cell["params"].get(k), "lift"))
     if resolve and dnet_to_lift is not None:
@@ -886,7 +849,7 @@ def clkprim_fields(comp, pc, f, twin_proven=False):
         return out
     why = K.undecidable(t, comp["config"], pc, recs)
     if t == "ECLKSYNC" and isinstance(twin_proven, dict) and comp["name"] in twin_proven:
-        # twin_proven: comp -> proof reason from machxo2_cell_twin_proofs.json (None = chain without a proof row, #216)
+        # twin_proven: comp -> proof reason from twin-cell claims (None = chain without a claim, #216)
         why = twin_proven[comp["name"]] if "STOP=0" in comp["config"] else None
     if why:
         return [rec(f"HIP.{t}.present", "UNDECIDABLE", comp["site"], why, "decode")]
@@ -904,7 +867,7 @@ def efb_fields(comp, pc):
     spi_on = p.get("EFB_SPI") == "ENABLED"
     for k in sorted(set(p) | {"EFB_I2C1", "EFB_I2C2", "EFB_SPI", "EFB_TC", "EFB_UFM", "EFB_WB_CLK_FREQ"}):
         dv = p.get(k, dflt.get(k))
-        if k in NOT_IN_BITSTREAM:
+        if V().not_in_bitstream(f"EFB.{k}"):
             out.append(rec(f"EFB.{k}", "NOT_IN_BITSTREAM", dv, None, "decode"))
             continue
         if k.startswith("SPI_") and not spi_on:

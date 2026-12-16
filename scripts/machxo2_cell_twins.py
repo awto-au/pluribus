@@ -61,7 +61,6 @@ SETINFO.update({"old_dcca": ("diamond-fuzz", "dcca"), "old_eclksynca": ("diamond
                 "old_eclksynca_stop0": ("diamond-fuzz", "eclksynca_stop0"), "g2_ecs_sync": ("globals2", "ecs_sync"),
                 "c6_dll_eclk": ("coverage6", "dll_eclk"), "c6_dll_eclkclk_p86": ("coverage6", "dll_eclkclk_p86"),
                 "c6_dll_eclkclk_p88": ("coverage6", "dll_eclkclk_p88")})
-PROOFS = REPO / "tests" / "baselines" / "machxo2_cell_twin_proofs.json"
 # a twin proves "cell not in bitstream" only if the .bit differs in the ASCII header (Date: stamp) alone;
 # the header ends at the 0xBDB3 preamble
 LPF_EXTRA = {"old_dcca": 'USE PRIMARY NET "clk_c";'}
@@ -143,42 +142,32 @@ def _chains(name):
 
 
 def record(name, res):
-    """Twin-identity evidence for name; add/replace the proof row (with evidence_id) when the twin proves the bitstream identical."""
+    """Twin-identity evidence for name; the claims are re-derived by TC.rebuild_claims (provenance/proof_kinds.py)."""
     if not res:
         log(f"{name}: no build, nothing recorded")
         return
     ok = bool(res["config_identical"] and res["len_cell"] == res["len_twin"]
               and res["header_end"] > 0 and all(i < res["header_end"] for i in res["differing_bytes"]) and res["n_diff"] == len(res["differing_bytes"]))
     st, design = SETINFO[name]
+    meta = {"pair": "cell vs twin (cells replaced by assign)", "twin": name}
+    if ok:     # what the claim needs: the fused net pairs the scorer relabels, and for isolated chains their footprint
+        pairs = fused_pairs(name)
+        meta.update({"set": st, "design": design, "cell": "DCCA" if name == "old_dcca" else "ECLKSYNCA",
+                     "pairs": [list(pr) for pr in pairs], "n_cells": len(pairs)})
+        if st == "eclkiso":    # shape proof: applies to any design chain with exactly this footprint (scorer, #216)
+            meta["shape_proof"] = True
+            meta["chains"] = [{k: v for k, v in c.items() if k != "pair"} for c in _chains(name).values()]
     with TC.engine_conn() as conn:
-        eid = TC.record_pair(conn, f"{st}/{design}|{name}", f"{PROOFS.relative_to(REPO)}:{st}/{design}", "scripts/machxo2_cell_twins.py",
-                             f"{st}/{design}", f"twins/cell/{name}", {**res["ident"], "identical": ok},
-                             {"pair": "cell vs twin (cells replaced by assign)", "twin": name})
-    log(f"{name}: evidence {eid} identical={ok}")
-    if not ok:
-        log(f"{name}: NOT proven (no proof row)")
-        return
-    rows = json.loads(PROOFS.read_text())["proofs"] if PROOFS.exists() else []
-    rows = [r for r in rows if (r["set"], r["design"]) != (st, design)]
-    rows.append({"set": st, "design": design, "cell": "DCCA" if name == "old_dcca" else "ECLKSYNCA",
-                 "nets": [x for pr in fused_pairs(name) for x in pr], "pairs": [list(pr) for pr in fused_pairs(name)],
-                 "n_cells": len(fused_pairs(name)), "twin": "cell replaced by assign, same LPF",
-                 "config_identical": True, "n_bytes_differ": res["n_diff"], "differing_bytes": res["differing_bytes"],
-                 "evidence_id": eid, "date": "2026-12-16"})
-    if st == "eclkiso":    # shape proof: applies to any design chain with exactly this footprint (scorer, #216)
-        rows[-1]["shape_proof"] = True
-        rows[-1]["chains"] = [{k: v for k, v in c.items() if k != "pair"} for c in _chains(name).values()]
-    rows.sort(key=lambda r: (r["set"], r["design"]))
-    PROOFS.parent.mkdir(exist_ok=True)
-    PROOFS.write_text(json.dumps({"_doc": "scripts/machxo2_cell_twins.py --record; read by machxo2_oracle_compare.py (#216)",
-                                  "proofs": rows}, indent=1) + "\n")
+        eid = TC.record_pair(conn, f"{st}/{design}|{name}", f"scripts/machxo2_cell_twins.py:{st}/{design}", "scripts/machxo2_cell_twins.py",
+                             f"{st}/{design}", f"twins/cell/{name}", {**res["ident"], "identical": ok}, meta)
+    log(f"{name}: evidence {eid} identical={ok}" + ("" if ok else " (NOT proven: no claim)"))
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", nargs="*")
     ap.add_argument("--rebuild", action="store_true")
-    ap.add_argument("--record", action="store_true", help="write proof rows to " + str(PROOFS.relative_to(REPO)))
+    ap.add_argument("--record", action="store_true", help="write twin-identity evidence, then re-derive the oracle-verdict claims")
     a = ap.parse_args()
     out = {}
     for n in a.only or SPECS:
@@ -186,6 +175,8 @@ def main():
         log(f"{n}: {out[n]}")
         if a.record:
             record(n, out[n])
+    if a.record:
+        TC.rebuild_claims(log)
     (REPO / "tmp" / "twins").mkdir(parents=True, exist_ok=True)
     (REPO / "tmp" / "twins" / "result.json").write_text(json.dumps(out, indent=1))
 

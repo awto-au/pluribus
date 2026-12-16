@@ -1,5 +1,4 @@
 """Twin-proof gating of the fused ECLKSYNCA/DCC net pair verdict (#216)."""
-import json
 import os
 import sys
 
@@ -42,14 +41,11 @@ def test_other_verdicts_untouched():
     assert v(verdict="LIFT_MISSING") == "LIFT_MISSING"
 
 
-def test_proof_table_rows_well_formed():
-    rows = json.load(open(os.path.join(REPO, "tests", "baselines", "machxo2_cell_twin_proofs.json")))["proofs"]
-    assert rows
-    keys = [(r["set"], r["design"]) for r in rows]
-    assert len(set(keys)) == len(keys)
-    for r in rows:
-        assert r["pairs"] and all(len(p) == 2 for p in r["pairs"]) and r["config_identical"] is True and r["date"]
-    assert M.load_twin_proofs() == {(r["set"], r["design"]): frozenset(frozenset(p) for p in r["pairs"]) for r in rows}
+def test_net_fuse_claims_well_formed(oracle_verdicts):
+    assert oracle_verdicts.fused
+    for (st, design), pairs in oracle_verdicts.fused.items():
+        assert pairs and all(len(p) == 2 for p in pairs), (st, design)
+    assert ("coverage10", "clkm_13_osch_pad_cdiv_pll") in oracle_verdicts.fused
 
 
 def _oracle(site="TECLKSYNC1", src="JECLKCIB1", pad="12", cd="TCLKDIV1", stop="STOP=0", ni="ec0_c", no="eo0"):
@@ -82,8 +78,5 @@ def test_design_row_proves_its_pair_without_shape():
     assert M.eclk_proofs(_oracle(), "s", "other", rows, frozenset())["ue0"] is None
 
 
-def test_shape_rows_are_isolated_specimens_with_chains():
-    rows = json.load(open(os.path.join(REPO, "tests", "baselines", "machxo2_cell_twin_proofs.json")))["proofs"]
-    sh = [r for r in rows if r.get("shape_proof")]
-    assert sh and all(r["set"] == "eclkiso" and r["n_cells"] == 1 and len(r["chains"]) == 1 for r in sh)
-    assert M.load_shape_proofs() == frozenset((c["eclksync"], c["src"], c["pad"], c["clkdiv"], c["stop"]) for r in sh for c in r["chains"])
+def test_shape_claims_are_isolated_chains(oracle_verdicts):
+    assert oracle_verdicts.shapes and all(len(k) == 5 and k[4] == 0 for k in oracle_verdicts.shapes)

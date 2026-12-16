@@ -1,0 +1,2 @@
+family	criterion	state	met_run	met_commit	updated_at
+machxo2	json:{"headline":100,"required_members":4,"rule":"every required member: every category headline 100 %, wrong 0","wrong":0}	open			2026-12-16T17:25:38

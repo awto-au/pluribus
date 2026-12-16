@@ -1,0 +1,2 @@
+id	kind	name	version	code_ref	parameters	training_evidence	created_commit
+trellis-tiledb-v1	deterministic	prjtrellis tile database (vendored device-db/)	1	lifters/trellis_lift.py			3854b707454e705c3bef0b3baa63055defaa70aa

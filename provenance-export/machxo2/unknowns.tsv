@@ -1,0 +1,2 @@
+family	device	space	subject_key	scope_id	reason	status	absence_evidence	inventory_class	n_objects	note	created_commit	updated_at
+machxo2	LCMXO2-1200	oracle-verdict	rule|pio-drive-od16	ref:552789583ee52f10	unasked	open			1	no corpus-sample evidence: DRIVE 16/24 with OPENDRAIN ON: Diamond emits OPENDRAIN ON and no drive bits	84b877a55d546bff97d1755d04edde087991173b	

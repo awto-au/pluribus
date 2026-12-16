@@ -1,93 +1,120 @@
 #!/usr/bin/env python3.15t
-"""Group Diamond PIO settings by the raw decoded pad bits (#204).
+"""Group Diamond PIO settings by the raw CRAM bits of the pad (#204, #233).
 
-Per PIO in every corpus target: key = raw decoded PIO<letter>.* enums + bank VCCIO,
-value = Diamond (IO_TYPE, PULLMODE, DRIVE, OPENDRAIN, CLAMP, dir).  A key with >1
-Diamond IO_TYPE = bitstream-identical: the decode cannot tell them apart.
-Usage: python3.15t scripts/machxo2_pio_identity.py [--corpus DIR...] [--table OUT]
-The table feeds the BIT_IDENTICAL verdict in machxo2_oracle_fields.pio_fields; regenerate after any decode change.
+Per PIO in every corpus target: key = machxo2_pad_bits.PadBits.key (raw bits of the PIO<letter>.* positions of the
+pad tile, plus bank VCCIO bits where an LV_* drive is read), value = Diamond IO_TYPE and direction.
+A key with >1 IO_TYPE or >1 direction = the pad bits cannot tell them apart: one evidence(kind='bit-group') row.
+--record upserts the rows and re-derives the oracle-verdict claims (provenance/proof_kinds.py: pio-identity).
+Usage: python3.15t scripts/machxo2_pio_identity.py [--sets S ...] [--data-repo DIR] [--record] [--compare-old FILE]
 Log:   tmp/logs/machxo2_pio_identity.log
 """
-import argparse, json, os, sys
+import argparse
+import json
+import os
+import sys
 from collections import defaultdict
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE); sys.path.insert(0, os.path.dirname(HERE))
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parent
+sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(REPO))
 import toolchain  # noqa: E402
 os.environ.setdefault("TRELLIS_DBROOT", toolchain.trellis_dbroot())
 import diamond_oracle_parse as P  # noqa: E402
+import machxo2_pad_bits as PB  # noqa: E402
+import machxo2_twin_common as TC  # noqa: E402
 from lifters import machxo2_lift as ML  # noqa: E402
 from machxo2_oracle_compare import pad_sites  # noqa: E402
-from machxo2_oracle_fields import segs, identity_key  # noqa: E402
+from machxo2_oracle_fields import segs  # noqa: E402
+
+LOG = REPO / "tmp/logs/machxo2_pio_identity.log"
+DEFAULT_SETS = ("diamond-fuzz", "coverage5", "coverage7", "bankvccio")   # the specimens the pre-#233 table was built from
 
 
-def _decode(bits_dir, t, cp):
-    """Re-decode impl1/fuzz_impl1.bit with the current DB + overrides into cp."""
-    import native_config
-    bit = os.path.join(bits_dir, t, "impl1", "fuzz_impl1.bit")
-    text, _pb, _bram = native_config.config_from_file(bit, device="LCMXO2-1200", db_root=os.environ["TRELLIS_DBROOT"])
-    with open(cp, "w") as fh:
-        fh.write(text)
+def log(m):
+    LOG.parent.mkdir(parents=True, exist_ok=True)
+    with open(LOG, "a") as f:
+        f.write(m + "\n")
+    print(m, flush=True)
 
 
-def collect(corpus, only=None, bits_dir=None):
-    L = ML.MachXO2Lift("LCMXO2-1200")
-    rows = []
-    for t in sorted(only or os.listdir(corpus)):
-        op, cp = (os.path.join(corpus, t, n) for n in ("oracle.json", "decoded.config"))
-        if not os.path.exists(op):
+def one(root, st, t, L, dbroot):
+    d = root / "corpus/machxo2" / st / t
+    bit = (root / "diamond-fuzz/targets" / t if st == "diamond-fuzz" else d) / "impl1/fuzz_impl1.bit"
+    if not (d / "oracle.json").exists() or not bit.exists():
+        return []
+    O = json.loads((d / "oracle.json").read_text())
+    pads, rows, pb = pad_sites(O["package"]), [], PB.PadBits(str(bit), dbroot, L.tile_rc)
+    for comp in O["comps"]:
+        if comp["type"] != "PIO" or comp["site"] not in pads:
             continue
-        if bits_dir:
-            _decode(bits_dir, t, cp)
-        if not os.path.exists(cp):
+        r, c, ltr = pads[comp["site"]]
+        f = P.config_fields(comp["config"])
+        _a, ib, _t = segs(f.get("IOBUF", ""))
+        if "IO_TYPE" not in ib:
             continue
-        O = json.load(open(op))
-        pc = L.parse_config(cp)
-        pads = pad_sites(O["package"])
-        for comp in O["comps"]:
-            if comp["type"] != "PIO" or comp["site"] not in pads:
-                continue
-            r, c, ltr = pads[comp["site"]]
-            f = P.config_fields(comp["config"])
-            _a, ib, _t = segs(f.get("IOBUF", ""))
-            if "IO_TYPE" not in ib:
-                continue
-            has_in, has_out = f.get("PADDI", "#OFF") != "#OFF", f.get("DATAMUX", "#OFF") != "#OFF"
-            d = "BIDIR" if has_in and has_out else "INPUT" if has_in else "OUTPUT" if has_out else "-"
-            en = pc.enums.get((r, c), {})
-            raw = tuple(sorted((k, v) for k, v in en.items() if k.startswith(f"PIO{ltr}.")))
-            vccio = ML.bank_vccio(pc.enums, pc.tile_type, r, c)
-            rows.append({"target": t, "site": comp["site"], "tile": pc.tile_type.get((r, c)),
-                         "raw": [list(x) for x in raw], "vccio": vccio,
-                         "dia": {k: ib.get(k) for k in ("IO_TYPE", "PULLMODE", "DRIVE", "OPENDRAIN", "CLAMP")} | {"dir": d}})
+        has_in, has_out = f.get("PADDI", "#OFF") != "#OFF", f.get("DATAMUX", "#OFF") != "#OFF"
+        key = pb.key(ltr, r, c)
+        if key:
+            rows.append({"key": key, "design": f"{st}/{t}", "io_type": ib["IO_TYPE"],
+                         "dir": "BIDIR" if has_in and has_out else "INPUT" if has_in else "OUTPUT" if has_out else "-"})
     return rows
 
 
 def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--corpus", nargs="+", default=[os.path.join(os.path.dirname(HERE), "corpus", "machxo2", n)
-                                                    for n in ("diamond-fuzz", "coverage5", "coverage7", "bankvccio")])
-    ap.add_argument("--bits-dir", help="targets dir with impl1/fuzz_impl1.bit: re-decode each target first (rewrites decoded.config)")
-    ap.add_argument("--json")
-    ap.add_argument("--table", help="write the identity table (tests/baselines/machxo2_pio_identity.json)")
-    ap.add_argument("--only", nargs="*")
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--sets", nargs="+", default=list(DEFAULT_SETS))
+    ap.add_argument("--data-repo", default=str(TC.MAIN))
+    ap.add_argument("--workers", type=int, default=8)
+    ap.add_argument("--record", action="store_true")
+    ap.add_argument("--compare-old", help="pre-#233 machxo2_pio_identity.json: report how its groups map onto the raw-bit groups")
     a = ap.parse_args()
-    rows = [r for c in a.corpus for r in collect(c, a.only, a.bits_dir)]
-    if a.json:
-        json.dump(rows, open(a.json, "w"))
+    root, dbroot = Path(a.data_repo), os.environ["TRELLIS_DBROOT"]
+    L = ML.MachXO2Lift("LCMXO2-1200")
+    jobs = [(st, t) for st in a.sets for t in sorted(os.listdir(root / "corpus/machxo2" / st))
+            if (root / "corpus/machxo2" / st / t).is_dir()]
+    with ThreadPoolExecutor(a.workers) as ex:
+        rows = [r for rs in ex.map(lambda j: one(root, j[0], j[1], L, dbroot), jobs) for r in rs]
     g = defaultdict(lambda: {"io_types": defaultdict(list), "dirs": defaultdict(list)})
     for x in rows:
-        k = identity_key(x["tile"], x["raw"], x["vccio"])
-        g[k]["io_types"][x["dia"]["IO_TYPE"]].append(x["target"])
-        g[k]["dirs"][x["dia"]["dir"]].append(x["target"])
-    table = {k: {"io_types": sorted(v["io_types"]), "dirs": sorted(v["dirs"]),
-                 "specimens": {t: ts[0] for t, ts in v["io_types"].items()}}
-             for k, v in g.items() if len(v["io_types"]) > 1 or len(v["dirs"]) > 1}
-    for k, v in sorted(table.items()):
-        print(k, v["io_types"], v["dirs"])
-    print(f"{len(table)} identical-bits keys (>1 Diamond IO_TYPE or dir) of {len(g)}; {len(rows)} PIOs")
-    if a.table:
-        with open(a.table, "w") as fh:
-            json.dump(table, fh, indent=1, sort_keys=True)
+        g[x["key"]]["io_types"][x["io_type"]].append(x["design"])
+        g[x["key"]]["dirs"][x["dir"]].append(x["design"])
+    groups = {k: v for k, v in g.items() if len(v["io_types"]) > 1 or len(v["dirs"]) > 1}
+    for k, v in sorted(groups.items()):
+        log(f"{k} {sorted(v['io_types'])} {sorted(v['dirs'])}")
+    log(f"{len(groups)} identical-bits keys (>1 Diamond IO_TYPE or dir) of {len(g)}; {len(rows)} PIOs in {len(jobs)} targets")
+    if a.compare_old:
+        old = json.load(open(a.compare_old))
+        sig = lambda io, di: (tuple(sorted(io)), tuple(sorted(di)))   # noqa: E731
+        new_sigs = {sig(v["io_types"], v["dirs"]) for v in groups.values()}
+        old_sigs = {sig(v["io_types"], v["dirs"]) for v in old.values()}
+        log(f"old groups {len(old)} (distinct io/dir signatures {len(old_sigs)}), new {len(groups)} ({len(new_sigs)}); "
+            f"signatures only in old: {sorted(old_sigs - new_sigs)}; only in new: {sorted(new_sigs - old_sigs)}")
+    if not a.record:
+        return
+    import schema as S
+    from sqlalchemy import select
+    from provenance import evidence_io as E
+    with TC.engine_conn() as conn:
+        build = {r.design: r.id for r in conn.execute(select(S.corpus_builds.c.design, S.corpus_builds.c.id))}
+        E.ensure_family(conn, TC.FAMILY)
+        conn.execute(S.evidence.delete().where(S.evidence.c.family == TC.FAMILY, S.evidence.c.kind == "bit-group"))
+        for k, v in sorted(groups.items()):
+            _p, ttype, letter, pad, vccio = k.split("|", 4)
+            spec = {t: sorted(ds)[0] for t, ds in sorted(v["io_types"].items())}
+            ds = sorted(spec.values())
+            res = {"subject_key": k, "tile_type": ttype, "letter": letter, "pad_bits": pad, "vccio_bits": vccio,
+                   "io_types": sorted(v["io_types"]), "dirs": sorted(v["dirs"]), "specimens": spec,
+                   "n_pads": sum(len(x) for x in v["io_types"].values())}
+            conn.execute(S.evidence.insert().values(
+                kind="bit-group", family=TC.FAMILY, device=TC.DEVICE, name=k, source_ref="scripts/machxo2_pio_identity.py",
+                generator="scripts/machxo2_pio_identity.py", build_base=build.get(ds[0]), build_spec=build.get(ds[-1]),
+                tool_version=TC.TOOL, stable=True, result=res, n_objects=res["n_pads"], commit=E.git_head(REPO)))
+        from provenance import proof_kinds as PK
+        n, u = PK.rebuild(conn, E.git_head(REPO))
+        log(f"recorded {len(groups)} bit-group rows; oracle-verdict claims {n}, unknowns {u}")
 
 
 if __name__ == "__main__":

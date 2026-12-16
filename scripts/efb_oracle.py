@@ -419,26 +419,26 @@ def cmd_compare(args, log):
     return 0
 
 
-# (a, b, attribute that differs) pairs for `bitdiff`
+# (a, b, attribute that differs, scorer fields proven absent from the bitstream) pairs for `bitdiff`
 BITDIFF_PAIRS = [
-    ("spi_default", "spi_wbclk_50", "WB_CLK_FREQ, SPI"),
-    ("i2c1_wb100", "i2c1_wb50", "WB_CLK_FREQ, I2C1"),
-    ("tc_wb100", "tc_wb50", "WB_CLK_FREQ, TC"),
-    ("i2c1_wb100", "i2c1_addr10", "I2C1_ADDRESSING + SLAVE_ADDR (10BIT)"),
-    ("i2c1_wb100", "i2c1_slave7", "I2C1_SLAVE_ADDR (7 bit)"),
-    ("i2c1_wb100", "i2c1_perf400", "I2C1_BUS_PERF"),
-    ("i2c2_base", "i2c2_addr10", "I2C2_ADDRESSING + SLAVE_ADDR (10BIT)"),
-    ("i2c2_base", "i2c2_slave7", "I2C2_SLAVE_ADDR (7 bit)"),
-    ("i2c2_base", "i2c2_perf400", "I2C2_BUS_PERF"),
-    ("all_wb100", "all_wb50", "WB_CLK_FREQ, all peripherals"),
-    ("all_wb100", "all_wb12", "WB_CLK_FREQ 12.5, all peripherals"),
-    ("all_wb100", "all_ufm_off", "EFB_UFM, all peripherals"),
+    ("spi_default", "spi_wbclk_50", "WB_CLK_FREQ, SPI", ["EFB.EFB_WB_CLK_FREQ"]),
+    ("i2c1_wb100", "i2c1_wb50", "WB_CLK_FREQ, I2C1", ["EFB.EFB_WB_CLK_FREQ"]),
+    ("tc_wb100", "tc_wb50", "WB_CLK_FREQ, TC", ["EFB.EFB_WB_CLK_FREQ"]),
+    ("i2c1_wb100", "i2c1_addr10", "I2C1_ADDRESSING + SLAVE_ADDR (10BIT)", ["EFB.I2C1_ADDRESSING", "EFB.I2C1_SLAVE_ADDR"]),
+    ("i2c1_wb100", "i2c1_slave7", "I2C1_SLAVE_ADDR (7 bit)", ["EFB.I2C1_SLAVE_ADDR"]),
+    ("i2c1_wb100", "i2c1_perf400", "I2C1_BUS_PERF", ["EFB.I2C1_BUS_PERF"]),
+    ("i2c2_base", "i2c2_addr10", "I2C2_ADDRESSING + SLAVE_ADDR (10BIT)", ["EFB.I2C2_ADDRESSING", "EFB.I2C2_SLAVE_ADDR"]),
+    ("i2c2_base", "i2c2_slave7", "I2C2_SLAVE_ADDR (7 bit)", ["EFB.I2C2_SLAVE_ADDR"]),
+    ("i2c2_base", "i2c2_perf400", "I2C2_BUS_PERF", ["EFB.I2C2_BUS_PERF"]),
+    ("all_wb100", "all_wb50", "WB_CLK_FREQ, all peripherals", ["EFB.EFB_WB_CLK_FREQ"]),
+    ("all_wb100", "all_wb12", "WB_CLK_FREQ 12.5, all peripherals", ["EFB.EFB_WB_CLK_FREQ"]),
+    ("all_wb100", "all_ufm_off", "EFB_UFM, all peripherals", ["EFB.EFB_UFM"]),
 ]
 
 
 def cmd_bitdiff(args, log):
     """Byte-compare whole .bit files of attribute-only pairs (header/date bytes reported)."""
-    for a, b, what in BITDIFF_PAIRS:
+    for a, b, what, fields in BITDIFF_PAIRS:
         pa, pb = (BUILD / n / "impl1" / "fuzz_impl1.bit" for n in (a, b))
         if not (pa.exists() and pb.exists()):
             log.info("%-12s vs %-12s [%s]: not built", a, b, what)
@@ -454,8 +454,11 @@ def cmd_bitdiff(args, log):
             res = TC.identity(pa, pb)
             with TC.engine_conn() as conn:
                 eid = TC.record_pair(conn, f"{a}|{b}", f"scripts/efb_oracle.py:BITDIFF_PAIRS:{a}|{b}", "scripts/efb_oracle.py",
-                                     f"twins/efb/{a}", f"twins/efb/{b}", res, {"pair": "EFB attribute pair", "differs": what})
+                                     f"twins/efb/{a}", f"twins/efb/{b}", res, {"pair": "EFB attribute pair", "differs": what, "fields": fields})
             log.info("    evidence %d identical=%s (payload differing bytes %d)", eid, res["identical"], res["n_payload_diff"])
+    if args.record:
+        import machxo2_twin_common as TC
+        TC.rebuild_claims(log.info)
     return 0
 
 

@@ -1,0 +1,2 @@
+family	name	die	packages	die_bits	geometry	source_ref
+machxo2	LCMXO2-1200	LCMXO2-1200	json:["WLCSP25","QFN32","WLCSP36","TQFP100","CSBGA132","TQFP144"]		json:{"bits_per_frame":1080,"frames":333}	device-db/devices.json

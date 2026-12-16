@@ -36,10 +36,11 @@ def test_data_address_unrouted_zero_cs_undetermined():
     assert p["CSA0"]["const"] is None      # tie folded into CSDECODE
 
 
-def test_pair_proofs_committed():
-    rows = json.load(open(os.path.join(REPO, "tests", "baselines", "machxo2_tie_twin_proofs.json")))["proofs"]
-    have = {r["class"] for r in rows if r["bits_identical"]}
+def test_pair_proofs_are_claims(oracle_verdicts):
+    have = {m["class"] for k, m in oracle_verdicts.rows if m["proof_kind"] == "twin-tie"}
     assert {"EBR.CS", "EBR.CE", "EBR.AD", "CCU2"} <= have
+    assert oracle_verdicts.tie_folded("EBR.CS") and oracle_verdicts.tie_folded("EBR.CS.FIFO8KB")
+    assert not oracle_verdicts.tie_folded("EBR.CE")
 
 
 def test_prim_pin_maps():

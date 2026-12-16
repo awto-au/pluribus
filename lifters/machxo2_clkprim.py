@@ -3,8 +3,8 @@
 Records {name, prim, params, pins, not_lifted} for TSALL, START, DCCA, DCMA, ECLKSYNCA,
 ECLKBRIDGECS, PLLREFCS, CLKFBBUFA.  "Used" = a decoded config bit/arc only the cell can set.
 DCMA: a routed arc into G_VPRXCLKI<6|7><0|1> (the DCM CLK0/CLK1 input, fixed conn, no other sink) marks it.
-Cases whose config is bit-identical to the cell's absence are listed by `undecidable()`;
-no record is made for them (evidence: docs/lattice/machxo2/machxo2-diamond-oracle.md, "Round 3").
+Cases whose config is bit-identical to the cell's absence are `undecidable()`, decided by rule claims
+(provenance/proof_kinds.py); no record is made for them.
 """
 import re
 from pathlib import Path
@@ -284,14 +284,17 @@ def _pll_side(pc, resolve, arcs, dbroot, family, plls):
     return res
 
 
-# Oracle config -> why the bitstream cannot show the cell (each case is bit-identical to absence).
+# Oracle config -> why the bitstream cannot show the cell: claims rule|clkprim-* (provenance/proof_kinds.RULES), not code.
 def undecidable(comp_type, config, pc, recs):
-    """Reason string if an oracle `comp_type` cell with `config` leaves no bitstream footprint, else None."""
+    """Reason string if an oracle `comp_type` cell with `config` leaves no bitstream footprint and a live rule claim says so, else None."""
+    from provenance import proof_kinds
+    V = proof_kinds.verdicts()
     prims = {r["prim"] for r in recs}
+    rule = None
     if comp_type == "TSALL" and "TSALL=0" in config:
-        return "TSALL tied 0: TSALL.MODE stays NONE (F5B10 clear), same bits as no cell"
-    if comp_type == "DCC" and "CE=1" in config:
-        return "DCCA CE=1: DCC<n>.MODE stays NONE, same bits as a promoted global clock with no cell"
-    if comp_type == "ECLKSYNC" and "ECLKSYNCA" not in prims and "STOP=0" in config:
-        return "ECLKSYNCA fed by ECLKBRIDGECS, STOP=0: no MODE bit, no ECLKI mux arc; ecs_sync == eclkbridgecs bit-for-bit"
-    return None
+        rule = "clkprim-tsall-tied0"
+    elif comp_type == "DCC" and "CE=1" in config:
+        rule = "clkprim-dcc-ce1"
+    elif comp_type == "ECLKSYNC" and "ECLKSYNCA" not in prims and "STOP=0" in config:
+        rule = "clkprim-eclksync-bridge-stop0"
+    return V.rule_reason(rule) if rule and V.rule(rule) else None

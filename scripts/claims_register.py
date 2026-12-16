@@ -52,6 +52,7 @@ SPACES = {
     "stream-option": "header:<bit>",
     "port-map": "<block>:<port> -> wire",
     "net-attr": "<net>:<attr>",
+    "oracle-verdict": "<proof kind>|<key> (provenance/proof_kinds.py; rebuilt from evidence, MachXO2 scorer relabels)",
 }
 # DERIVED (regenerable from source/evidence): wiped every run.
 # RECORDS, never wiped: evidence, evidence_scopes, scopes, corpus_builds, and the run records
@@ -956,6 +957,8 @@ def main():
         elif a.family == "machxo2":
             dev = "LCMXO2-1200"
             register_machxo2(conn, commit)
+            from provenance import proof_kinds   # oracle-verdict claims are derived from evidence
+            log.info("oracle-verdict claims %d, unknowns %d", *proof_kinds.rebuild(conn, commit))
         elif a.family == "gowin":
             dev = "GW1N-1"
             register_gowin(conn, commit)

@@ -410,9 +410,13 @@ def _io_cells(O, pc, design, resolve, dbroot, pads):
     return io_cells
 
 
-def extra_site_fields(C, O, pc, design, dnet_to_lift, res, twin_proven=False):
+def extra_site_fields(C, O, pc, design, dnet_to_lift, res, twin_proven=False, bit=None):
     """EBR / PLL / IOLOGIC / PIO / EFB / hard-IP field categories (machxo2_oracle_fields.py)."""
     L, dbroot = C.L, os.environ["TRELLIS_DBROOT"]
+    padkey = None
+    if bit and os.path.exists(bit):      # raw-CRAM key of a pad (pio-identity claims); the .bit is parsed on first use
+        import machxo2_pad_bits
+        padkey = machxo2_pad_bits.PadBits(bit, dbroot, L.tile_rc).key
 
     def resolve(rr, cc, w):
         k = L.gkey(rr, cc, w)
@@ -459,7 +463,7 @@ def extra_site_fields(C, O, pc, design, dnet_to_lift, res, twin_proven=False):
                 prc = pads[comp["site"]]
                 fl = XF.pio_fields(comp, dbroot, pc, prc, lambda en: ML._correct_pio_iostandard(
                     en, ML.bank_vccio_exact(pc.enums, pc.tile_type, prc[0], prc[1])),
-                    lambda pc_, r_, c_: ML.bank_vccio_exact(pc_.enums, pc_.tile_type, r_, c_))
+                    lambda pc_, r_, c_: ML.bank_vccio_exact(pc_.enums, pc_.tile_type, r_, c_), padkey)
                 fl += XF.pio_pins(comp, prc, L, design, d2l, io_cells, pc)
             elif t.endswith("IOLOGIC"):
                 rc = pio_of.get((comp["tile"], comp["site"][-1]))
@@ -603,21 +607,7 @@ def cell_pin_index(C, O, pc, design):
     return idx, plls, refcs
 
 
-SHAPE_PROOFS = frozenset()
-TWIN_PROOFS = {}     # (set dir name, design) -> frozenset of fused net pairs (frozensets), tests/baselines/machxo2_cell_twin_proofs.json
 SET_NAME = ""
-TWIN_PROOFS_PATH = os.path.join(os.path.dirname(SCRIPTS), "tests", "baselines", "machxo2_cell_twin_proofs.json")
-
-
-def load_twin_proofs(path=TWIN_PROOFS_PATH):
-    with open(path) as fh:
-        return {(r["set"], r["design"]): frozenset(frozenset(p) for p in r["pairs"]) for r in json.load(fh)["proofs"]}
-
-
-def load_shape_proofs(path=TWIN_PROOFS_PATH):
-    """Chain footprints (machxo2_eclk_shapes.key) proven bit-identical by an isolated-specimen twin (#216)."""
-    with open(path) as fh:
-        return frozenset(ES.key(c) for r in json.load(fh)["proofs"] if r.get("shape_proof") for c in r["chains"])
 
 
 def eclk_proofs(oracle, set_name, target, proofs, shapes):
@@ -1041,9 +1031,10 @@ def compare_target(target, targets_dir, out_root):
     PH.mark("pips")
     # ---- nets ---------------------------------------------------------------
     root_nets = defaultdict(set)
-    eclk_proof = eclk_proofs(O, SET_NAME, target, TWIN_PROOFS, SHAPE_PROOFS)
+    VD = XF.V()      # oracle-verdict claims (provenance/proof_kinds.py)
+    eclk_proof = eclk_proofs(O, SET_NAME, target, VD.fused, VD.shapes)
     eff_proofs = {(SET_NAME, target): frozenset(frozenset(c["pair"]) for nm, c in ES.chains(O).items() if eclk_proof.get(nm))
-                  | TWIN_PROOFS.get((SET_NAME, target), frozenset())}
+                  | VD.fused_pairs(SET_NAME, target)}
     net_roots = {}
     for n in O["nets"]:
         roots = set()
@@ -1261,7 +1252,7 @@ def compare_target(target, targets_dir, out_root):
         fields.extend(XF.slice_extra(comp, f, r, c, sl, design, dnet_to_lift, luts, ccu_by_name, pc, dprs))
         res["sites"].append({"comp": comp["name"], "site": comp["site"],
                              "fields": fields})
-    extra_site_fields(C, O, pc, design, dnet_to_lift, res, eclk_proof)
+    extra_site_fields(C, O, pc, design, dnet_to_lift, res, eclk_proof, bit)
 
     PH.mark("sites")
     # ---- gkey workarounds ---------------------------------------------------
@@ -1382,9 +1373,7 @@ def main():
     args.out = os.path.abspath(args.out)
     global SET_NAME
     SET_NAME = os.path.basename(args.out.rstrip("/"))
-    TWIN_PROOFS.update(load_twin_proofs())
-    global SHAPE_PROOFS
-    SHAPE_PROOFS = load_shape_proofs()
+    verdict_fp = XF.V().fingerprint()     # dies if the machxo2 DB has no oracle-verdict claims
     os.makedirs(os.path.dirname(LOG_PATH), exist_ok=True)
     targets = args.only or sorted(
         t for t in os.listdir(args.out)
@@ -1401,11 +1390,8 @@ def main():
         CACHE["fp"] = gate_cache.code_fingerprint(
             os.path.abspath(__file__),
             data_paths=(os.path.join(dbr, "devices.json"), os.path.join(dbr, "MachXO2"),
-                        "tests/baselines/machxo2_pio_identity.json", TWIN_PROOFS_PATH,
-                        "tests/baselines/machxo2_tie_twin_proofs.json",
-                        "tests/baselines/machxo2_bank_vccio_proofs.json",
                         os.path.join(toolchain.diamond_root(), "cae_library", "synthesis", "verilog", "machxo2.v")),
-            env_names=("PLURIBUS_TRELLIS_BACKEND", "PLURIBUS_IMMORTAL", "TRELLIS_DBROOT"))
+            env_names=("PLURIBUS_TRELLIS_BACKEND", "PLURIBUS_IMMORTAL", "TRELLIS_DBROOT"), extra=(verdict_fp,))
         CACHE["dec_fp"] = gate_cache.code_fingerprint(
             os.path.join(SCRIPTS, "native_config.py"),
             data_paths=(os.path.join(dbr, "devices.json"), os.path.join(dbr, "MachXO2")),

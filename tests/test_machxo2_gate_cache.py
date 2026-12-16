@@ -76,3 +76,13 @@ def test_data_tree_change_invalidates(tmp_path, monkeypatch):
     (r / "db" / "bits.db").write_text("b")
     GC._file_hash.clear()
     assert GC.code_fingerprint(e, data_paths=("db",)) != k1
+
+
+def test_extra_strings_invalidate(tmp_path):
+    r = _tree(tmp_path)
+    GC.REPO = str(r)
+    GC._SEARCH = (str(r / "scripts"), str(r))
+    GC._file_hash.clear()
+    e = str(r / "scripts" / "entry.py")
+    assert GC.code_fingerprint(e, extra=("claims-a",)) != GC.code_fingerprint(e, extra=("claims-b",))
+    assert GC.code_fingerprint(e, extra=("claims-a",)) == GC.code_fingerprint(e, extra=("claims-a",))

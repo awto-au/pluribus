@@ -16,7 +16,7 @@ _CONST_MUX = {"ADA0": "EBR.ADA0MUX", "ADA1": "EBR.ADA1MUX", "ADB0": "EBR.ADB0MUX
 # CE pins: <pin>MUX lives in the CIB tile that carries the pin's wire; an unrouted wire reads 1, INV makes it 0
 _CE_PINS = {"CEA", "CEB", "OCEA", "OCEB"}
 # RST/WE: <pin>MUX in the EBR1 tile; an unrouted wire reads 0, INV makes it 1.  CS pins: tie is folded into
-# CSDECODE (not separable); DI/AD (no mux): unrouted = 0.  Pair proofs: tests/baselines/machxo2_tie_twin_proofs.json
+# CSDECODE (not separable); DI/AD (no mux): unrouted = 0.  Pair proofs: twin-tie claims (provenance/proof_kinds.py)
 _ZERO_PINS = re.compile(r"^(DI[AB]\d+|AD[AB]\d+|RST[AB]|WE[AB])$")
 
 _cache = {}

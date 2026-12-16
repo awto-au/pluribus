@@ -84,10 +84,13 @@ def _files(path):
     return sorted(os.path.join(d, n) for d, _, ns in os.walk(path) for n in ns)
 
 
-def code_fingerprint(entry, data_paths=(), env_names=()):
-    """Hash of the import closure, the data files/trees it reads (abs or repo-relative), env knobs, interpreter."""
+def code_fingerprint(entry, data_paths=(), env_names=(), extra=()):
+    """Hash of the import closure, the data files/trees it reads (abs or repo-relative), env knobs, interpreter,
+    and `extra` strings (e.g. the hash of DB rows the code reads)."""
     h = hashlib.sha256()
     h.update(sys.version.encode())
+    for x in extra:
+        h.update(b"\0extra:" + str(x).encode())
     for e in sorted(env_names):
         h.update(f"\0env:{e}={os.environ.get(e, '')}".encode())
     for f in import_closure(entry):

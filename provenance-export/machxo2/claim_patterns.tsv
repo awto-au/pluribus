@@ -1,0 +1,2 @@
+id	family	device	matcher_id	space	description	law	scope_id	status	confirmations	refutations	verified_scope	created_commit	updated_at
+trellis-tiledb-v1	machxo2	LCMXO2-1200	trellis-tiledb-v1	tile-bit	every bit meaning read from the vendored tile DB	json:{"dims":0}		oracle-verified	0	0		3854b707454e705c3bef0b3baa63055defaa70aa	2026-12-16T01:14:17

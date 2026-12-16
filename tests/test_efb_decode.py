@@ -61,13 +61,14 @@ def test_block_enables():
     assert unexplained == []
 
 
-def test_ufm_wbclk_not_in_bitstream_scored_separately():
+def test_ufm_wbclk_not_in_bitstream_scored_separately(oracle_verdicts):
     # #204: bitstreams differing only in EFB_UFM / EFB_WB_CLK_FREQ are identical bar the timestamp.
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
     import machxo2_oracle_fields as XF
-    assert {"EFB_UFM", "EFB_WB_CLK_FREQ"} <= set(XF.NOT_IN_BITSTREAM)
+    nib = lambda k: oracle_verdicts.not_in_bitstream(f"EFB.{k}")   # noqa: E731  (twin-attr claims)
+    assert nib("EFB_UFM") and nib("EFB_WB_CLK_FREQ")
     # #223: I2C addressing / slave address / bus performance: whole-.bit identical bar the date (efb_oracle.py bitdiff)
-    assert {f"I2C{n}_{a}" for n in (1, 2) for a in ("ADDRESSING", "SLAVE_ADDR", "BUS_PERF")} <= set(XF.NOT_IN_BITSTREAM)
+    assert all(nib(f"I2C{n}_{a}") for n in (1, 2) for a in ("ADDRESSING", "SLAVE_ADDR", "BUS_PERF"))
     attrs, _u, _n = efb_decode.decode([])
     assert "EFB_UFM" not in attrs and "EFB_WB_CLK_FREQ" not in attrs
 

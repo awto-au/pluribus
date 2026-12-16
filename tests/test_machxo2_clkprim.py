@@ -96,7 +96,7 @@ def test_pllrefcs_needs_refclk1_mux_and_clkfbbuf_its_source(dbroot):
     assert [x["prim"] for x in r] == ["CLKFBBUFA"]
 
 
-def test_undecidable_classes_are_only_the_bit_identical_ones():
+def test_undecidable_classes_are_only_the_bit_identical_ones(oracle_verdicts):
     from lifters import machxo2_clkprim as K
     assert K.undecidable("TSALL", "TSALL::::TSALL=0", None, [])
     assert K.undecidable("DCC", "DCCA::::CE=1", None, [])
@@ -107,7 +107,19 @@ def test_undecidable_classes_are_only_the_bit_identical_ones():
     assert not K.undecidable("START", "START:#ON", None, [])
 
 
-def test_scorer_verdicts(dbroot):
+def test_undecidable_without_rule_claims_is_none():
+    # the relabel policy is data: no rule claim, no UNDECIDABLE
+    from lifters import machxo2_clkprim as K
+    from provenance import proof_kinds as PK
+    PK.set_verdicts(PK.Verdicts([("rule|clkprim-dcc-ce1", {"proof_kind": "rule", "rule": "clkprim-dcc-ce1", "verdict": "UNDECIDABLE", "premise": "p"})]))
+    try:
+        assert K.undecidable("DCC", "DCCA::::CE=1", None, []) == "p"
+        assert K.undecidable("TSALL", "TSALL::::TSALL=0", None, []) is None
+    finally:
+        PK.set_verdicts(None)
+
+
+def test_scorer_verdicts(dbroot, oracle_verdicts):
     os.environ["TRELLIS_DBROOT"] = dbroot
     import machxo2_oracle_fields as XF
     pc = pc_of({(5, 5): "CENTER4"})
@@ -119,7 +131,7 @@ def test_scorer_verdicts(dbroot):
     assert XF.hip_fields(comp, pc)[0]["verdict"] == "MATCH"
 
 
-def test_eclksync_twin_proven_site_is_undecidable_not_missing(dbroot):
+def test_eclksync_twin_proven_site_is_undecidable_not_missing(dbroot, oracle_verdicts):
     os.environ["TRELLIS_DBROOT"] = dbroot
     import machxo2_oracle_fields as XF
     pc = pc_of({(5, 5): "CENTER4"})

@@ -77,3 +77,12 @@ def record_pair(conn, name, source_ref, generator, key_a, key_b, res, meta):
         {**meta, "build_a": key_a, "build_b": key_b, **{k: v for k, v in res.items() if k not in ("sha256_a", "sha256_b")},
          "sha256_a": res["sha256_a"], "sha256_b": res["sha256_b"]},
         sha256=res["payload_sha256"], tool_version=TOOL)
+
+
+def rebuild_claims(log=print):
+    """Re-derive every oracle-verdict claim from evidence (provenance/proof_kinds.py); the proof scripts call this after --record."""
+    from provenance import evidence_io as E
+    from provenance import proof_kinds as PK
+    with engine_conn() as conn:
+        n, u = PK.rebuild(conn, E.git_head(REPO))
+    log(f"oracle-verdict claims {n}, unknowns {u}")

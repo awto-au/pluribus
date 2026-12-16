@@ -57,20 +57,15 @@ def test_ghost_base_type_is_lvttl33(pm):
     assert out["PIOC.BASE_TYPE"] == "OUTPUT_LVTTL33"
 
 
-def test_pci33_drive_fixed_and_clamp_not_in_bitstream():
+def test_pci33_drive_fixed_and_rule_claims(oracle_verdicts):
     import machxo2_oracle_fields as XF
     assert XF._FIXED_DRIVE["OUTPUT_PCI33"] == "24"
-    assert XF.identity_key("PIC_B0", [["PIOC.DRIVE", "8"], ["PIOC.BASE_TYPE", "X"]], "2.5") == \
-        "PIC_B0|None|PIOC.BASE_TYPE=X;PIOC.DRIVE=8"
+    assert XF.R("pio-clamp-output-only") == "NOT_IN_BITSTREAM"
+    assert XF.R("pio-drive-fixed") == "MATCH"
 
 
-@pytest.mark.parametrize("raw,types", [
-    ([["PIOC.BASE_TYPE", "OUTPUT_MIPI"], ["PIOC.DRIVE", "8"], ["PIOC.PULLMODE", "NONE"]], {"MIPI", "LVCMOS33"}),
-    ([["PIOA.BASE_TYPE", "OUTPUT_MIPI"], ["PIOA.DRIVE", "8"], ["PIOA.PULLMODE", "NONE"]], {"SSTL25_I", "LVCMOS33"}),
-])
-def test_same_slot_pair_recorded(raw, types):
-    # coverage5 specimens: same pad bits under both Diamond IO_TYPEs (#204)
-    import machxo2_oracle_fields as XF
-    tile = "PIC_B0" if raw[0][0] == "PIOC.BASE_TYPE" else "PIC_L0"
-    rec = XF.identity_class(tile, raw, None)
-    assert rec and types <= set(rec["io_types"])
+@pytest.mark.parametrize("tile,letter,types", [("PIC_B0", "C", {"MIPI", "LVCMOS33"}), ("PIC_L0", "A", {"SSTL25_I", "LVCMOS33"})])
+def test_same_slot_pair_recorded(oracle_verdicts, tile, letter, types):
+    # coverage5 specimens: same raw pad CRAM bits under both Diamond IO_TYPEs (#204); keyed on bits, not decoder enums
+    hit = [m for k, m in oracle_verdicts.rows if m["proof_kind"] == "pio-identity" and m["tile_type"] == tile and types <= set(m["io_types"])]
+    assert hit and all(m["pad_bits"].startswith("F") and m["verdict"] == "BIT_IDENTICAL" for m in hit)

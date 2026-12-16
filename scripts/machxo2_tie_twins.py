@@ -6,8 +6,7 @@
 Each variant is a base corpus design with ONLY the listed port connections changed (0 / 1 / open / routed).
 Per variant: Diamond build, oracle.json tie fields, native-decoded tile enums, byte/config diff vs the base.
 Work dir corpus/machxo2/twins/tie/<name>/ (sources tracked, outputs gitignored); log tmp/logs/machxo2_tie_twins.log; result tmp/ties/result.json.
---record also writes twin-identity evidence (PLURIBUS_SQLITE_PATH) and adds evidence_id to each proof row (#232).
---record writes tests/baselines/machxo2_tie_twin_proofs.json (read by machxo2_oracle_compare.py).
+--record writes twin-identity evidence (PLURIBUS_SQLITE_PATH) and re-derives the oracle-verdict claims (#233).
 """
 import argparse
 import json
@@ -30,7 +29,6 @@ import machxo2_twin_common as TC  # noqa: E402
 os.environ.setdefault("TRELLIS_DBROOT", toolchain.trellis_dbroot())
 LOG = REPO / "tmp" / "logs" / "machxo2_tie_twins.log"
 MAIN = Path("/mnt/2tb/git/pluribus")
-PROOFS = REPO / "tests" / "baselines" / "machxo2_tie_twin_proofs.json"
 EBR_BASE = MAIN / "corpus/machxo2/constructs/dp8kc_vnd_1"
 CCU_BASE = MAIN / "corpus/machxo2/constructs/adder_vnd_1"
 FIFO_BASE = MAIN / "diamond-fuzz/targets/fifo8kb_x18"      # fuzz.v only: wrapped as a constructs-style project
@@ -225,20 +223,13 @@ def record(pairs):
     with TC.engine_conn() as conn:
         for p in pairs:
             ok = p["bits_identical"] and p["config_identical"]
+            name = f"{p['a']}|{p['b']}|{p['class']}"
             p["evidence_id"] = TC.record_pair(
-                conn, f"{p['a']}|{p['b']}|{p['class']}", f"{PROOFS.relative_to(REPO)}:{p['a']}|{p['b']}|{p['class']}",
+                conn, name, f"scripts/machxo2_tie_twins.py:{name}",
                 "scripts/machxo2_tie_twins.py", f"twins/tie/{p['a']}", f"twins/tie/{p['b']}", {**p["ident"], "identical": ok},
                 {"pair": "tie twin", "class": p["class"], "claim": p["claim"]})
             log(f"evidence {p['evidence_id']}: {p['a']} vs {p['b']} [{p['class']}] identical={ok}")
-    rows = [{k: v for k, v in p.items() if k != "ident"} for p in pairs if p["bits_identical"] and p["config_identical"]]
-    old = json.loads(PROOFS.read_text())["proofs"] if PROOFS.exists() else []
-    keep = [r for r in old if (r["a"], r["b"], r["class"]) not in {(p["a"], p["b"], p["class"]) for p in rows}]
-    rows = keep + [{**p, "date": "2026-12-16"} for p in rows]
-    PROOFS.parent.mkdir(exist_ok=True)
-    PROOFS.write_text(json.dumps({"_doc": "scripts/machxo2_tie_twins.py --record; a row = two Diamond builds, "
-                                  "byte-identical .bit payload; read by machxo2_oracle_fields.py (#219)",
-                                  "proofs": rows}, indent=1) + "\n")
-    log(f"recorded {len(rows)} proof rows -> {PROOFS}")
+    TC.rebuild_claims(log)
 
 
 def main():

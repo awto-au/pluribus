@@ -1,0 +1,19 @@
+family	name	kind	device	source_ref	sha256	gate_script	required	expected	added_commit
+machxo2	bankvccio	oracle-build	LCMXO2-1200	corpus/machxo2/bankvccio		scripts/machxo2_gate.py	1	json:{"designs":64,"headline":100,"wrong":0}	5709b29213a8dd8ab25d3a8af4d6ed00a3e4c9e9
+machxo2	constructs	oracle-build	LCMXO2-1200	corpus/machxo2/constructs		scripts/machxo2_gate.py	1	json:{"designs":223,"headline":100,"wrong":0}	85bf5e282e09e6f2c05d5cf7e849f25d749a9cb7
+machxo2	coverage	oracle-build	LCMXO2-1200	corpus/machxo2/coverage		scripts/machxo2_gate.py	1	json:{"designs":54,"headline":100,"wrong":0}	85bf5e282e09e6f2c05d5cf7e849f25d749a9cb7
+machxo2	coverage10	oracle-build	LCMXO2-1200	corpus/machxo2/coverage10		scripts/machxo2_gate.py	1	json:{"designs":150,"headline":100,"wrong":0}	629a582ad80dd4a719e65b253fa9470e11c4e78e
+machxo2	coverage11	oracle-build	LCMXO2-1200	corpus/machxo2/coverage11		scripts/machxo2_gate.py	1	json:{"designs":248,"headline":100,"wrong":0}	8762ab6fa3e1f060872ee63bd586faa5d9340860
+machxo2	coverage2	oracle-build	LCMXO2-1200	corpus/machxo2/coverage2		scripts/machxo2_gate.py	1	json:{"designs":34,"headline":100,"wrong":0}	77941293eff89e2b6c088cf9f90b900cdbefc962
+machxo2	coverage3	oracle-build	LCMXO2-1200	corpus/machxo2/coverage3		scripts/machxo2_gate.py	1	json:{"designs":8,"headline":100,"wrong":0}	8856de5d48651fcd3f377264fe2be6f8871f0ae4
+machxo2	coverage4	oracle-build	LCMXO2-1200	corpus/machxo2/coverage4		scripts/machxo2_gate.py	1	json:{"designs":16,"headline":100,"wrong":0}	a4ea82f403f7d873099604846a2c4e4b32b9e6e1
+machxo2	coverage5	oracle-build	LCMXO2-1200	corpus/machxo2/coverage5		scripts/machxo2_gate.py	1	json:{"designs":34,"headline":100,"wrong":0}	39ead56a1072e511ccf656d1d961614e269ed726
+machxo2	coverage6	oracle-build	LCMXO2-1200	corpus/machxo2/coverage6		scripts/machxo2_gate.py	1	json:{"designs":75,"headline":100,"wrong":0}	0c85ea7de9fc2e4e49ab6fc93b2228a8133bd10b
+machxo2	coverage7	oracle-build	LCMXO2-1200	corpus/machxo2/coverage7		scripts/machxo2_gate.py	1	json:{"designs":19,"headline":100,"wrong":0}	cc217d5dd4dc2a6dca3146e646fbb9f3fdcbde4c
+machxo2	coverage8	oracle-build	LCMXO2-1200	corpus/machxo2/coverage8		scripts/machxo2_gate.py	1	json:{"designs":110,"headline":100,"wrong":0}	09a4f1f02b224754330b64ef52a17334cdfcfbd9
+machxo2	coverage9	oracle-build	LCMXO2-1200	corpus/machxo2/coverage9		scripts/machxo2_gate.py	1	json:{"designs":140,"headline":100,"wrong":0}	2f2b095f4e4dc7a77eae0ec53e0e2467e551995e
+machxo2	efbpad1	oracle-build	LCMXO2-1200	corpus/machxo2/efbpad1		scripts/machxo2_gate.py	1	json:{"designs":25,"headline":100,"wrong":0}	d81350543a43526576a7f8b5161578594aa03d32
+machxo2	globals	oracle-build	LCMXO2-1200	corpus/machxo2/globals		scripts/machxo2_gate.py	1	json:{"designs":9,"headline":100,"wrong":0}	85bf5e282e09e6f2c05d5cf7e849f25d749a9cb7
+machxo2	globals2	oracle-build	LCMXO2-1200	corpus/machxo2/globals2		scripts/machxo2_gate.py	1	json:{"designs":9,"headline":100,"wrong":0}	ab0d0f3302877381c908f33f96712d5b79e4e43f
+machxo2	old	oracle-build	LCMXO2-1200	corpus/machxo2/diamond-fuzz		scripts/machxo2_gate.py	1	json:{"designs":2779,"headline":100,"wrong":0}	85bf5e282e09e6f2c05d5cf7e849f25d749a9cb7
+machxo2	wre1	oracle-build	LCMXO2-1200	corpus/machxo2/wre1		scripts/machxo2_gate.py	1	json:{"designs":16,"headline":100,"wrong":0}	44f6e11eff423d44bcd9d3abe890fee9aa7a8339
