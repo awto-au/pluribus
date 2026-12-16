@@ -5,7 +5,7 @@
     python3.15t scripts/machxo2_proofs.py rebuild   # re-derive every oracle-verdict claim from evidence
     python3.15t scripts/machxo2_proofs.py export    # reviewable text copy: provenance-export/machxo2 (scripts/provenance_export.py)
 Proof recorders (each writes evidence, then rebuilds): machxo2_cell_twins.py, machxo2_tie_twins.py, machxo2_bank_vccio_pairs.py,
-efb_oracle.py bitdiff, machxo2_attr_pairs.py (--record), machxo2_pio_identity.py, machxo2_rule_samples.py (--record).
+efb_oracle.py bitdiff, machxo2_attr_pairs.py (--record), machxo2_pio_identity.py, machxo2_rule_samples.py (--record), machxo2_rule_pairs.py (check --record).
 Log: tmp/logs/machxo2_proofs.log
 """
 import json

@@ -582,13 +582,12 @@ def pio_fields(comp, dbroot, pc, rc, ghostfix, ident_ctx=None, padkey=None):
                 bt = tenum.get(pre + "BASE_TYPE") or ""
                 if bt.startswith("INPUT_") and R("pio-drive-input-no-oe"):
                     x = rec("PIO.DRIVE", R("pio-drive-input-no-oe"), ib[k], bt, "decode")
-                elif ib[k] in ("16", "24") and tenum.get(pre + "OPENDRAIN") == "ON" and R("pio-drive-od16"):
-                    x = rec("PIO.DRIVE", R("pio-drive-od16"), ib[k], "(encoded as OPENDRAIN ON)", "decode")
             out.append(x)
         elif k == "OPENDRAIN":
             x = enum_rec(dbroot, tt, tenum, "PIO.OPENDRAIN", pre + k, "OFF")
-            if x["verdict"] == "LIFT_MISSING" and R("pio-opendrain-off"):
-                x = rec("PIO.OPENDRAIN", R("pio-opendrain-off"), "OFF", "(no ON option decoded)", "decode")
+            rule = {"INPUT": "pio-opendrain-input", "OUTPUT": "pio-opendrain-off"}.get((tenum.get(pre + "BASE_TYPE") or "").split("_", 1)[0])
+            if x["verdict"] == "LIFT_MISSING" and rule and R(rule):    # BIDIR: ON does not decode (od_bi_*), no pair proves OFF
+                x = rec("PIO.OPENDRAIN", R(rule), "OFF", "(no ON option decoded)", "decode")
             out.append(x)
     if "BANK_VCCIO" in ib and ident_ctx is not None:
         pad_v = _PAD_VCCIO.get(tenum.get(pre + "BASE_TYPE"))   # input standard read against another VCCIO: pad bits carry it (#218)
@@ -638,8 +637,8 @@ def pio_fields(comp, dbroot, pc, rc, ghostfix, ident_ctx=None, padkey=None):
         elif ours_bt is None:
             out.append(rec("PIO.dir", "LIFT_MISSING", want, None, "decode"))
         else:
-            have = "BIDIR" if ours_bt == "FAILSAFE_RCV" and R("pio-dir-failsafe") else ours_bt.split("_", 1)[0]
-            v = R("pio-dir-failsafe") if have == want and ours_bt == "FAILSAFE_RCV" else "MATCH" if have == want else "MISMATCH"
+            have = ours_bt.split("_", 1)[0]
+            v = "MATCH" if have == want else "MISMATCH"
             if v == "MISMATCH" and (g := ident()) and want in g["dirs"]:
                 v = g["verdict"]
             out.append(rec("PIO.dir", v, want, ours_bt, "decode"))
@@ -782,8 +781,10 @@ def hip_fields(comp, pc, dbroot=None, resolve=None, dnet_to_lift=None, pad_net=N
                     if d is None or any(n.startswith(f"{tpin}: no fabric wire") for n in recs[0]["not_lifted"]):
                         out.append(rec("HIP.JTAG.tie", "LIFT_MISSING", f"{tpin}={tv}", None, "lift"))
                     else:
-                        out.append(const_rec("HIP.JTAG.tie", tpin, tv,
-                                             {"net": d["net"], "const": 0 if d["net"] is None and R("hip-jtag-tie-unrouted") else None}))
+                        if d["net"] is None and tv == "0" and R("hip-jtag-tie-unrouted"):
+                            out.append(rec("HIP.JTAG.tie", R("hip-jtag-tie-unrouted"), f"{tpin}={tv}", f"{tpin}=net:None", "lift"))
+                        else:
+                            out.append(const_rec("HIP.JTAG.tie", tpin, tv, {"net": d["net"], "const": None}))
         return out
     if t in _CLKPRIM:
         return clkprim_fields(comp, pc, f, twin_proven)

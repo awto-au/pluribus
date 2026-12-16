@@ -1,0 +1,3 @@
+top = "top"
+purpose = "rule pair specimen: LVCMOS33 DRIVE=12 OPENDRAIN=OFF (partner of coverage7/od_LVCMOS33_d12) (#239)"
+profile = "twin"

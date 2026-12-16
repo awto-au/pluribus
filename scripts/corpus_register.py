@@ -45,7 +45,7 @@ def toolchain_of(d: Path):
 
 
 MACHXO2_EXTRA_SETS = ("eclkiso", "eclkiso2", "iologic")
-MACHXO2_TWIN_KINDS = ("cell", "tie", "efb")
+MACHXO2_TWIN_KINDS = ("cell", "tie", "efb", "pio", "jtag")
 MACHXO2_DEVICE = "LCMXO2-1200"
 
 
@@ -62,8 +62,8 @@ def machxo2_sets(data_repo: Path):
         sets.append(("diamond-fuzz" if n == "old" else n, src))
     sets += [(n, f"corpus/machxo2/{n}") for n in MACHXO2_EXTRA_SETS if n not in machxo2_gate.DIRS]
     sets = [(n, d, data_repo) for n, d in sets]
-    # twin sources are tracked in THIS checkout (outputs too once built); data_repo has only the outputs until the branch merges
-    sets += [(f"twins/{k}", f"corpus/machxo2/twins/{k}", REPO) for k in MACHXO2_TWIN_KINDS]
+    # twin builds live in data_repo (the main checkout), sources + outputs
+    sets += [(f"twins/{k}", f"corpus/machxo2/twins/{k}", data_repo) for k in MACHXO2_TWIN_KINDS]
     return [(n, d, r) for n, d, r in sets if (r / d).is_dir()]
 
 
