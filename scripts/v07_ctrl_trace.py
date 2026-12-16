@@ -2,6 +2,7 @@
 """V07: trace a CTRL (0xc8) SPI frame through the lifted fabric, and the capture strobe rate (#246).
 
 - CTRL frame [0xc8][A][D] -> fabric WB master writes EFB address A with data D (A=0x07: PLL0 reg 7).
+- clk_main follows the write: VCO / (arm+1) (EFB PLL bridge + EHXPLLJ model, scripts/pll_model.v).
 - Strobe check: strobes and ring write-address advance over a window at REG 0x0f = --div.
 - Needs tmp/sim/V07_spireg/tb.v (run scripts/spi_reg_check.py first) and tmp/stage/V07/V07_rtl.v.
 Usage: python3.15t scripts/v07_ctrl_trace.py [--arm 0x09] [--div 4] [--window-us 10]
@@ -19,6 +20,7 @@ import toolchain  # noqa: E402
 REPO = sim_no_ip.REPO
 WORK = REPO / "tmp" / "sim" / "V07_ctrl"
 LOG = REPO / "tmp" / "logs" / "v07_ctrl_trace.log"
+VCO_MHZ = 500.0  # V07 PLL: 25 MHz x CLKFB_DIV 10 x CLKOS3_DIV 2 (INT_DIVD feedback)
 
 # positional FF names from V07_rtl.v (fabric WB master -> EFB ports, ring write address)
 WADR = "r3c5_5 r3c5_4 r3c5_3 r3c5_2 r3c7_1 r3c7_0 r3c6_7 r3c6_6"
@@ -101,6 +103,9 @@ def main():
     if rate:
         m = dict(kv.split("=") for kv in rate.group(0).split()[1:])
         stb, clk = int(m["strobes"]), int(m["clk_main"])
+        want = round(a.window_us * VCO_MHZ / (a.arm % 128 + 1))  # clk_main = CLKOS = VCO / (PLL reg 7 + 1)
+        log.info("clk_main %d cycles, expected %d (%g MHz)", clk, want, VCO_MHZ / (a.arm % 128 + 1))
+        ok &= abs(clk - want) <= 1
         ok &= abs(stb * (a.div + 1) - clk) <= a.div + 1 and stb == int(m["wa_adv"])  # window phase: +-1 strobe
     log.info("RESULT %s", "PASS" if ok else "FAIL")
     sys.exit(0 if ok else 1)

@@ -9,8 +9,9 @@
 //     * Hardened SPI slave front end (mode 0, MSB first), driven from the lifted
 //       SPISCKI/SPIMOSII/SPISCSN ports (the pad BB cells of the lift).  Pad
 //       enables: SCK/MOSI EN=1 (input), MISO EN=0 (lift convention BB.T=EN).
+//     * 0x00..0x1F: bridged to the PLL0 port (FPGA-TN-02163 Table 4.1); the PLL model owns the registers.
 //     * Any other address: plain byte store.
-// - Not modelled: I2C, timer/counter, UFM, PLL port (outputs 0), interrupts.
+// - Not modelled: I2C, timer/counter, UFM, PLL1 (0x20..0x3F), interrupts.
 // SPISR bits (TN1246 / FPGA-TN-02163 Table 9.8): TIP 7, TRDY 4, RRDY 3, ROE 1, MDF 0; 6,5,2 reserved=0.
 `timescale 1ns/1ps
 
@@ -59,6 +60,9 @@ module EFB #(
                        WBADRI3, WBADRI2, WBADRI1, WBADRI0};
     wire [7:0] dati = {WBDATI7, WBDATI6, WBDATI5, WBDATI4,
                        WBDATI3, WBDATI2, WBDATI1, WBDATI0};
+    wire pll_sel = (adr[7:5] == 3'b000);   // PLL0 dynamic access 0x00..0x1F
+    wire [7:0] pll_dati = {PLL0DATI7, PLL0DATI6, PLL0DATI5, PLL0DATI4,
+                           PLL0DATI3, PLL0DATI2, PLL0DATI1, PLL0DATI0};
 
     localparam A_IRQ = 8'h5C, A_IRQEN = 8'h5D;
     localparam A_CR1 = 8'h55, A_CSR = 8'h58, A_TXDR = 8'h59, A_SR = 8'h5A,
@@ -102,7 +106,7 @@ module EFB #(
         if (WBRSTI === 1'b1) begin
             ack  <= 1'b0;
             dato <= 8'h00;
-        end else if ((WBSTBI === 1'b1) && (WBCYCI === 1'b1) && !ack) begin
+        end else if ((WBSTBI === 1'b1) && (WBCYCI === 1'b1) && !ack && !pll_sel) begin
             adr_seen[adr] = 1'b1;
             if (WBWEI === 1'b1) begin
                 wb_writes = wb_writes + 1;
@@ -127,8 +131,13 @@ module EFB #(
     end
 
     assign {WBDATO7, WBDATO6, WBDATO5, WBDATO4,
-            WBDATO3, WBDATO2, WBDATO1, WBDATO0} = dato;
-    assign WBACKO = ack;
+            WBDATO3, WBDATO2, WBDATO1, WBDATO0} = pll_sel ? pll_dati : dato;
+    assign WBACKO = pll_sel ? PLL0ACKI : ack;
+    always @(posedge WBCLKI) if (PLL0STBO && PLL0ACKI) begin
+        adr_seen[adr] = 1'b1;
+        if (PLLWEO) wb_writes = wb_writes + 1; else wb_reads = wb_reads + 1;
+        if (trace) $display("WB t=%0t PLL %s a=%h d=%h", $time, PLLWEO ? "WR" : "RD", adr, PLLWEO ? dati : pll_dati);
+    end
 
     // SPI slave, mode 0, MSB first.  TX byte = TXDR if loaded (TRDY=0) else 0x00 (+TOE);
     // RX: RXDR <= byte, RRDY=1 (+ROE if the previous byte was never read).
@@ -136,10 +145,12 @@ module EFB #(
     reg [2:0] bitcnt = 3'd0;
     assign SPISCKO = 1'b0, SPISCKEN = 1'b1, SPIMOSIO = 1'b0, SPIMOSIEN = 1'b1;
     assign SPIMISOO = SPISCSN ? 1'b0 : txb[7 - bitcnt], SPIMISOEN = 1'b0;
-    assign {PLLCLKO, PLLRSTO, PLL0STBO, PLLWEO} = 4'b0;
-    assign {PLLADRO4, PLLADRO3, PLLADRO2, PLLADRO1, PLLADRO0} = 5'b0;
+    // PLL0 bridge: WB cycle passes through; ACK and read data come back from the PLL (#246)
+    assign PLLCLKO = WBCLKI, PLLRSTO = (WBRSTI === 1'b1);
+    assign PLL0STBO = pll_sel & (WBSTBI === 1'b1) & (WBCYCI === 1'b1), PLLWEO = (WBWEI === 1'b1);
+    assign {PLLADRO4, PLLADRO3, PLLADRO2, PLLADRO1, PLLADRO0} = adr[4:0];
     assign {PLLDATO7, PLLDATO6, PLLDATO5, PLLDATO4,
-            PLLDATO3, PLLDATO2, PLLDATO1, PLLDATO0} = 8'b0;
+            PLLDATO3, PLLDATO2, PLLDATO1, PLLDATO0} = dati;
 
     always @(negedge SPISCSN) begin
         bitcnt = 3'd0;
