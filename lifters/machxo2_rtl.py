@@ -1028,7 +1028,7 @@ def word_feedback(text, words):
     return out
 
 
-def emit(text, words=None, **kw):
+def emit(text, words=None, lanes=None, vectors=True, **kw):
     (d, comb, sinks, ffs, chains, leftover, s_sub, alias_map, stats, blocked, rawr) = transform(text, **kw)
     lines = d.lines
     sub = dict(alias_map)
@@ -1053,8 +1053,16 @@ def emit(text, words=None, **kw):
     for t in texts:
         for m in re.finditer(r"\b((?:add|sub|cmp)_\d+(?:_ge)?)\b", strip_comment(t)):
             refs[m.group(1)] = refs.get(m.group(1), 0) + 1
-    ff_text, ff_stats = _emit_ffs(ffs, sinks, chains, refs, words)
+    init = {}
+    for j in d.reg_idx:
+        mi = RE_REG_INIT.match(lines[j])
+        if mi:
+            init[mi.group(1)] = int(mi.group(2))
+    ff_text, ff_stats, vecs = _emit_ffs(ffs, sinks, chains, refs, words, lanes, comb, init, vectors)
+    vm = _VecMap(vecs)
     stats.update(ff_stats)
+    stats["vectors"] = [dict(name=v["name"], kind=v["kind"], bits=v["bits"]) for v in vecs if v["kind"] != "fsm"]
+    stats["vector_bits"] = sum(len(v["bits"]) for v in vecs if v["kind"] != "fsm")
     out_comb, wires = [], []
     for ch in chains:
         if ch.flags.get("absorbed"):
@@ -1076,8 +1084,8 @@ def emit(text, words=None, **kw):
         out_comb.append(f"    assign {net} = {e};")
     stats["muxes"] = muxes
     stats["assign_lines"] = len(out_comb)
-    out_comb = [w for l in out_comb for w in wrap_line(l)]
-    ccu_text = [subst(lines[c.line_no]) for c in leftover]
+    out_comb = [w for l in out_comb for w in wrap_line(vm.line(l))]
+    ccu_text = [vm.line(subst(lines[c.line_no])) for c in leftover]
     res, placed = [], set()
     for i, l in enumerate(lines):
         if i in d.drop_idx:
@@ -1088,7 +1096,7 @@ def emit(text, words=None, **kw):
         if i == d.hdr_end and "c" not in placed:
             # registers and chain wires declared right after the port list: every later use follows them
             res.append(l)
-            res += [lines[j] for j in d.reg_idx] + wires
+            res += [lines[j] for j in d.reg_idx if not vm.has(lines[j])] + vm.decls(init) + wires
             placed.add("c")
             continue
         if i == d.end:
@@ -1096,7 +1104,7 @@ def emit(text, words=None, **kw):
             res += ["    // ── Combinational logic (simplified, equivalence-checked against the raw lift) ──"]
             res += out_comb + [""] + ff_text
             placed.add("f")
-        res.append(subst(l) if d.start < i < d.end else l)
+        res.append(vm.line(subst(l)) if d.start < i < d.end else l)
     if "c" not in placed or "f" not in placed:
         raise ValueError("no combinational anchor in input")
     body = _drop_unreferenced_decls("\n".join(res))
@@ -1105,6 +1113,7 @@ def emit(text, words=None, **kw):
     return body, stats, chains
 
 
+RE_REG_INIT = re.compile(r"^    reg (\w+)\s*=\s*1'b([01]);")
 RE_DECL1 = re.compile(r"^    wire (\w+)\s*(?:=\s*[^;]*)?;\s*(//.*)?$")
 
 
@@ -1128,7 +1137,357 @@ def _drop_unreferenced_decls(body):
     return "\n".join(keep)
 
 
-def _emit_ffs(ffs, sinks, chains, refs, words=None):
+class _VecMap:
+    """Scalar FF names -> bit-indexed uses of the word vectors that own them."""
+    RE_BR = re.compile(r"\{([^{}]*)\}")
+    RE_BIT = re.compile(r"^(\w+)\[(\d+)(?::(\d+))?\]$")
+
+    def __init__(self, vecs):
+        self.vecs = vecs
+        self.at = {q: (v["name"], i) for v in vecs for i, q in enumerate(v["bits"])}
+        self.width = {v["name"]: len(v["bits"]) for v in vecs}
+        self.re = (re.compile(r"\b(" + "|".join(re.escape(k) for k in sorted(self.at, key=len, reverse=True)) + r")\b")
+                   if self.at else None)
+
+    def has(self, reg_line):
+        m = RE_REG_INIT.match(reg_line)
+        return bool(m and m.group(1) in self.at)
+
+    def decls(self, init):
+        out = []
+        for v in self.vecs:
+            n = len(v["bits"])
+            bits = "".join(str(init.get(q, 0)) for q in reversed(v["bits"]))
+            out.append(f"    reg [{n - 1}:0] {v['name']} = {n}'b{bits};  // {v['kind']}, {n} bits")
+        return out
+
+    def line(self, l):
+        if not self.re:
+            return l
+        code, sep, cmt = l.partition("//")
+        code = self.re.sub(lambda m: f"{self.at[m.group(1)][0]}[{self.at[m.group(1)][1]}]", code)
+        return self.RE_BR.sub(self._cat, code) + sep + cmt
+
+    def _cat(self, m):
+        items = [x.strip() for x in m.group(1).split(",")]
+        if len(items) < 2:
+            return m.group(0)
+        runs = []
+        for it in items:
+            b = self.RE_BIT.match(it)
+            if not b:
+                runs.append([it, None, None])
+                continue
+            hi = int(b.group(2))
+            lo = int(b.group(3)) if b.group(3) else hi
+            if runs and runs[-1][1] is not None and runs[-1][0] == b.group(1) and runs[-1][2] == hi + 1:
+                runs[-1][2] = lo
+            else:
+                runs.append([b.group(1), hi, lo])
+        if len(runs) == len(items):
+            return m.group(0)
+        parts = []
+        for nm, hi, lo in runs:
+            if hi is None:
+                parts.append(nm)
+            elif lo == 0 and hi == self.width.get(nm, -1) - 1:
+                parts.append(nm)
+            else:
+                parts.append(f"{nm}[{hi}]" if hi == lo else f"{nm}[{hi}:{lo}]")
+        return parts[0] if len(parts) == 1 else "{" + ", ".join(parts) + "}"
+
+
+def _short(q):
+    return re.sub(r"^(spec_)?(reg_)?", "", q)
+
+
+class _Cof:
+    """Cofactoring / evaluation of next-state cones over the combinational DAG with a set S of state nets."""
+
+    def __init__(self, comb, S):
+        self.comb, self.S, self._dep = comb, set(S), {}
+
+    def dep(self, n):
+        if n in self.S:
+            return True
+        if n not in self.comb:
+            return False
+        r = self._dep.get(n)
+        if r is None:
+            self._dep[n] = False
+            r = any(self.dep(l) for l in self.comb[n].leaves)
+            self._dep[n] = r
+        return r
+
+    def dep_node(self, nd):
+        return any(self.dep(l) for l in nd.leaves)
+
+    def conds(self, nd, out, seen):
+        for l in nd.leaves:
+            if l in self.S or l.startswith("1'b") or l in seen:
+                continue
+            seen.add(l)
+            if self.dep(l):
+                self.conds(self.comb[l], out, seen)
+            else:
+                out.add(l)
+
+    def ev(self, nd, env, memo):
+        a = 0
+        for i, l in enumerate(nd.leaves):
+            if l in env:
+                v = env[l]
+            elif l.startswith("1'b"):
+                v = int(l[3])
+            else:
+                v = memo.get(l)
+                if v is None:
+                    v = memo[l] = self.ev(self.comb[l], env, memo)
+            a |= v << i
+        return (nd.tt >> a) & 1
+
+    @staticmethod
+    def _wrap(t):
+        return t if re.fullmatch(r"~?[\w\[\]:]+", t) else f"({t})"
+
+    def fold(self, tt, kids):
+        """kids: [('k', 0|1) | ('e', text)] -> same form."""
+        kids = list(kids)
+        for i in range(len(kids) - 1, -1, -1):
+            if kids[i][0] == "k":
+                tt = tt_cofactor(tt, len(kids), i, kids[i][1])
+                del kids[i]
+        leaves = [k[1] for k in kids]
+        tt, leaves = tt_reduce(tt, leaves)
+        if not leaves:
+            return ("k", tt & 1)
+        if tt == 0b10 and len(leaves) == 1:
+            return ("e", leaves[0])
+        return ("e", render(tt, [self._wrap(x) for x in leaves]).s.replace("~~", ""))
+
+    def cof(self, nd, s_env, memo):
+        return self.fold(nd.tt, [self.cof_net(l, s_env, memo) for l in nd.leaves])
+
+    def cof_net(self, l, s_env, memo):
+        if l in s_env:
+            return ("k", s_env[l])
+        if l.startswith("1'b"):
+            return ("k", int(l[3]))
+        if not self.dep(l):
+            return ("e", l)
+        if l not in memo:
+            memo[l] = self.cof(self.comb[l], s_env, memo)
+        return memo[l]
+
+
+def _txt(k):
+    return f"1'b{k[1]}" if k[0] == "k" else k[1]
+
+
+FSM_MAX_BITS = 4          # 2**4 case arms; wider groups stay as scalar always blocks
+FSM_EVAL_BUDGET = 1 << 17  # states x condition assignments enumerated for the reachable-state table
+
+
+def _plan_fsms(per_group, fby, sinks, comb, words, init, taken, used):
+    """Small self-feeding FF groups (DANA word, one clock) -> case-style next-state block.
+
+    The block is the exact per-state cofactor of every bit's next-state cone (all 2**n states), so it is
+    equivalent for any input.  The state-register packing (bit i = i-th FF) is a label only, not a recovered
+    encoding.  Reachability treats the state-independent condition nets as free inputs (over-approximation)."""
+    if not words:
+        return [], set()
+    byw = {}
+    for q, (wid, _) in words.items():
+        if q in fby and q not in taken:
+            byw.setdefault(wid, []).append(q)
+    fsms, grabbed = [], set()
+    for wid, qs in sorted(byw.items()):
+        qs.sort(key=lambda q: fby[q].order)
+        n = len(qs)
+        if not (2 <= n <= FSM_MAX_BITS) or len({fby[q].clk for q in qs}) != 1 or any(q in grabbed for q in qs):
+            continue
+        cf = _Cof(comb, qs)
+        nodes = {q: [sinks.get((t, q)) for t in ("d", "ce", "lsr")] for q in qs}
+        if not all(any(nd is not None and cf.dep_node(nd) for nd in nodes[q]) for q in qs):
+            continue
+        name = f"fsm_{_short(qs[0])}"
+        if name in used:
+            continue
+        conds, seen = set(), set()
+        for q in qs:
+            for nd in nodes[q]:
+                if nd is not None:
+                    cf.conds(nd, conds, seen)
+        conds = sorted(conds)
+        fs = dict(kind="fsm", name=name, bits=qs, clk=fby[qs[0]].clk, wid=wid, n_conditions=len(conds))
+        # ---- exact next state per state value: cofactor expressions
+        arms = {}
+        for s in range(1 << n):
+            s_env = {q: (s >> i) & 1 for i, q in enumerate(qs)}
+            memo, row = {}, []
+            for i, q in enumerate(qs):
+                f = fby[q]
+                dn, cen, ln = nodes[q]
+                kd = cf.cof(dn, s_env, memo)
+                kce = cf.cof(cen, s_env, memo) if cen is not None else ("k", 1)
+                kl = cf.cof(ln, s_env, memo) if ln is not None else ("k", 0)
+                lv = f.lsrval if f.lsrval is not None else 0
+                # next = lsr ? lsrval : (ce ? d : q)   over [lsr, ce, d, q]
+                tt = 0
+                for a in range(16):
+                    l_, c_, d_, q_ = a & 1, a >> 1 & 1, a >> 2 & 1, a >> 3 & 1
+                    tt |= (lv if l_ else (d_ if c_ else q_)) << a
+                nx = cf.fold(tt, [kl, kce, kd, ("k", s_env[q])])
+                row.append(nx)
+            arms[s] = row
+        fs["arms"] = arms
+        # ---- reachable-state table (conditions free)
+        s0 = sum(init.get(q, 0) << i for i, q in enumerate(qs))
+        fs["init_state"] = s0
+        if (1 << n) * (1 << len(conds)) <= FSM_EVAL_BUDGET:
+            trans = {s: set() for s in range(1 << n)}
+            for s in range(1 << n):
+                for ca in range(1 << len(conds)):
+                    env = {q: (s >> i) & 1 for i, q in enumerate(qs)}
+                    env.update({c: (ca >> j) & 1 for j, c in enumerate(conds)})
+                    memo, t = {}, 0
+                    for i, q in enumerate(qs):
+                        dn, cen, ln = nodes[q]
+                        if ln is not None and cf.ev(ln, env, memo):
+                            v = fby[q].lsrval or 0
+                        elif cen is None or cf.ev(cen, env, memo):
+                            v = cf.ev(dn, env, memo)
+                        else:
+                            v = env[q]
+                        t |= v << i
+                    trans[s].add(t)
+            reach, todo = {s0}, [s0]
+            while todo:
+                for t in trans[todo.pop()]:
+                    if t not in reach:
+                        reach.add(t)
+                        todo.append(t)
+            fs["reachable"] = sorted(reach)
+            fs["transitions"] = {s: sorted(trans[s]) for s in sorted(reach)}
+        else:
+            fs["reachable"] = None
+        fsms.append(fs)
+        grabbed.update(qs)
+        used.add(name)
+    return fsms, grabbed
+
+
+def _fsm_lines(fs):
+    n, nm, qs = len(fs["bits"]), fs["name"], fs["bits"]
+    reach = fs["reachable"]
+    lab = {}
+    out = []
+    if reach is not None:
+        for s in reach:
+            lab[s] = f"{nm}_S{s}"
+        out.append("    localparam [%d:0] " % (n - 1) + ", ".join(f"{lab[s]} = {n}'d{s}" for s in reach) + ";")
+    out += [f"    always @(posedge {fs['clk']}) begin", f"        case ({nm})"]
+    for s in range(1 << n):
+        tag = lab.get(s, f"{n}'d{s}")
+        cm = ""
+        if reach is not None:
+            cm = ("  // initial" if s == fs["init_state"] else "") if s in lab else "  // unreachable from the initial state"
+        row = [(i, e) for i, e in enumerate(fs["arms"][s]) if e != ("k", (s >> i) & 1)]
+        if not row:
+            out.append(f"            {tag}: ;{cm}  // holds")
+            continue
+        out.append(f"            {tag}: begin{cm}")
+        for i, e in row:
+            out.append(f"                {qs[i]} <= {_txt(e)};")
+        out.append("            end")
+    out += ["        endcase", "    end", ""]
+    return out
+
+
+def _plan_vectors(per_group, lanes, used):
+    """Word vectors, only where the bit order is proven.  -> (vecs, at {q: (name, idx)}).
+
+    kinds: cnt/sum (CCU2 chain bit position), shift (shift position), spi (spi_registers bit_fields), copy (bit j of
+    a proven vector loaded into bit i of a same-control-set group, so bit order carries over)."""
+    vecs, at = [], {}
+
+    def add(kind, name, bits):
+        if len(bits) < 2 or len(set(bits)) != len(bits) or any(q in at for q in bits) or name in used:
+            return False
+        used.add(name)
+        vecs.append(dict(kind=kind, name=name, bits=list(bits)))
+        for i, q in enumerate(bits):
+            at[q] = (name, i)
+        return True
+
+    nm = {"cnt": "cnt", "vec": "sum", "shift": "shift"}
+    for _, fl, stmts in per_group:
+        for kind, qs, dd, lv in stmts:
+            if kind in nm:
+                add("cnt" if kind == "cnt" else ("shift" if kind == "shift" else "sum"), f"{nm[kind]}_{_short(qs[0])}", qs)
+    for name, qs in lanes or []:
+        add("spi", name, qs)
+    changed = True
+    while changed:
+        changed = False
+        for _, fl, stmts in per_group:
+            by_u = {}
+            for kind, qs, dd, lv in stmts:
+                if kind == "ff" and qs[0] not in at and dd in at:
+                    u, j = at[dd]
+                    by_u.setdefault(u, []).append((j, qs[0]))
+            for u, items in by_u.items():
+                items.sort()
+                js = [j for j, _ in items]
+                if len(set(js)) != len(js):
+                    continue
+                run = [items[0]]
+                for it in items[1:] + [None]:
+                    if it is not None and it[0] == run[-1][0] + 1:
+                        run.append(it)
+                        continue
+                    if len(run) >= 2 and add("copy", f"w_{_short(run[0][1])}", [q for _, q in run]):
+                        changed = True
+                    run = [it] if it is not None else []
+    return vecs, at
+
+
+def _merge_copies(stmts, at):
+    """Single-bit FF statements writing consecutive bits of one vector from consecutive bits of another -> one vector statement."""
+    cand = {}
+    for k, (kind, qs, dd, lv) in enumerate(stmts):
+        if kind == "ff" and qs[0] in at and dd in at:
+            cand[k] = (at[qs[0]], at[dd], lv)
+    used_k, merged = set(), {}
+    order = sorted(cand, key=lambda k: (cand[k][0][0], cand[k][1][0], cand[k][0][1]))
+    run = []
+
+    def flush():
+        if len(run) >= 2:
+            ks = [k for k in run]
+            merged[min(ks)] = ("copy", [stmts[k][1][0] for k in ks],
+                               "{" + ", ".join(stmts[k][2] for k in reversed(ks)) + "}", stmts[ks[0]][3])
+            used_k.update(ks)
+    for k in order:
+        if run:
+            (v0, i0), (u0, j0), l0 = cand[run[-1]]
+            (v1, i1), (u1, j1), l1 = cand[k]
+            if v1 == v0 and u1 == u0 and i1 == i0 + 1 and j1 == j0 + 1 and l1 == l0:
+                run.append(k)
+                continue
+            flush()
+        run = [k]
+    flush()
+    out = []
+    for k, t in enumerate(stmts):
+        if k in merged:
+            out.append(merged[k])
+        elif k not in used_k:
+            out.append(t)
+    return out
+
+
+def _emit_ffs(ffs, sinks, chains, refs, words=None, lanes=None, comb=None, init=None, vectors=True):
     st = dict(ff_groups=0, shift_regs=0, counters=0, vector_assigns=0)
     chain_by_wire = {ch.wire: ch for ch in chains}
     groups = {}
@@ -1138,15 +1497,33 @@ def _emit_ffs(ffs, sinks, chains, refs, words=None):
         f.cex = _expr_of(cen) if cen else None
         f.lx = _expr_of(ln) if ln else None
         groups.setdefault((f.clk, f.cex, f.lx), []).append(f)
+    per_group = []
+    for key, fl in sorted(groups.items(), key=lambda kv: min(f.order for f in kv[1])):
+        per_group.append((key, fl, _vectorise(fl, chain_by_wire, refs, st)))
+    used = {f.q for f in ffs} | set(comb or ())
+    vecs, at = _plan_vectors(per_group, lanes, used) if vectors else ([], {})
+    fby = {f.q: f for f in ffs}
+    fsms, grabbed = (_plan_fsms(per_group, fby, sinks, comb or {}, words, init or {}, set(at), used)
+                     if vectors else ([], set()))
+    for fs in fsms:
+        vecs.append(dict(kind="fsm", name=fs["name"], bits=fs["bits"]))
+    st["vector_count"] = sum(1 for v in vecs if v["kind"] != "fsm")
+    st["fsms"] = [dict(name=fs["name"], bits=fs["bits"], clk=fs["clk"], n_conditions=fs["n_conditions"],
+                       init_state=fs["init_state"], reachable=fs["reachable"], transitions=fs.get("transitions"))
+                  for fs in fsms]
+    vm = _VecMap(vecs)
     out = []
-    for (clk, cex, lx), fl in sorted(groups.items(), key=lambda kv: min(f.order for f in kv[1])):
+    for (clk, cex, lx), fl, stmts in per_group:
+        stmts = [t for t in stmts if t[1][0] not in grabbed]
+        stmts = _merge_copies(stmts, at)
+        if not stmts:
+            continue
         hdr = f"    // {len(fl)} FF" + ("s" if len(fl) > 1 else "") + f", clk={clk}"
         if cex:
             hdr += f", CE={cex}"
         if lx:
             hdr += f", sync reset/set={lx}"
         out += [hdr, f"    always @(posedge {clk}) begin"]
-        stmts = _vectorise(fl, chain_by_wire, refs, st)
         if words:
             # keep FFs of one structural word (DANA group) adjacent, label each run; statement order is free
             stmts.sort(key=lambda t: (words.get(t[1][0], (1 << 30, 0))[0], min(f.order for f in fl if f.q in t[1])))
@@ -1158,7 +1535,8 @@ def _emit_ffs(ffs, sinks, chains, refs, words=None):
                     out.append(f"        // word group W{w[0]} ({w[1]} bits, structural grouping)")
                 last_w = w[0] if w else None
             q = qs[0] if len(qs) == 1 else "{" + ", ".join(reversed(qs)) + "}"
-            cmt = {"cnt": "  // counter", "vec": "  // carry-chain arithmetic", "shift": "  // shift register"}.get(kind, "")
+            cmt = {"cnt": "  // counter", "vec": "  // carry-chain arithmetic", "shift": "  // shift register",
+                   "copy": "  // vector copy"}.get(kind, "")
             cond = f"if ({cex}) " if cex else ""
             if lx:
                 val = f"1'b{lv}" if len(qs) == 1 else f"{len(qs)}'d{0 if lv == 0 else (1 << len(qs)) - 1}"
@@ -1170,7 +1548,12 @@ def _emit_ffs(ffs, sinks, chains, refs, words=None):
                 out.append(f"        {q} <= {dd};{cmt}")
         out += ["    end", ""]
         st["ff_groups"] += 1
-    return [w for l in out for w in wrap_line(l)], st
+    for fs in fsms:
+        out += [f"    // FSM {fs['name']}: {len(fs['bits'])} state bits, clk={fs['clk']}"
+                + (f", {len(fs['reachable'])} of {1 << len(fs['bits'])} states reachable (conditions free)"
+                   if fs["reachable"] is not None else "")]
+        out += _fsm_lines(fs)
+    return [w for l in out for w in wrap_line(vm.line(l))], st, vecs
 
 
 def _vectorise(fl, chain_by_wire, refs, st):
