@@ -92,5 +92,5 @@ notes = [
   "Replacement RTL lives at awto-2000 fpga/hantek/replacement/.",
   "Survey (2026-12-16): the net-annotation row 'n2508 PLL_CLK_FANOUT' is wrong after the re-lift; n2508 is now a data FF Q (#210). Not present in aw2-nets.tsv at release time, so it sits in another awto-2000 file.",
   "Equivalence (#135): A (vendor lift) vs Diamond rebuild proven equivalent with keepconst (pluribus 1d91be511); absent SLICE.K.INIT word = Diamond INIT 0xFFFF (#243, see equivalence.lut_default_claim).",
-  "aw2-pins.tsv net ids come from an earlier lift numbering: every 'net' xcheck row is an id difference, not a wiring claim.",
+  "aw2-pins.tsv net ids come from an earlier lift numbering; pins_audit.tsv compares by function/name, not net id (#250).",
 ]
