@@ -23,13 +23,14 @@ top     = "aw2"          # recovered-Verilog top module name
 # they differed in CIB_EBR1/CIB_EBR2, which this board uses.  The two sets of
 # results were never comparable.  Set $TRELLIS_DBROOT to A/B another tree.
 
-# Simulation (scripts/sim_no_ip.py).  PLL output -> HPBX spine track, from the board
-# annotation in nets.tsv (CLKOP 250 MHz -> 0200, CLKOS 125 -> 0000, CLKOS2 62.5 -> 0100).
-# The PLL dividers in the bitstream reproduce exactly these rates (pll_decode.solve_fin).
+# Simulation (scripts/sim_no_ip.py).  PLL output -> HPBX spine track, from the bitstream:
+# CENTER mux G_VPRXCLKI<k> <- G_JLPLLCLK<n> (n = output index, JLPLLCLK<n> = JCLKO*_PLL) -> track 0<k>00
+# (CLKOP 250 MHz -> 0100, CLKOS 125 -> 0000, CLKOS2 62.5 -> 0200).  tests/test_pll_track_map.py; #252.
+# The nets.tsv annotation (CLKOP 0200 / CLKOS2 0100) is swapped and is not used.
 [sim.pll_tracks]
-CLKOP  = "BRANCH_HPBX0200"
+CLKOP  = "BRANCH_HPBX0100"
 CLKOS  = "BRANCH_HPBX0000"
-CLKOS2 = "BRANCH_HPBX0100"
+CLKOS2 = "BRANCH_HPBX0200"
 
 # PLL reference clock (off-chip, not in the bitstream).  The only Fin whose PLL output set covers the
 # annotated spine rates {62.5, 125, 250} MHz (pll_decode.solve_fin).  Used for FIN / FREQUENCY_PIN_*.
