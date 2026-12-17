@@ -1,17 +1,17 @@
 """Resolved names for the emitters (#248): the one reader of net_names / cell_names / name_anchors.
 
 Priority is applied once, at write time, by scripts/name_cones.py resolve():
-  analyst > board TSV (pins/nets) > spi > pads > structure > auto.   llm (speculative) = comment only.
+  analyst > board TSV (pins/nets) > spi > pads > derived > structure > auto.   llm (speculative) = comment only.
 This module only maps the stored row to (identifier | None, source tag, comment); no ranking here.
 """
 from dataclasses import dataclass, field
 
-MEANING = ("analyst", "board", "spi", "pads")      # identifier carries domain meaning
+MEANING = ("analyst", "board", "spi", "pads", "derived")      # identifier carries domain meaning
 PREFIXED = ("auto", "board")                       # unconfirmed names of these keep the legacy `spec_` marker
 
 
 def source_tag(net_source):
-    """net_names.source -> analyst | board | spi | pads | structure | llm | auto."""
+    """net_names.source -> analyst | board | spi | pads | derived | structure | llm | auto."""
     s = net_source or ""
     if s.startswith("name_cones:"):
         return s.split(":", 1)[1]

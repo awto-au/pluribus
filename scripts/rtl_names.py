@@ -7,7 +7,7 @@ Metric (FF bits): meaning-bearing (identifier from spi|pads|analyst|board) / str
 import re
 from collections import Counter
 
-MEANING = ("analyst", "board", "spi", "pads")
+MEANING = ("analyst", "board", "spi", "pads", "derived")
 DECL = re.compile(r"^[ \t]+reg (?P<w>\[\d+:\d+\] )?(?P<id>\w+)\b[^;]*;(?P<cm>[^\n]*)$", re.M)
 SRC = re.compile(r"\bsrc=([\w,-]+)")      # per-bit source tags of a simplifier word vector, LSB first
 TAG = re.compile(r"^\s*//\s*\[(\w+)\]")
