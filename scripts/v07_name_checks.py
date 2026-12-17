@@ -262,18 +262,18 @@ def wr_decode(mut=False):
 
 @check("hdr_cnt_msb", "decode")
 def hdr_cnt_msb(mut=False):
-    """SPI_FSM_DEAD_1 is bit 2 of the saturating burst-header counter: D = q ^ (b0 & b1), CE gated by ~(b0 & b1) & ~q => stays 0 (#258)."""
-    rtl_d = "SPI_FSM_DEAD_1 <= SPI_FSM_DEAD_1 ^ fsm_SPI_BURST_HDR_CNT[0] & fsm_SPI_BURST_HDR_CNT[1];" in RTL_TEXT
+    """SPI_BURST_HDR_CNT_2 is bit 2 of the saturating burst-header counter: D = q ^ (b0 & b1), CE gated by ~(b0 & b1) & ~q => stays 0 (#258)."""
+    rtl_d = "SPI_BURST_HDR_CNT_2 <= SPI_BURST_HDR_CNT_2 ^ fsm_SPI_BURST_HDR_CNT[0] & fsm_SPI_BURST_HDR_CNT[1];" in RTL_TEXT
     bad, n = 0, 0
     for v in range(1 << 6):
         b0, b1, q, dp, ack, cb = ((v >> i) & 1 for i in range(6))
         is3 = (b0 & b1) ^ int(mut)  # mutation: counter-terminal term inverted in the CE LUT
-        env = {"SPI_RXRD_ADR_ACK": 0, "SPI_BURST_HDR_CNT_IS3": is3, "SPI_FSM_DEAD_1": q, "SPI_RXRD_DAT_PEND": dp, "WB_ACK": ack, "SPI_CMD_BURST": cb}
-        ce = G.val("SPI_FSM_DEAD_CE", env)
+        env = {"SPI_RXRD_ADR_ACK": 0, "SPI_BURST_HDR_CNT_IS3": is3, "SPI_BURST_HDR_CNT_2": q, "SPI_RXRD_DAT_PEND": dp, "WB_ACK": ack, "SPI_CMD_BURST": cb}
+        ce = G.val("SPI_BURST_HDR_CNT_2_CE", env)
         nxt = (q ^ (b0 & b1)) if ce else q
         bad += q == 0 and nxt == 1
         n += q == 0
-    return [R("SPI_FSM_DEAD_1", rtl_d and bad == 0 and n > 0, f"from q=0 the CE/D logic never sets bit 2 over {n} states ({bad} violations); D = q ^ (b0&b1) in RTL: {rtl_d}")]
+    return [R("SPI_BURST_HDR_CNT_2", rtl_d and bad == 0 and n > 0, f"from q=0 the CE/D logic never sets bit 2 over {n} states ({bad} violations); D = q ^ (b0&b1) in RTL: {rtl_d}")]
 
 
 # ================================================================ cap_fsm
