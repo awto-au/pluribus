@@ -357,7 +357,7 @@ def sec_capture(D, d, clk):
     for r in d.qb("select block, pin, net from ebr_pins where bitstream=? and pin like 'CLK%'"):
         pins[r["block"]][r["pin"]] = r["net"]
     nets = {o["net"]: p for p, o in outs.items()}
-    roles = {}
+    roles = {k.upper(): (v["role"], v["evidence"], v["source"]) for k, v in d.cfg.get("ebr", {}).items()}
     for x in (d.regcheck or {}).get("results", []):
         if x["kind"] == "dds_freq":
             for m in re.finditer(r"ebr_(r\d+c\d+)_", x["detail"]):
@@ -440,9 +440,10 @@ def sec_fsm(D, d):
     for f in fs:
         srcs = []
         for b in f["bits"]:
-            m = re.search(r"(r\d+c\d+_[A-Za-z0-9]+)", b)
+            r = d.qb("select source, name from name_anchors where bitstream=? and name=? and kind='cell' order by id limit 1", b)
+            m = None if r else re.search(r"(r\d+c\d+_[A-Za-z0-9]+)", b)
             cell = "ff_" + m.group(1) if m else None
-            r = d.qb("select source, name from name_anchors where bitstream=? and target=? and kind='cell' order by id limit 1", cell) if cell else []
+            r = r or (d.qb("select source, name from name_anchors where bitstream=? and target=? and kind='cell' order by id limit 1", cell) if cell else [])
             srcs.append(r[0]["source"] if r else "positional")
         D.h(3, f"{f['name']} (clk {f['clk']}, {len(f['bits'])} state bits)")
         D.w(f"- state bits: {', '.join(f['bits'])}; bit-name source: {', '.join(srcs)}",
@@ -509,7 +510,9 @@ def sec_awg(D, d):
     dac = d.qb("select label from pad_map where bitstream=? and label like 'DAC%' or (bitstream=? and label like 'AWG%')", d.bs)
     D.w(f"DAC / AWG pads: {', '.join(x['label'] for x in dac) or 'none'} (structural, pad_map)."); D.claim("awg", "structural")
     D.w("The 1024-byte AWG table is written by CMD 0x50 (TSV-only); which EBR holds it is in the Capture section role column.")
-    D.gap("AWG amplitude/offset/table data paths: no sim check beyond ff_level and dds_freq")
+    if not any(c["section"] == "awg" for c in d.cfg.get("claim", [])):
+        D.gap("AWG amplitude/offset/table data paths: no sim check beyond ff_level and dds_freq")
+    claims_for(D, d, "awg")
 
 
 def sec_595(D, d):

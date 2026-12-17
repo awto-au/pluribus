@@ -12,7 +12,17 @@ U31 = { role = "ADC (dual channel, encode clocks ENCA/ENCB, 8-bit data per chann
 U12 = { role = "DAC (AWG, 12-bit data + CLK)", evidence = "TSV-only", source = "aw2-pins.tsv pad labels" }
 U1  = { role = "74HC595 (SRCLK/RCLK/DS)", evidence = "TSV-only", source = "aw2-pins.tsv pad labels" }
 U7  = { role = "74HC595 (SRCLK/RCLK/DS)", evidence = "TSV-only", source = "aw2-pins.tsv pad labels" }
+XTAL1 = { role = "25 MHz crystal oscillator -> XTAL_IN pin 1 -> PLL R0C0 CLKI (XO leg pin 2 is reused as PWM_CH2)", evidence = "structural", source = "pins audit: pin 1 routes to PLL CLKI; aw2-pins.tsv (#27, #213)" }
 STM32 = { role = "host MCU (SPI slave link: nCS, SN)", evidence = "TSV-only", source = "aw2-pins.tsv" }
+
+[ebr]   # EBR block -> role (overridden by a spi_reg_check dds_freq hit)
+r6c1  = { role = "capture ring, 4-bit bank (words 0..2047, CSDECODE_A 000)", evidence = "bench", source = "awto-2000#312 ring_bank_check.py; sim RINGSEL (pluribus#253)" }
+r6c4  = { role = "capture ring, 4-bit bank (words 0..2047, CSDECODE_A 000)", evidence = "bench", source = "awto-2000#312 ring_bank_check.py; sim RINGSEL (pluribus#253)" }
+r6c10 = { role = "capture ring, 4-bit bank (words 0..2047, CSDECODE_A 000)", evidence = "bench", source = "awto-2000#312 ring_bank_check.py; sim RINGSEL (pluribus#253)" }
+r6c17 = { role = "capture ring, 4-bit bank (words 0..2047, CSDECODE_A 000)", evidence = "bench", source = "awto-2000#312 ring_bank_check.py; sim RINGSEL (pluribus#253)" }
+r6c7  = { role = "capture ring, 9-bit bank (words 2048..3071, CSDECODE_A 010)", evidence = "bench", source = "awto-2000#312 ring_bank_check.py; sim RINGSEL (pluribus#253)" }
+r6c14 = { role = "capture ring, 9-bit bank (words 2048..3071, CSDECODE_A 010)", evidence = "bench", source = "awto-2000#312 ring_bank_check.py; sim RINGSEL (pluribus#253)" }
+r6c20 = { role = "AWG table 512 x 18 (12 bits used), written on clk_main (CMD 0x50), read on spec_clk_1 -> multiplier -> DAC", evidence = "sim", source = "scripts/v07_awg_check.py A/C PASS, 5 mutants FAIL (pluribus#255)" }
 
 # anchor -> evidence class of the analyst annotation (annotation TSV has no class column).
 [annotation_class]
@@ -121,14 +131,16 @@ evidence = "bench"
 source = "v07_ctrl_trace.py --ptrs (real/force/stuck cases); bench STATUS 0x13 vs 0x12, b5 PRE edge 1023/1024 (awto-2000#312)"
 
 [[claim]]
+section = "awg"
+text = "AWG data path: DAC = (OFFSET[15:4] + (signed12(table>>4) x signed12(AMP[15:4])) >> 11) mod 4096, 15 spec_clk_1 from table address to DAC pins; phase accumulator 32 bit steps by AWG_FREQ, table address = acc[31:23]; PWM duty = 1 - word/65536."
+evidence = "sim"
+source = "scripts/v07_awg_check.py PASS; mutants shift12/unsigned_amp/unsigned_table/off_lo/freq FAIL (pluribus#255)"
+
+[[claim]]
 section = "capture"
 text = "EBR roles: r6c1/r6c4/r6c10/r6c17 = ring 4-bit bank (words 0..2047); r6c7/r6c14 = ring 9-bit bank (words 2048..3071); r6c20 = AWG table, PDPW8KC 512 x 18 (12 bits used), written on clk_main, read on spec_clk_1 to DAC_D0..D11."
 evidence = "structural"
 source = "gate EBR width/CSDECODE 690/690 (run 143); ring banks bench-confirmed (awto-2000#312); r6c20 by rtl_cone (pluribus#253)"
-
-[[open]]
-text = "FSM state bits carry llm-stem names; no analyst names on FSM state bits."
-source = "pluribus#248"
 
 [[open]]
 text = "Unchecked bit order for shift registers (stage convention) and copy vectors (inherited from the source vector, no independent check)."
