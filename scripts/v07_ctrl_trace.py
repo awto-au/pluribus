@@ -102,10 +102,11 @@ def ring_monitor(n, rtl):
 def build_tb(head_tb, arm, div, window_ns, reg02, reg0e=0x0c, reg17=0, step=True, ring=0, rtl="", ptrs=False, extra_ns=0, probes=(), rearm_auto=False):
     prefill_ns, trig_wait_ns = waits_ns(arm, div)
     strobe_ns = 1000.0 / (VCO_MHZ / (arm % 128 + 1)) * (div + 1)
+    post_ns = int(2 * 1.25 * POST * strobe_ns)  # single channel: 2 strobes per word
     # --rearm-auto: drop REG02 force, re-arm via a REG17 write with AUTO; short-path timeout = 2047 strobes (#254)
-    rearm = (f"      {frame(0xA8, 0x02, reg02 & ~0x04)}\n      {frame(0xA8, 0x17, 0x01)}\n"
-             f"      #{int(1.25 * (2047 + 2 * PRE) * strobe_ns)};\n") if rearm_auto else ""
-    post_ns = 2 * int(prefill_ns * POST / PRE)  # single channel: 2 strobes per word
+    rearm = (f"      #{int(1.25 * POST * strobe_ns)}; wait (sm == 3'b000);  // first capture done (post-fill) before re-arm\n"
+             f"      {frame(0xA8, 0x02, reg02 & ~0x04)}\n      {frame(0xA8, 0x17, 0x01)}\n"
+             f"      #{int(1.25 * (2050 + PRE + POST) * strobe_ns)};\n") if rearm_auto else ""
     ptrs = (f"      #{post_ns}; {READ_STATUS} $display(\"STATUS done=%02x sm=%b wa=%0d\", spi_rx, sm, wa);\n"
             f"      {read16(0x01, 'trig')}\n      {read16(0x03, 'end')}\n") if ptrs else ""
     s = head_tb.read_text()
@@ -202,6 +203,7 @@ def main():
         if not Path(p).exists():
             sys.exit(f"missing {p} (stage: run_pipeline / machxo2_simplify; tb: spi_reg_check.py)")
     WORK.mkdir(parents=True, exist_ok=True)
+    (WORK / "sim.out").unlink(missing_ok=True)  # a failed run must not leave the previous run's output to be read
     rtl = Path(a.rtl).read_text()
     (WORK / "rtl.v").write_text(rtl[:rtl.index("\nendmodule\n") + 11])  # aw2 only; stubs replaced by models
     (WORK / "tb.v").write_text(build_tb(Path(a.head_tb), a.arm, a.div, int(a.window_us * 1000), a.reg02, a.reg0e, a.reg17, not a.no_step, a.ring, rtl, a.ptrs, int(a.extra_us * 1000), [x for x in a.probe.split(',') if x], a.rearm_auto))
@@ -211,7 +213,7 @@ def main():
                              str(REPO / "scripts/pll_model.v"), str(WORK / "tb.v")], "iverilog", log)
     if r.returncode != 0:
         sys.exit(f"compile failed: {(r.stderr or r.stdout)[-2000:]}")
-    out = sim_no_ip.run_vvp(WORK / "sim.vvp", WORK, 7000 + a.window_us + sum(waits_ns(a.arm, a.div)) / 1000 * (1 + 2 * POST / PRE * a.ptrs) + a.extra_us * 1.25 + a.rearm_auto * 1.25 * (2047 + 2 * PRE) * 1000.0 / (VCO_MHZ / (a.arm % 128 + 1)) * (a.div + 1) / 1000, log)
+    out = sim_no_ip.run_vvp(WORK / "sim.vvp", WORK, 7000 + a.window_us + sum(waits_ns(a.arm, a.div)) / 1000 + a.ptrs * 2.5 * POST * 1000.0 / (VCO_MHZ / (a.arm % 128 + 1)) * (a.div + 1) / 1000 + a.extra_us * 1.25 + a.rearm_auto * 1.25 * (2050 + 2 * PRE + 2 * POST) * 1000.0 / (VCO_MHZ / (a.arm % 128 + 1)) * (a.div + 1) / 1000, log)
     if out is None:
         sys.exit("vvp timed out")
     (WORK / "sim.out").write_text(out)
