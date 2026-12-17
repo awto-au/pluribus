@@ -58,3 +58,10 @@ def test_collision_dies():
     clash = N.Proposal("cell", "ff_r1c1_A0", "SRC_SYNC1", "analyst")
     with pytest.raises(SystemExit):
         run(mk(), [clash])
+
+
+def test_shift_stages_follow_named_head():
+    a = N.Proposal("cell", "ff_r3c1_A0", "HEAD", "analyst")
+    r = run(mk(), [a])
+    assert r[("cell", "ff_r3c1_A0")].name == "HEAD"
+    assert r[("cell", "ff_r3c1_A1")].name == "HEAD_D1" and r[("net", "m1")].name == "HEAD_D1_q"
