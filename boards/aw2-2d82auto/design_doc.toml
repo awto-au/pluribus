@@ -58,9 +58,9 @@ source = "pluribus#246 (sim at div=4: 1250 clk_main, 250 strobes, 250 pairs)"
 
 [[claim]]
 section = "capture"
-text = "Data path (design intent, not checked by this generator): ADC pads -> DPR16X4C delay line -> ring EBR; the ring advances one pair per strobe. No cone check ties the ADC pad nets to the DPR/EBR data pins yet."
-evidence = "TSV-only"
-source = "pluribus#249 requirement text; pluribus#246 (ring advance rate is sim-checked, the data path is not)"
+text = "Data path: every ring data bit (6 DP8KC, 48 bits) is one ADC bit, 18 clk_main after the sample; plain decimation (1 of div+1 samples), not min/max. Both channels: word = {B,A} sample pair, stored twice (4 x 4-bit EBR and 2 x 8-bit EBR, same index). One channel (REG 0x0e = 04/08): word = two consecutive samples of that channel (lags 18 and 18+div+1), ring advances once per 2 strobes."
+evidence = "sim"
+source = "scripts/v07_ring_map.py: independent LCG samples per ADC, every bit uniquely mapped at div 0 and 4, REG 0x0e 0c/04/08 (pluribus#253)"
 
 [[claim]]
 section = "trigger"
@@ -71,9 +71,9 @@ needs = ["spi:REG02.bit1"]
 
 [[claim]]
 section = "trigger"
-text = "REG02 bit 2 sets the force/free-run latch (also set by the AUTO timeout); the capture SM takes C & (latch | TRG)."
-evidence = "structural"
-source = "pluribus#248 (rtl_cone), awto-2000#290"
+text = "REG02 bit 2 sets the force latch (also set by the AUTO timeout): a level, the capture FSM leaves wait-trigger as soon as it arms, with no ADC event."
+evidence = "sim"
+source = "scripts/v07_reg_bits_check.py (#251), vs no-force control"
 needs = ["spi:REG02.bit2"]
 
 [[claim]]
@@ -84,9 +84,9 @@ source = "awto-2000#290 (rtl_cone); TSV marks it 'probably', unbenched"
 
 [[claim]]
 section = "trigger"
-text = "REG17 bit 1 = capture hold: clears the capture SM state C and Q (bench: set = trigger never fires)."
-evidence = "structural"
-source = "pluribus#248 / awto-2000#290; bench #237"
+text = "REG17 bit 1 = capture hold: the capture FSM never leaves wait-trigger, even when TRG fires or force is set (bench: set = trigger never fires)."
+evidence = "sim"
+source = "scripts/v07_reg_bits_check.py (#251); bench #237"
 needs = ["spi:0x17.bit1"]
 
 [[claim]]

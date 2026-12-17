@@ -64,12 +64,30 @@ def frame(*b):
 READ_STATUS = frame(0xA0, 0x00, 0xA0, 0xFF)  # READ bank reg 0x00; spi_rx = last byte
 
 
-def build_tb(head_tb, arm, div, window_ns, reg02, reg0e=0x0c, reg17=0, step=True):
+RING_EBR = ("ebr_r6c1", "ebr_r6c4", "ebr_r6c7", "ebr_r6c10", "ebr_r6c14", "ebr_r6c17")  # capture ring DP8KC (common WEA)
+
+
+def ring_monitor(n):
+    """Print the first n port-A writes of each ring EBR: RW <ebr> ada=<13b> dia=<9b> (ADC A/B counters known)."""
+    L = ["    integer nrw = 0;"]
+    for e in RING_EBR:
+        ada = "{" + ",".join(f"dut.{e}.ADA{i}" for i in range(12, -1, -1)) + "}"
+        dia = "{" + ",".join(f"dut.{e}.DIA{i}" for i in range(8, -1, -1)) + "}"
+        L.append(f"    always @(posedge dut.{e}.CLKA) if (cfg_done && dut.{e}.WEA && dut.{e}.CEA && nrw < {n * len(RING_EBR)}) begin")
+        L.append(f'      nrw = nrw + 1; $display("RW t=%0t {e} ada=%h dia=%h a=%h b=%h", $realtime, {ada}, {dia}, adc_a, adc_b); end')
+    return "\n".join(L)
+
+
+def build_tb(head_tb, arm, div, window_ns, reg02, reg0e=0x0c, reg17=0, step=True, ring=0):
     prefill_ns, trig_wait_ns = waits_ns(arm, div)
     s = head_tb.read_text()
     head = s[:s.index("    initial begin\n        $dumpfile")]
     head = head.replace("always @(posedge XTAL_IN) adc_ramp <= adc_ramp + 8'd1;", "")
-    head = re.sub(r"always @\* (ADC_D(\d)[AB]) = adc_ramp\[\d\];", r"always @* \1 = adc_ramp[\2];", head)  # D7 = MSB
+    head = re.sub(r"always @\* (ADC_D(\d)([AB])) = adc_ramp\[\d\];", lambda m: f"always @* {m.group(1)} = adc_{m.group(3).lower()}[{m.group(2)}];", head)  # D7 = MSB
+    adc_decl = ("    reg [7:0] cnt_a, cnt_b;\n"
+                f"    wire [7:0] adc_a = {'cnt_a' if ring else 'adc_ramp'}, adc_b = {'cnt_b' if ring else 'adc_ramp'};\n")
+    i = head.index("    always @* ADC_D")
+    head = head[:i] + adc_decl + head[i:]  # declared before the pin assigns use them
     tasks = "\n".join(re.findall(r"^    task spi_\w+.*?endtask$", s, re.M | re.S))
     cfg = [(0x00, [1]), (0x01, [1]), (0x02, [reg02]), (0x03, [0x76, 0x80, 0x8a]), (0x06, [PRE & 0xff, PRE >> 8]), (0x08, [0x20, 1]),
            (0x0e, [reg0e]), (0x0f, list(div.to_bytes(4, "little"))), (0x17, [reg17])]
@@ -78,6 +96,11 @@ def build_tb(head_tb, arm, div, window_ns, reg02, reg0e=0x0c, reg17=0, step=True
     wire [7:0] wadr = {vec(WADR)};
     wire [7:0] wdat = {vec(WDAT)};
     wire [11:0] wa = {vec(WA)};
+    // ADC model: --ring -> A/B independent LCG bytes per encode edge (sample identity in ring data); else both = adc_ramp
+    reg [31:0] lf_a = 32'h0000ace1, lf_b = 32'h12345678;  // --ring: independent LCGs (no shift structure); bits 23:16 = sample
+    always @(posedge ADC_ENCA) lf_a <= lf_a * 32'd1103515245 + 32'd12345;
+    always @(posedge ADC_ENCB) lf_b <= lf_b * 32'd1664525 + 32'd1013904223;
+    always @* begin cnt_a = lf_a[23:16]; cnt_b = lf_b[23:16]; end
     reg ctrl = 0; integer nstb = 0, nclk = 0, nenca = 0, nencb = 0; realtime t_step = 0, t_trg = 0, t_q = 0; reg cfg_done = 0;
     always @(posedge ADC_ENCA) nenca <= nenca + 1;
     always @(posedge ADC_ENCB) nencb <= nencb + 1;
@@ -94,6 +117,7 @@ def build_tb(head_tb, arm, div, window_ns, reg02, reg0e=0x0c, reg17=0, step=True
     always @(posedge dut.spec_clk_main) begin nclk <= nclk + 1; if ({ff('r4c18_7')}) nstb <= nstb + 1; end
     always @(posedge dut.n3213) if (ctrl && {ff('r2c12_0')} && {ff('r2c12_2')} && dut.n84)
       $display("WBWR adr=%02x dat=%02x", wadr, wdat);
+{ring_monitor(ring) if ring else ""}
 {tasks}
     initial begin : stim
       integer n0, w0, c0, ea, eb;
@@ -125,6 +149,7 @@ def main():
     ap.add_argument("--reg0e", type=lambda x: int(x, 0), default=0x0c, help="TIMEBASE_MODE (b0 interleave, b2/b3 CH on)")
     ap.add_argument("--reg17", type=lambda x: int(x, 0), default=0, help="TRIG_EDGE (b1 capture hold)")
     ap.add_argument("--no-step", action="store_true", help="hold the ADC at 0x00 (force-trigger check)")
+    ap.add_argument("--ring", type=int, default=0, help="log the first N writes per ring EBR (ADC A/B = independent LCG bytes)")
     ap.add_argument("--rtl", default=str(REPO / "tmp/stage/V07/V07_rtl.v"))
     ap.add_argument("--head-tb", default=str(REPO / "tmp/sim/V07_spireg/tb.v"))
     a = ap.parse_args()
@@ -139,7 +164,7 @@ def main():
     WORK.mkdir(parents=True, exist_ok=True)
     rtl = Path(a.rtl).read_text()
     (WORK / "rtl.v").write_text(rtl[:rtl.index("\nendmodule\n") + 11])  # aw2 only; stubs replaced by models
-    (WORK / "tb.v").write_text(build_tb(Path(a.head_tb), a.arm, a.div, int(a.window_us * 1000), a.reg02, a.reg0e, a.reg17, not a.no_step))
+    (WORK / "tb.v").write_text(build_tb(Path(a.head_tb), a.arm, a.div, int(a.window_us * 1000), a.reg02, a.reg0e, a.reg17, not a.no_step, a.ring))
     vlib = Path(toolchain.diamond_root()) / "cae_library/simulation/verilog/machxo2"
     r = heavy_guard.guarded(["iverilog", "-g2012", "-y", str(vlib), "-Y", ".v", "-o", str(WORK / "sim.vvp"),
                              "-s", "aw2_tb", str(WORK / "rtl.v"), str(REPO / "scripts/efb_open_model.v"),
