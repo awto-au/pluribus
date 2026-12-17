@@ -17,14 +17,14 @@ STM32 = { role = "host MCU (SPI slave link: nCS, SN)", evidence = "TSV-only", so
 # anchor -> evidence class of the analyst annotation (annotation TSV has no class column).
 [annotation_class]
 "spi:REG02.bit1" = "sim"
-"spi:REG02.bit2" = "structural"
-"spi:REG02.bit2>fanout_ff[1]" = "structural"
+"spi:REG02.bit2" = "sim"  # scripts/v07_reg_bits_check.py (#251)
+"spi:REG02.bit2>fanout_ff[1]" = "sim"  # scripts/v07_reg_bits_check.py (#251)
 "spi:REG02.bit5" = "structural"
 "spi:REG02.bit7" = "structural"
-"spi:0x17.bit1" = "structural"
-"spi:0x0e.bit0" = "structural"
-"spi:0x0e.bit2" = "structural"
-"spi:0x0e.bit3" = "structural"
+"spi:0x17.bit1" = "sim"  # scripts/v07_reg_bits_check.py (#251)
+"spi:0x0e.bit0" = "sim"  # scripts/v07_reg_bits_check.py (#251)
+"spi:0x0e.bit2" = "sim"  # scripts/v07_reg_bits_check.py (#251)
+"spi:0x0e.bit3" = "sim"  # scripts/v07_reg_bits_check.py (#251)
 
 [pll_ctrl]   # CTRL bank = raw EFB WB write [c8][A][D]; PLL reg 7 = CLKOS div-1 (bits 6:0), bit 7 = reset enable
 ctrl_address = 7

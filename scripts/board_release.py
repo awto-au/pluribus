@@ -9,7 +9,7 @@ Writes (default DIR = board.toml [release] dir / <label> / <YYYYMMDD-HHMMSS>-<co
   pins_audit.tsv/.md per package pin, lift vs the board's annotation file ([files] pins_tsv) by field and function,
                     headline, mismatches, needs-probe list (scripts/pins_audit.py)
   <label>.v, <label>_prim.v   lifted Verilog (+ the primitive netlist used for the Diamond rebuild, if present)
-  <label>_rtl.v, <label>_rtl_report.json, names.anchored.tsv, nets.anchored.tsv   from staging tmp/stage/<label>/
+  <label>_rtl.v, <label>_rtl_report.json, names.anchored.tsv, nets.anchored.tsv, <label>_design.md   from staging tmp/stage/<label>/
                     (machxo2_simplify.py, name_cones.py), when present; replacement_diff report/result likewise
   manifest.json     commit, gate run + headline, check results, equivalence status, notes
 Inputs: loop dir <main checkout>/tmp/board_loop/<label>/ (pluribus.db, <label>.v, summary.json), the board's
@@ -294,7 +294,8 @@ def stage_dir(main_co, label):
 
 def copy_staged(stage, out, label):
     """Copy the optional staged artefacts into the pack.  -> {name: True/False} (present)."""
-    names = [f"{label}_rtl.v", f"{label}_rtl_report.json", "names.anchored.tsv", "nets.anchored.tsv"]
+    names = [f"{label}_rtl.v", f"{label}_rtl_report.json", "names.anchored.tsv", "nets.anchored.tsv",
+             f"{label}_design.md"]  # design doc: scripts/design_doc.py (#249)
     got = {}
     for n in names:
         src = stage / n
