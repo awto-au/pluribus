@@ -6,8 +6,12 @@
 - Strobe check: strobes and ring write-address advance over a window at REG 0x0f = --div.
 - Trigger check: ADC step 0x00 -> 0x90 across the REG 0x03 window after the pre-fill; TRG (r10c9_7) must
   pulse iff REG 0x02 bit 1 is clear (bit 1 = trigger inhibit: holds r3c6_4, the edge-path entry, in reset).
+- Register-bit checks (#251), each against its bit-clear run:
+  REG 0x0e b0|b2 -> ADC_ENCA toggles, b0|b3 -> ADC_ENCB toggles (ODDR RST release);
+  capture FSM {P,Q,C}: 111 = wait trigger. REG 0x17 b1 (hold) -> never leaves 111;
+  REG 0x02 b2 (force) -> leaves 111 with no ADC step (--no-step).
 - Needs tmp/sim/V07_spireg/tb.v (run scripts/spi_reg_check.py first) and tmp/stage/V07/V07_rtl.v.
-Usage: python3.15t scripts/v07_ctrl_trace.py [--arm 0x09] [--div 4] [--window-us 10] [--reg02 0x01]
+Usage: python3.15t scripts/v07_ctrl_trace.py [--arm 0x09] [--div 4] [--window-us 10] [--reg02 0x01] [--reg0e 0x0c] [--reg17 0] [--no-step]
 """
 import argparse
 import re
@@ -60,7 +64,7 @@ def frame(*b):
 READ_STATUS = frame(0xA0, 0x00, 0xA0, 0xFF)  # READ bank reg 0x00; spi_rx = last byte
 
 
-def build_tb(head_tb, arm, div, window_ns, reg02):
+def build_tb(head_tb, arm, div, window_ns, reg02, reg0e=0x0c, reg17=0, step=True):
     prefill_ns, trig_wait_ns = waits_ns(arm, div)
     s = head_tb.read_text()
     head = s[:s.index("    initial begin\n        $dumpfile")]
@@ -68,13 +72,23 @@ def build_tb(head_tb, arm, div, window_ns, reg02):
     head = re.sub(r"always @\* (ADC_D(\d)[AB]) = adc_ramp\[\d\];", r"always @* \1 = adc_ramp[\2];", head)  # D7 = MSB
     tasks = "\n".join(re.findall(r"^    task spi_\w+.*?endtask$", s, re.M | re.S))
     cfg = [(0x00, [1]), (0x01, [1]), (0x02, [reg02]), (0x03, [0x76, 0x80, 0x8a]), (0x06, [PRE & 0xff, PRE >> 8]), (0x08, [0x20, 1]),
-           (0x0e, [0x0c]), (0x0f, list(div.to_bytes(4, "little"))), (0x17, [0])]
+           (0x0e, [reg0e]), (0x0f, list(div.to_bytes(4, "little"))), (0x17, [reg17])]
     stim = "\n".join("  " + frame(0xA8, a, *d) for a, d in cfg)
     return f"""{head}
     wire [7:0] wadr = {vec(WADR)};
     wire [7:0] wdat = {vec(WDAT)};
     wire [11:0] wa = {vec(WA)};
-    reg ctrl = 0; integer nstb = 0, nclk = 0; realtime t_step = 0, t_trg = 0;
+    reg ctrl = 0; integer nstb = 0, nclk = 0, nenca = 0, nencb = 0; realtime t_step = 0, t_trg = 0, t_q = 0; reg cfg_done = 0;
+    always @(posedge ADC_ENCA) nenca <= nenca + 1;
+    always @(posedge ADC_ENCB) nencb <= nencb + 1;
+    // capture FSM {{P,Q,C}}: 111 = wait trigger -> 001 post-fill -> 000 done (trace, #251)
+    wire [2:0] sm = {{{ff('r7c19_6')}, {ff('r7c18_6')}, {ff('r5c19_4')}}};
+    reg [2:0] sm_prev = 3'b000;
+    always @(sm) begin
+      $display("SM t=%0t pqc=%b", $realtime, sm);
+      if (cfg_done && t_q == 0 && sm_prev == 3'b111) t_q = $realtime;  // left wait-trigger = capture triggered
+      sm_prev = sm;
+    end
     initial adc_ramp = 8'h00;
     always @(posedge {ff('r10c9_7')}) if (t_step > 0 && t_trg == 0) t_trg = $realtime;
     always @(posedge dut.spec_clk_main) begin nclk <= nclk + 1; if ({ff('r4c18_7')}) nstb <= nstb + 1; end
@@ -82,18 +96,20 @@ def build_tb(head_tb, arm, div, window_ns, reg02):
       $display("WBWR adr=%02x dat=%02x", wadr, wdat);
 {tasks}
     initial begin : stim
-      integer n0, w0, c0;
+      integer n0, w0, c0, ea, eb;
       #5000;
 {stim}
       ctrl = 1;
       {frame(0xC8, 0x07, arm)}
-      ctrl = 0;
-      #3000; n0 = nstb; w0 = wa; c0 = nclk; #{window_ns};
+      ctrl = 0; cfg_done = 1;
+      #3000; n0 = nstb; w0 = wa; c0 = nclk; ea = nenca; eb = nencb; #{window_ns};
       $display("RATE div=%0d clk_main=%0d strobes=%0d wa_adv=%0d", {div}, nclk - c0, nstb - n0, (wa - w0 + 4096) % 4096);
+      $display("ENC reg0e=%02x enca=%0d encb=%0d", {reg0e}, nenca - ea, nencb - eb);
       #{prefill_ns}; {READ_STATUS} $display("STATUS pre=%02x", spi_rx);
-      t_step = $realtime; adc_ramp = 8'h90; #{trig_wait_ns};
+      t_step = $realtime; adc_ramp = {"8'h90" if step else "8'h00"}; #{trig_wait_ns};
       $display("TRIG reg02=%02x fired=%0d latency_ns=%0d", {reg02}, t_trg > 0, t_trg > 0 ? t_trg - t_step : -1);
       #{prefill_ns}; {READ_STATUS} $display("STATUS post=%02x", spi_rx);
+      $display("CAPQ left_wait=%0d rel_step_ns=%0d", t_q > 0, t_q > 0 ? t_q - t_step : 0);
       $finish;
     end
 endmodule
@@ -106,6 +122,9 @@ def main():
     ap.add_argument("--div", type=int, default=4)
     ap.add_argument("--window-us", type=float, default=10.0)
     ap.add_argument("--reg02", type=lambda x: int(x, 0), default=0x01, help="TRIG_MODE_AWG (bit0 CH1 source)")
+    ap.add_argument("--reg0e", type=lambda x: int(x, 0), default=0x0c, help="TIMEBASE_MODE (b0 interleave, b2/b3 CH on)")
+    ap.add_argument("--reg17", type=lambda x: int(x, 0), default=0, help="TRIG_EDGE (b1 capture hold)")
+    ap.add_argument("--no-step", action="store_true", help="hold the ADC at 0x00 (force-trigger check)")
     ap.add_argument("--rtl", default=str(REPO / "tmp/stage/V07/V07_rtl.v"))
     ap.add_argument("--head-tb", default=str(REPO / "tmp/sim/V07_spireg/tb.v"))
     a = ap.parse_args()
@@ -120,7 +139,7 @@ def main():
     WORK.mkdir(parents=True, exist_ok=True)
     rtl = Path(a.rtl).read_text()
     (WORK / "rtl.v").write_text(rtl[:rtl.index("\nendmodule\n") + 11])  # aw2 only; stubs replaced by models
-    (WORK / "tb.v").write_text(build_tb(Path(a.head_tb), a.arm, a.div, int(a.window_us * 1000), a.reg02))
+    (WORK / "tb.v").write_text(build_tb(Path(a.head_tb), a.arm, a.div, int(a.window_us * 1000), a.reg02, a.reg0e, a.reg17, not a.no_step))
     vlib = Path(toolchain.diamond_root()) / "cae_library/simulation/verilog/machxo2"
     r = heavy_guard.guarded(["iverilog", "-g2012", "-y", str(vlib), "-Y", ".v", "-o", str(WORK / "sim.vvp"),
                              "-s", "aw2_tb", str(WORK / "rtl.v"), str(REPO / "scripts/efb_open_model.v"),
@@ -130,6 +149,7 @@ def main():
     out = sim_no_ip.run_vvp(WORK / "sim.vvp", WORK, 7000 + a.window_us + sum(waits_ns(a.arm, a.div)) / 1000, log)
     if out is None:
         sys.exit("vvp timed out")
+    (WORK / "sim.out").write_text(out)
     wr = sorted(set(re.findall(r"^WBWR adr=(\w+) dat=(\w+)", out, re.M)))
     rate = re.search(r"^RATE .*", out, re.M)
     log.info("CTRL [c8][07][%02x] WB writes (adr, dat): %s", a.arm, wr)
@@ -141,11 +161,23 @@ def main():
         want = round(a.window_us * VCO_MHZ / (a.arm % 128 + 1))  # clk_main = CLKOS = VCO / (PLL reg 7 + 1)
         log.info("clk_main %d cycles, expected %d (%g MHz)", clk, want, VCO_MHZ / (a.arm % 128 + 1))
         ok &= abs(clk - want) <= 1
-        ok &= abs(stb * (a.div + 1) - clk) <= a.div + 1 and stb == int(m["wa_adv"])  # window phase: +-1 strobe
+        ok &= abs(stb * (a.div + 1) - clk) <= a.div + 1  # window phase: +-1 strobe
+        if (a.reg0e & 0x0c) == 0x0c or a.reg0e & 0x01:  # both CH on / interleave: 1 ring pair per strobe (#246)
+            ok &= stb == int(m["wa_adv"])
+        else:  # single/no CH: observed 1 ring advance per 2 strobes (#251), logged not asserted
+            log.info("ring advance per strobe %.2f (REG 0x0e=%02x)", int(m["wa_adv"]) / max(stb, 1), a.reg0e)
     trg = re.search(r"^TRIG reg02=\w+ fired=(\d) latency_ns=(-?\d+)", out, re.M)
-    want_trg = not (a.reg02 & 0x02)
+    want_trg = not (a.reg02 & 0x02) and not a.no_step
     log.info("%s (expect fired=%d)", trg.group(0) if trg else "TRIG missing", want_trg)
     ok &= trg is not None and int(trg.group(1)) == want_trg
+    enc = re.search(r"^ENC reg0e=\w+ enca=(\d+) encb=(\d+)", out, re.M)
+    want_enc = (bool(a.reg0e & 0x05), bool(a.reg0e & 0x09))  # b0 interleave or CH on -> ODDR RST released
+    log.info("%s (expect ENCA %s ENCB %s toggling)", enc.group(0) if enc else "ENC missing", *want_enc)
+    ok &= enc is not None and (int(enc.group(1)) > 0, int(enc.group(2)) > 0) == want_enc
+    capq = re.search(r"^CAPQ left_wait=(\d)", out, re.M)
+    want_q = not (a.reg17 & 0x02) and (want_trg or bool(a.reg02 & 0x04))  # hold blocks; real trigger or force
+    log.info("%s (expect left_wait=%d)", capq.group(0) if capq else "CAPQ missing", want_q)
+    ok &= capq is not None and int(capq.group(1)) == want_q
     for k, v in re.findall(r"^STATUS (pre|post)=(\w+)", out, re.M):
         log.info("STATUS %s-step: %s (logged only; bit meanings unverified)", k, v)
     log.info("RESULT %s", "PASS" if ok else "FAIL")
