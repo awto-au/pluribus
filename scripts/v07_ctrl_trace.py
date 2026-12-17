@@ -24,6 +24,7 @@ import ff_names  # noqa: E402
 import heavy_guard  # noqa: E402
 import sim_no_ip  # noqa: E402
 import toolchain  # noqa: E402
+from lifters import machxo2_inst_names  # noqa: E402
 
 REPO = sim_no_ip.REPO
 WORK = (REPO / (os.environ.get("V07_SIM_WORK") or "tmp/sim/V07_ctrl")).resolve()  # $V07_SIM_WORK: one dir per parallel run
@@ -78,22 +79,23 @@ RING_EBR = ("ebr_r6c1", "ebr_r6c4", "ebr_r6c7", "ebr_r6c10", "ebr_r6c14", "ebr_r
 def ring_monitor(n, rtl):
     """Log the first n SELECTED port-A writes (WEA & CEA & CSA == CSDECODE_A): RW <ebr> ada dia a b wa.
     Also RINGSEL: per clk_main edge with WEA, which banks the chip selects enable (a word in both banks = duplicate)."""
+    ebrs = [machxo2_inst_names.lookup(rtl, e) for e in RING_EBR]    # positional -> current instance names
     def param(e, k):
         return re.match(rf'{k}\("?(?:0b)?(\w+)"?\)', rtl[rtl.rindex(k, 0, rtl.index(f") {e} (")):]).group(1)
-    dec = {e: int(param(e, "CSDECODE_A"), 2) for e in RING_EBR}
-    wide = {e: param(e, "DATA_WIDTH_A") == "9" for e in RING_EBR}  # bank9 = 9-bit EBRs, bank4 = 4-bit
-    sel = {e: f"(dut.{e}.WEA && dut.{e}.CEA && {{dut.{e}.CSA2,dut.{e}.CSA1,dut.{e}.CSA0}} == 3'd{dec[e]})" for e in RING_EBR}
+    dec = {e: int(param(e, "CSDECODE_A"), 2) for e in ebrs}
+    wide = {e: param(e, "DATA_WIDTH_A") == "9" for e in ebrs}  # bank9 = 9-bit EBRs, bank4 = 4-bit
+    sel = {e: f"(dut.{e}.WEA && dut.{e}.CEA && {{dut.{e}.CSA2,dut.{e}.CSA1,dut.{e}.CSA0}} == 3'd{dec[e]})" for e in ebrs}
     L = ["    integer nrw = 0;"]
-    for e in RING_EBR:
+    for e in ebrs:
         ada = "{" + ",".join(f"dut.{e}.ADA{i}" for i in range(12, -1, -1)) + "}"
         dia = "{" + ",".join(f"dut.{e}.DIA{i}" for i in range(8, -1, -1)) + "}"
-        L.append(f"    always @(posedge dut.{e}.CLKA) if (cfg_done && {sel[e]} && nrw < {n * len(RING_EBR)}) begin")
+        L.append(f"    always @(posedge dut.{e}.CLKA) if (cfg_done && {sel[e]} && nrw < {n * len(ebrs)}) begin")
         L.append(f'      nrw = nrw + 1; $display("RW t=%0t {e} ada=%h dia=%h a=%h b=%h wa=%0d", $realtime, {ada}, {dia}, adc_a, adc_b, wa); end')
-    b4 = " || ".join(sel[e] for e in RING_EBR if not wide[e])
-    b9 = " || ".join(sel[e] for e in RING_EBR if wide[e])
-    we = f"dut.{RING_EBR[0]}.WEA"
+    b4 = " || ".join(sel[e] for e in ebrs if not wide[e])
+    b9 = " || ".join(sel[e] for e in ebrs if wide[e])
+    we = f"dut.{ebrs[0]}.WEA"
     L.append("    integer nsel4 = 0, nsel9 = 0, nboth = 0, nnone = 0, wamax = 0;")
-    L.append(f"    always @(posedge dut.{RING_EBR[0]}.CLKA) if (cfg_done && {we}) begin")
+    L.append(f"    always @(posedge dut.{ebrs[0]}.CLKA) if (cfg_done && {we}) begin")
     L.append(f"      if (({b4}) && ({b9})) nboth = nboth + 1; else if ({b4}) nsel4 = nsel4 + 1; else if ({b9}) nsel9 = nsel9 + 1; else nnone = nnone + 1;")
     L.append("      if (wa > wamax) wamax = wa; end")
     L.append('    final $display("RINGSEL bank4=%0d bank9=%0d both=%0d none=%0d wa_max=%0d", nsel4, nsel9, nboth, nnone, wamax);')

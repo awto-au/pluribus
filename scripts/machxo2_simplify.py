@@ -469,6 +469,9 @@ def main():
     outd.mkdir(parents=True, exist_ok=True)
     outp = outd / f"{a.label}_rtl.v"
     import rtl_names
+    from lifters import machxo2_inst_names
+    body, inst_names = machxo2_inst_names.rename_instances(body)   # after the equivalence proof; names only
+    rep["instance_names"] = inst_names
     naming = dict(before=rtl_names.classify(raw), after=rtl_names.classify(body))
     log.info("%s", rtl_names.summary(naming["after"]))
     print(rtl_names.summary(naming["after"]))

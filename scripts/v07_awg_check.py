@@ -23,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import heavy_guard  # noqa: E402
 import sim_no_ip  # noqa: E402
 import toolchain  # noqa: E402
+from lifters import machxo2_inst_names  # noqa: E402
 
 REPO = sim_no_ip.REPO
 WORK = (REPO / (os.environ.get("V07_SIM_WORK") or "tmp/sim/V07_awg")).resolve()
@@ -76,7 +77,8 @@ PWM_WORDS = (0x4000, 0xC000)  # CH1, CH2 VOFFSET for the PWM/prescaler window
 PWM_CLKS = 2 * 65536 + 64
 
 
-def build_tb(head_tb, words, phases=None):
+def build_tb(head_tb, words, phases=None, rtl=""):
+    tbl_ebr = machxo2_inst_names.lookup(rtl, "ebr_r6c20")   # AWG table EBR, positional name -> current
     phases = phases or PHASES
     s = head_tb.read_text()
     head = s[:s.index("    initial begin\n        $dumpfile")]
@@ -106,9 +108,9 @@ def build_tb(head_tb, words, phases=None):
       $display("S %0t acc=%h adr=%h q=%h t2=%h prod=%h amp=%h dac=%h", $realtime, {cat(ACC)}, {cat(ADDR)}, {cat([h + "[0]" for h in HEAD])},
                {cat([h + "[2]" for h in HEAD])}, {cat(PROD)}, {cat(AMPC)}, dacv);
     integer nw = 0;
-    always @(posedge dut.spec_clk_main) if (dut.ebr_r6c20.CSW0) begin nw = nw + 1;
-      $display("W %0t n=%0d adw=%h di=%h", $realtime, nw, {{dut.ebr_r6c20.ADW8,dut.ebr_r6c20.ADW7,dut.ebr_r6c20.ADW6,dut.ebr_r6c20.ADW5,dut.ebr_r6c20.ADW4,dut.ebr_r6c20.ADW3,dut.ebr_r6c20.ADW2,dut.ebr_r6c20.ADW1,dut.ebr_r6c20.ADW0}},
-        {{dut.ebr_r6c20.DI11,dut.ebr_r6c20.DI10,dut.ebr_r6c20.DI9,dut.ebr_r6c20.DI8,dut.ebr_r6c20.DI7,dut.ebr_r6c20.DI6,dut.ebr_r6c20.DI5,dut.ebr_r6c20.DI4,dut.ebr_r6c20.DI3,dut.ebr_r6c20.DI2,dut.ebr_r6c20.DI1,dut.ebr_r6c20.DI0}}); end
+    always @(posedge dut.spec_clk_main) if (dut.{tbl_ebr}.CSW0) begin nw = nw + 1;
+      $display("W %0t n=%0d adw=%h di=%h", $realtime, nw, {{dut.{tbl_ebr}.ADW8,dut.{tbl_ebr}.ADW7,dut.{tbl_ebr}.ADW6,dut.{tbl_ebr}.ADW5,dut.{tbl_ebr}.ADW4,dut.{tbl_ebr}.ADW3,dut.{tbl_ebr}.ADW2,dut.{tbl_ebr}.ADW1,dut.{tbl_ebr}.ADW0}},
+        {{dut.{tbl_ebr}.DI11,dut.{tbl_ebr}.DI10,dut.{tbl_ebr}.DI9,dut.{tbl_ebr}.DI8,dut.{tbl_ebr}.DI7,dut.{tbl_ebr}.DI6,dut.{tbl_ebr}.DI5,dut.{tbl_ebr}.DI4,dut.{tbl_ebr}.DI3,dut.{tbl_ebr}.DI2,dut.{tbl_ebr}.DI1,dut.{tbl_ebr}.DI0}}); end
 {tasks}
     initial begin
       #5000;
@@ -225,7 +227,7 @@ def main():
         (WORK / "sim.out").unlink(missing_ok=True)
         rtl = Path(a.rtl).read_text()
         (WORK / "rtl.v").write_text(rtl[:rtl.index("\nendmodule\n") + 11])
-        (WORK / "tb.v").write_text(build_tb(Path(a.head_tb), words))
+        (WORK / "tb.v").write_text(build_tb(Path(a.head_tb), words, rtl=rtl))
         vlib = Path(toolchain.diamond_root()) / "cae_library/simulation/verilog/machxo2"
         r = heavy_guard.guarded(["iverilog", "-g2012", "-y", str(vlib), "-Y", ".v", "-o", str(WORK / "sim.vvp"), "-s", "aw2_tb",
                                  str(WORK / "rtl.v"), str(REPO / "scripts/efb_open_model.v"), str(REPO / "scripts/pll_model.v"), str(WORK / "tb.v")], "iverilog", log)
