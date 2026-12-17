@@ -99,8 +99,12 @@ def ring_monitor(n, rtl):
     return "\n".join(L)
 
 
-def build_tb(head_tb, arm, div, window_ns, reg02, reg0e=0x0c, reg17=0, step=True, ring=0, rtl="", ptrs=False, extra_ns=0, probes=()):
+def build_tb(head_tb, arm, div, window_ns, reg02, reg0e=0x0c, reg17=0, step=True, ring=0, rtl="", ptrs=False, extra_ns=0, probes=(), rearm_auto=False):
     prefill_ns, trig_wait_ns = waits_ns(arm, div)
+    strobe_ns = 1000.0 / (VCO_MHZ / (arm % 128 + 1)) * (div + 1)
+    # --rearm-auto: drop REG02 force, re-arm via a REG17 write with AUTO; short-path timeout = 2047 strobes (#254)
+    rearm = (f"      {frame(0xA8, 0x02, reg02 & ~0x04)}\n      {frame(0xA8, 0x17, 0x01)}\n"
+             f"      #{int(1.25 * (2047 + 2 * PRE) * strobe_ns)};\n") if rearm_auto else ""
     post_ns = 2 * int(prefill_ns * POST / PRE)  # single channel: 2 strobes per word
     ptrs = (f"      #{post_ns}; {READ_STATUS} $display(\"STATUS done=%02x sm=%b wa=%0d\", spi_rx, sm, wa);\n"
             f"      {read16(0x01, 'trig')}\n      {read16(0x03, 'end')}\n") if ptrs else ""
@@ -127,7 +131,7 @@ def build_tb(head_tb, arm, div, window_ns, reg02, reg0e=0x0c, reg17=0, step=True
     always @(posedge ADC_ENCA) lf_a <= lf_a * 32'd1103515245 + 32'd12345;
     always @(posedge ADC_ENCB) lf_b <= lf_b * 32'd1664525 + 32'd1013904223;
     always @* begin cnt_a = lf_a[23:16]; cnt_b = lf_b[23:16]; end
-    reg ctrl = 0; integer nstb = 0, nclk = 0, nenca = 0, nencb = 0; realtime t_step = 0, t_trg = 0, t_q = 0; reg cfg_done = 0;
+    reg ctrl = 0; integer nstb = 0, nclk = 0, nenca = 0, nencb = 0; realtime t_step = 0, t_trg = 0, t_q = 0, w_in = 0; integer s_in = 0; reg cfg_done = 0;
     always @(posedge ADC_ENCA) nenca <= nenca + 1;
     always @(posedge ADC_ENCB) nencb <= nencb + 1;
     // capture FSM {{P,Q,C}}: 111 = wait trigger -> 001 post-fill -> 000 done (trace, #251)
@@ -136,6 +140,8 @@ def build_tb(head_tb, arm, div, window_ns, reg02, reg0e=0x0c, reg17=0, step=True
     always @(sm) begin
       $display("SM t=%0t pqc=%b", $realtime, sm);
       if (cfg_done && t_q == 0 && sm_prev == 3'b111) t_q = $realtime;  // left wait-trigger = capture triggered
+      if (sm == 3'b111 && sm_prev != 3'b111) begin w_in = $realtime; s_in = nstb; end
+      if (sm_prev == 3'b111 && sm != 3'b111) $display("WAIT111 in=%0t out=%0t strobes=%0d b0hist=%b", w_in, $realtime, nstb - s_in, {ff('r5c19_2')});
       sm_prev = sm;
     end
     initial adc_ramp = 8'h00;
@@ -161,7 +167,7 @@ def build_tb(head_tb, arm, div, window_ns, reg02, reg0e=0x0c, reg17=0, step=True
       $display("TRIG reg02=%02x fired=%0d latency_ns=%0d", {reg02}, t_trg > 0, t_trg > 0 ? t_trg - t_step : -1);
       #{prefill_ns}; {READ_STATUS} $display("STATUS post=%02x", spi_rx);
       $display("CAPQ left_wait=%0d rel_step_ns=%0d", t_q > 0, t_q > 0 ? t_q - t_step : 0);
-{ptrs}      $finish;
+{ptrs}{rearm}      $finish;
     end
 endmodule
 """
@@ -179,6 +185,7 @@ def main():
     ap.add_argument("--ring", type=int, default=0, help="log the first N writes per ring EBR (ADC A/B = independent LCG bytes)")
     ap.add_argument("--pre", type=int, default=PRE, help="REG 06 pre-trigger fill (strobes)")
     ap.add_argument("--post", type=int, default=POST, help="REG 08 (post-trigger count)")
+    ap.add_argument("--rearm-auto", action="store_true", help="after the first capture: clear REG02 force, write REG17=01 (re-arm, AUTO) and time the wait (WAIT111)")
     ap.add_argument("--probe", default="", help="comma list of RTL signals: PROBE line on every change after config")
     ap.add_argument("--extra-us", type=float, default=0, help="extra wait after the trigger step (REG17 AUTO timeout runs)")
     ap.add_argument("--ptrs", action="store_true", help="after the post-fill, read REG01 trigger / REG03 end address (PTR lines)")
@@ -197,14 +204,14 @@ def main():
     WORK.mkdir(parents=True, exist_ok=True)
     rtl = Path(a.rtl).read_text()
     (WORK / "rtl.v").write_text(rtl[:rtl.index("\nendmodule\n") + 11])  # aw2 only; stubs replaced by models
-    (WORK / "tb.v").write_text(build_tb(Path(a.head_tb), a.arm, a.div, int(a.window_us * 1000), a.reg02, a.reg0e, a.reg17, not a.no_step, a.ring, rtl, a.ptrs, int(a.extra_us * 1000), [x for x in a.probe.split(',') if x]))
+    (WORK / "tb.v").write_text(build_tb(Path(a.head_tb), a.arm, a.div, int(a.window_us * 1000), a.reg02, a.reg0e, a.reg17, not a.no_step, a.ring, rtl, a.ptrs, int(a.extra_us * 1000), [x for x in a.probe.split(',') if x], a.rearm_auto))
     vlib = Path(toolchain.diamond_root()) / "cae_library/simulation/verilog/machxo2"
     r = heavy_guard.guarded(["iverilog", "-g2012", "-y", str(vlib), "-Y", ".v", "-o", str(WORK / "sim.vvp"),
                              "-s", "aw2_tb", str(WORK / "rtl.v"), str(REPO / "scripts/efb_open_model.v"),
                              str(REPO / "scripts/pll_model.v"), str(WORK / "tb.v")], "iverilog", log)
     if r.returncode != 0:
         sys.exit(f"compile failed: {(r.stderr or r.stdout)[-2000:]}")
-    out = sim_no_ip.run_vvp(WORK / "sim.vvp", WORK, 7000 + a.window_us + sum(waits_ns(a.arm, a.div)) / 1000 * (1 + 2 * POST / PRE * a.ptrs) + a.extra_us * 1.25, log)
+    out = sim_no_ip.run_vvp(WORK / "sim.vvp", WORK, 7000 + a.window_us + sum(waits_ns(a.arm, a.div)) / 1000 * (1 + 2 * POST / PRE * a.ptrs) + a.extra_us * 1.25 + a.rearm_auto * 1.25 * (2047 + 2 * PRE) * 1000.0 / (VCO_MHZ / (a.arm % 128 + 1)) * (a.div + 1) / 1000, log)
     if out is None:
         sys.exit("vvp timed out")
     (WORK / "sim.out").write_text(out)
@@ -238,6 +245,10 @@ def main():
     log.info("%s (expect ENCA %s ENCB %s toggling)", enc.group(0) if enc else "ENC missing", *want_enc)
     ok &= enc is not None and (int(enc.group(1)) > 0, int(enc.group(2)) > 0) == want_enc
     capq = re.search(r"^CAPQ left_wait=(\d)", out, re.M)
+    if a.rearm_auto:  # short-path AUTO timeout: 2047 ticks, 1 per strobe -> leaves 111 after 2048 strobes (#254)
+        w = re.findall(r"^WAIT111 in=(\d+) out=(\d+) strobes=(\d+) b0hist=(\w)", out, re.M)
+        log.info("AUTO wait (last capture): %s (expect strobes=2048, b0hist=0)", w[-1] if w else "missing")
+        ok &= bool(w) and w[-1][2] == "2048" and w[-1][3] == "0"
     if a.ptrs:  # STATUS b0 = r5c5_D0: entered post-fill on a real trigger (not force / TRIG_FORCE_LATCH); held after done
         st = re.search(r"^STATUS done=\w?([0-9a-fx])", out, re.M)
         want_b0 = want_trg and not (a.reg17 & 0x02)
