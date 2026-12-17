@@ -1,13 +1,13 @@
 #!/usr/bin/env python3.15t
-"""Release pack for a lifted board: pinout + cross-check + lifted Verilog + manifest (MachXO2 boards).
+"""Release pack for a lifted board: pinout + pins audit + lifted Verilog + manifest (MachXO2 boards).
 
     python3.15t scripts/board_release.py --board boards/aw2-2d82auto --label V07 [--out DIR]
 
 Writes (default DIR = board.toml [release] dir / <label> / <YYYYMMDD-HHMMSS>-<commit>/, a new versioned dir each run):
   pinout.tsv        one row per package pin: site, bank, status, direction, IO attrs, lifted net, role,
                     plus a provenance column per field (proven | not-in-bitstream | statistical | unscored)
-  pinout_xcheck.tsv disagreements vs the board's annotation file ([files] pins_tsv): direction, site, IO type,
-                    net id, label, and pins present on one side only
+  pins_audit.tsv/.md per package pin, lift vs the board's annotation file ([files] pins_tsv) by field and function,
+                    headline, mismatches, needs-probe list (scripts/pins_audit.py)
   <label>.v, <label>_prim.v   lifted Verilog (+ the primitive netlist used for the Diamond rebuild, if present)
   <label>_rtl.v, <label>_rtl_report.json, names.anchored.tsv, nets.anchored.tsv   from staging tmp/stage/<label>/
                     (machxo2_simplify.py, name_cones.py), when present; replacement_diff report/result likewise
@@ -42,7 +42,6 @@ PROV_FIELDS = ["direction", "IO_TYPE", "DRIVE", "PULLMODE", "SLEWRATE", "OPENDRA
 GATE_FIELD = {"direction": "PIO.dir", "IO_TYPE": "PIO.IO_TYPE", "DRIVE": "PIO.DRIVE", "PULLMODE": "PIO.PULLMODE",
               "SLEWRATE": "PIO.SLEWRATE", "OPENDRAIN": "PIO.OPENDRAIN", "HYSTERESIS": "PIO.HYSTERESIS",
               "CLAMP": "PIO.CLAMP", "BANK_VCCIO": "PIO.BANK_VCCIO"}
-XCHECK_COLS = ["pin", "kind", "annotation", "lifted", "detail"]
 OK_VERDICTS = {"MATCH", "NOT_IN_BITSTREAM", "BIT_IDENTICAL", "UNDECIDABLE"}
 PROVEN, NIB, STAT, UNSC = "proven", "not-in-bitstream", "statistical", "unscored"
 
@@ -104,58 +103,6 @@ def pad_provenance(field, direction, props, side, field_prov, rules, special="")
 def norm_dir(d):
     d = (d or "").strip().lower()
     return {"inout": "bidir", "io": "bidir"}.get(d, d)
-
-
-def parse_annotation(path):
-    """aw2-pins.tsv style: '#' comments, tab columns pin row col pio dir label function conf chip_ref chip_pin
-    chip_signal net_in net_out note.  -> {pin: dict}."""
-    out = {}
-    for line in Path(path).read_text().splitlines():
-        if not line.strip() or line.startswith("#"):
-            continue
-        c = (line.split("\t") + [""] * 14)[:14]
-        out[int(c[0])] = dict(row=c[1], col=c[2], pio=c[3], dir=c[4], label=c[5], function=c[6],
-                              net_in=c[11].strip(), net_out=c[12].strip(), note=c[13])
-    return out
-
-
-_IOT = re.compile(r"\b((?:INPUT|OUTPUT|BIDIR)_[A-Z0-9_]+)\b")
-
-
-def xcheck(lifted, ann):
-    """lifted: {pin: pinout row dict (str values) incl 'used'}; ann: parse_annotation().  -> [xcheck row dicts].
-
-    Pins not lifted-used and not annotated are ignored; used-vs-annotated asymmetry is reported."""
-    rows = []
-
-    def add(pin, kind, a, l, detail=""):
-        rows.append(dict(pin=pin, kind=kind, annotation=a, lifted=l, detail=detail))
-    for pin in sorted(set(ann) | {p for p, r in lifted.items() if r["used"]}):
-        a, r = ann.get(pin), lifted.get(pin)
-        used = bool(r and r["used"])
-        if a and not used:
-            add(pin, "annotation-only", a["label"], "", "annotated, not lifted as used")
-            continue
-        if used and not a:
-            add(pin, "lift-only", "", r["label"] or r["role"], "lifted as used, not in annotation file")
-            continue
-        ld, ad = norm_dir(r["direction"]), norm_dir(a["dir"])
-        if ld == "tristate" and ad == "out":
-            add(pin, "direction", ad, ld, "lift sees a tri-state output (TS pad), annotation says plain out")
-        elif ld != ad:
-            add(pin, "direction", ad, ld)
-        site = f"R{a['row']}C{a['col']}:PIO{a['pio']}"
-        if r["pad_site"] and site != r["pad_site"]:
-            add(pin, "site", site, r["pad_site"])
-        want = _IOT.findall(a["function"] + " " + a["note"])
-        if want and r["IO_TYPE"] and r["IO_TYPE"] not in want:
-            add(pin, "io_type", "/".join(want), r["IO_TYPE"])
-        anet = a["net_in"] or a["net_out"]
-        if anet and r["lifted_net"] and anet != r["lifted_net"]:
-            add(pin, "net", anet, r["lifted_net"], "net ids are per-lift numbering; compare names")
-        if a["label"] and r["label"] and a["label"] != r["label"]:
-            add(pin, "label", a["label"], r["label"])
-    return rows
 
 
 def write_tsv(path, cols, rows):
@@ -303,6 +250,40 @@ def build_pinout(dpins, padmap, tri, netname, ports, pll_pins, cfgpads, gate, hi
     return rows, lifted
 
 
+def lift_context(board_dir, label, loop_dir=None, gate_db=None):
+    """Everything board_release and pins_audit read for one label: gate info, device pins, pinout rows, loop DB."""
+    import dbtools
+    main_co = Path(dbtools.MAIN)
+    cfg = tomllib.loads((board_dir / "board.toml").read_text())
+    b = cfg["board"]
+    if b.get("lifter") != "machxo2":
+        sys.exit(f"board_release: lifter {b.get('lifter')!r} unsupported (machxo2 only)")
+    loop = Path(loop_dir) if loop_dir else main_co / "tmp" / "board_loop" / label
+    gate = gate_info(gate_db or dbtools.family_db("machxo2"))
+    dpins = device_pins(gate["conn"], b["device"], b["package"])
+    cfgpads = config_pads(config_path(board_dir, cfg, label, main_co), b["device"])
+    lc = sqlite3.connect(f"file:{loop / 'pluribus.db'}?mode=ro", uri=True)
+    lc.row_factory = sqlite3.Row
+    bs = lc.execute("select id from bitstreams where label=?", (label,)).fetchone()
+    if not bs:
+        sys.exit(f"board_release: label {label} not in {loop / 'pluribus.db'}")
+    bs = bs[0]
+    padmap = {r["pin"]: dict(r) for r in lc.execute("select * from pad_map where bitstream=?", (bs,))}
+    tri = {r["pin"] for r in lc.execute("select pin from pad_tristate where bitstream=?", (bs,))}
+    netname = {r["net"]: r["name"] for r in lc.execute("select net, name from net_names where bitstream=?", (bs,))}
+    pll_pins = set()
+    for r in lc.execute("select pins from hard_ip where bitstream=? and prim='EHXPLLJ'", (bs,)):
+        pp = json.loads(r["pins"]).get("CLKI") or {}
+        if pp.get("pad_pin"):
+            pll_pins.add(int(pp["pad_pin"]))
+    vtext = (loop / f"{label}.v").read_text()
+    ports = verilog_ports(vtext)
+    rows, lifted = build_pinout(dpins, padmap, tri, netname, ports, pll_pins, cfgpads, gate)
+    return dict(cfg=cfg, main_co=main_co, loop=loop, gate=gate, dpins=dpins, lc=lc, bs=bs, vtext=vtext, ports=ports,
+                rows=rows, lifted=lifted, label=label, device=b["device"], package=b["package"],
+                ann_path=resolve_path(board_dir, cfg["files"]["pins_tsv"], main_co))
+
+
 def git_head():
     return subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO, capture_output=True, text=True).stdout.strip()
 
@@ -380,14 +361,9 @@ def main():
     (REPO / "tmp" / "logs").mkdir(parents=True, exist_ok=True)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s",
                         handlers=[logging.FileHandler(REPO / "tmp" / "logs" / "board_release.log"), logging.StreamHandler()])
-    import dbtools
-    main_co = Path(dbtools.MAIN)
     board_dir = Path(a.board).resolve()
-    cfg = tomllib.loads((board_dir / "board.toml").read_text())
-    b = cfg["board"]
-    if b.get("lifter") != "machxo2":
-        sys.exit(f"board_release: lifter {b.get('lifter')!r} unsupported (machxo2 only)")
-    loop = Path(a.loop_dir) if a.loop_dir else main_co / "tmp" / "board_loop" / a.label
+    ctx = lift_context(board_dir, a.label, a.loop_dir, a.gate_db)
+    main_co, cfg, gate, lc, bs, vtext, rows, loop = (ctx[k] for k in ("main_co", "cfg", "gate", "lc", "bs", "vtext", "rows", "loop"))
     if a.out:
         out = Path(a.out)
     else:   # durable, versioned, in the board owner's tree; never tmp/ (Dan 2026-12-16)
@@ -396,36 +372,11 @@ def main():
         base = (main_co / os.path.relpath(board_dir, REPO) / rdir).resolve()   # main-checkout relative, may not exist yet
         out = base / a.label / f"{stamp}-{git_head()[:9]}"
     out.mkdir(parents=True, exist_ok=False)
-    gate_db = a.gate_db or dbtools.family_db("machxo2")
-
-    gate = gate_info(gate_db)
-    dpins = device_pins(gate["conn"], b["device"], b["package"])
-    cfgp = config_path(board_dir, cfg, a.label, main_co)
-    cfgpads = config_pads(cfgp, b["device"])
-
-    lc = sqlite3.connect(f"file:{loop / 'pluribus.db'}?mode=ro", uri=True)
-    lc.row_factory = sqlite3.Row
-    bs = lc.execute("select id from bitstreams where label=?", (a.label,)).fetchone()
-    if not bs:
-        sys.exit(f"board_release: label {a.label} not in {loop / 'pluribus.db'}")
-    bs = bs[0]
-    padmap = {r["pin"]: dict(r) for r in lc.execute("select * from pad_map where bitstream=?", (bs,))}
-    tri = {r["pin"] for r in lc.execute("select pin from pad_tristate where bitstream=?", (bs,))}
-    netname = {r["net"]: r["name"] for r in lc.execute("select net, name from net_names where bitstream=?", (bs,))}
-    pll_pins = set()
-    for r in lc.execute("select pins from hard_ip where bitstream=? and prim='EHXPLLJ'", (bs,)):
-        pp = json.loads(r["pins"]).get("CLKI") or {}
-        if pp.get("pad_pin"):
-            pll_pins.add(int(pp["pad_pin"]))
-    vtext = (loop / f"{a.label}.v").read_text()
-    ports = verilog_ports(vtext)
-
-    rows, lifted = build_pinout(dpins, padmap, tri, netname, ports, pll_pins, cfgpads, gate)
     write_tsv(out / "pinout.tsv", PIN_COLS + ["prov_" + f for f in PROV_FIELDS] + ["prov_rules"], rows)
 
-    ann_path = resolve_path(board_dir, cfg["files"]["pins_tsv"], main_co)
-    xrows = xcheck(lifted, parse_annotation(ann_path))
-    write_tsv(out / "pinout_xcheck.tsv", XCHECK_COLS, xrows)
+    import pins_audit
+    arows, ahead = pins_audit.run(ctx, out)    # pins_audit.tsv + .md; replaces the old net-id xcheck
+    ann_path = ctx["ann_path"]
 
     (out / f"{a.label}.v").write_text(vtext)
     prim = main_co / "tmp" / "rt" / f"{a.label}_prim" / "lifted_prim.v"
@@ -446,9 +397,7 @@ def main():
         for f in PROV_FIELDS:
             if r["prov_" + f]:
                 prov_counts[f][r["prov_" + f]] = prov_counts[f].get(r["prov_" + f], 0) + 1
-    kinds = {}
-    for x in xrows:
-        kinds[x["kind"]] = kinds.get(x["kind"], 0) + 1
+    am, aden, apct = pins_audit.frac(ahead["total"])
     head = re.search(r"Named nets: (\d+)/(\d+)\s+Named cells: (\d+)/(\d+)", vtext)
     run = gate["run"]
     rt = read_json(main_co / "tmp" / "rt" / f"{a.label}_prim" / "result.json")
@@ -470,11 +419,12 @@ def main():
         pinout=dict(pins=len(rows), by_status={s: sum(1 for r in rows if r["status"] == s)
                                               for s in sorted({r["status"] for r in rows})},
                     field_provenance=prov_counts),
-        xcheck=dict(annotation=str(ann_path), rows=len(xrows), by_kind=kinds),
+        pins_audit=dict(annotation=str(ann_path), pins=len(arows), matched=am, denominator=aden, pct=round(apct, 2),
+                        totals=ahead["total"], by_class={c: dict(v) for c, v in ahead["per"].items()}),
         notes=(cfg.get("release", {}).get(a.label, {}).get("notes", [])),
     )
     (out / "manifest.json").write_text(json.dumps(manifest, indent=1, default=str) + "\n")
-    log.info("release %s -> %s: %d pins, xcheck %s, provenance %s", a.label, out, len(rows), kinds, prov_counts)
+    log.info("release %s -> %s: %d pins, pins audit %d/%d = %.1f%%, provenance %s", a.label, out, len(rows), am, aden, apct, prov_counts)
     return 0
 
 
