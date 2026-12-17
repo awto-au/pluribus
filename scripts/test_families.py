@@ -23,6 +23,7 @@ FAMILIES: dict[str, dict] = {
             "tests/test_lut_convention.py",
             "tests/test_vendor_keep_const.py",
             "tests/test_board_release.py",
+            "tests/test_design_doc.py",
             "tests/test_replacement_diff.py",
             "tests/test_native_trellis_threads.py",
         ],
