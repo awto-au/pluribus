@@ -2,9 +2,11 @@
 """V07 lift -> generic gate netlist + HAL gate library (#245 tool trial).
 
 Cuts hard cells (v07_equiv.cut), flattens/techmaps with yosys, legalises FFs, abc to simple gates,
-writes tmp/hal_trial/V07_gates.v + tmp/hal_trial/pluribus_generic.hgl.
+writes tmp/hal_trial/<label>/<label>_gates.v + pluribus_generic.hgl.
+  python3.15t scripts/hal_prep.py [--label V07] [--top aw2]
 Log: tmp/logs/hal_prep.log
 """
+import argparse
 import json
 import logging
 import re
@@ -17,7 +19,7 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "scripts"))
 import v07_equiv as ve  # noqa: E402
 
-OUT = REPO / "tmp" / "hal_trial"
+OUT = REPO / "tmp" / "hal_trial"     # per-label subdir set in main()
 LOG = REPO / "tmp" / "logs" / "hal_prep.log"
 YOSYS_OVERALL_S = 300   # 3x a cold run of ~100 s on this box (stall guard in ve.run is primary)
 log = logging.getLogger("hal_prep")
@@ -71,18 +73,25 @@ def make_hgl():
 
 
 def main():
+    global OUT
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--label", default="V07")
+    ap.add_argument("--top", default="aw2")
+    a = ap.parse_args()
+    L = a.label
+    OUT = OUT / L
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s",
                         handlers=[logging.FileHandler(LOG, mode="w"), logging.StreamHandler()])
     OUT.mkdir(parents=True, exist_ok=True)
     ve.WORK = OUT
-    src = (REPO / "tmp/board_loop/V07/V07.v").read_text()
-    cutv, info = ve.cut(src, "V07")
-    (OUT / "V07_cut.v").write_text(cutv)
+    src = (REPO / "tmp/board_loop" / L / f"{L}.v").read_text()
+    cutv, info = ve.cut(src, L)
+    (OUT / f"{L}_cut.v").write_text(cutv)
     log.info("hard cells cut: %d", len(info))
     (OUT / "pluribus_generic.hgl").write_text(json.dumps(make_hgl(), indent=1))
     ffcells = " ".join(f"-cell {y} 01" for y in FFS)
-    ys = f"""read_verilog -sv {OUT}/V07_cut.v
-hierarchy -top aw2
+    ys = f"""read_verilog -sv {OUT}/{L}_cut.v
+hierarchy -top {a.top}
 proc; flatten; opt_clean
 memory_map
 opt -fast
@@ -91,8 +100,8 @@ opt -fast
 dfflegalize {ffcells}
 abc -g AND,NAND,OR,NOR,XOR,XNOR,ANDNOT,ORNOT,MUX
 opt_clean
-tee -o {OUT}/V07_gates.stat stat
-write_verilog -noattr -noexpr -nohex -nodec {OUT}/V07_gates_raw.v
+tee -o {OUT}/{L}_gates.stat stat
+write_verilog -noattr -noexpr -nohex -nodec {OUT}/{L}_gates_raw.v
 """
     (OUT / "prep.ys").write_text(ys)
     t0 = time.monotonic()
@@ -101,7 +110,7 @@ write_verilog -noattr -noexpr -nohex -nodec {OUT}/V07_gates_raw.v
     log.info("yosys rc=%s took %.0fs", rc, time.monotonic() - t0)
     if rc:
         raise SystemExit(f"yosys failed; see {OUT}/prep_yosys.log")
-    txt = (OUT / "V07_gates_raw.v").read_text()
+    txt = (OUT / f"{L}_gates_raw.v").read_text()
     names = {"$_" + g + "_": "HAL_" + g for g in GATES2}
     names.update({"$_NOT_": "HAL_NOT", "$_MUX_": "HAL_MUX", "$_BUF_": "HAL_BUF"})
     names.update({y: "HAL_" + v[0] for y, v in FFS.items()})
@@ -109,8 +118,8 @@ write_verilog -noattr -noexpr -nohex -nodec {OUT}/V07_gates_raw.v
         txt = txt.replace("\\" + y + " ", h + " ")
     left = sorted(set(re.findall(r"\\\$[A-Za-z_0-9]+", txt)))
     log.info("unmapped cell types left: %s", left)
-    (OUT / "V07_gates.v").write_text(txt)
-    log.info("wrote %s", OUT / "V07_gates.v")
+    (OUT / f"{L}_gates.v").write_text(txt)
+    log.info("wrote %s", OUT / f"{L}_gates.v")
 
 
 if __name__ == "__main__":

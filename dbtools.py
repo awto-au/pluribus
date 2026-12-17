@@ -50,6 +50,32 @@ def family_db(family, corpus=None, create=False):
     return p
 
 
+def board_db(label, family="machxo2", create=False):
+    """Per-board lift DB: $PLURIBUS_SQLITE_PATH if set, else <main checkout>/databases/<family>/board_<label>.db (#248).
+    One file per board bitstream label, holding the lift plus name_anchors/annotations. Dies if absent unless create=True."""
+    env = os.environ.get("PLURIBUS_SQLITE_PATH")
+    if env:
+        return env
+    p = os.path.join(DB_DIR, family, f"board_{label}.db")
+    if not create and not os.path.exists(p):
+        db.die(f"board DB for {label!r} not found at {p} (run scripts/board_loop.py or board_regen.py)")
+    if create:
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+    return p
+
+
+def board_words(label, family="machxo2"):
+    """DANA word groups of a board label, stored with its DB (board_regen.py dana stage); may not exist."""
+    return os.path.join(DB_DIR, family, f"board_{label}.dana_groups.json")
+
+
+def use_board_db(label, family="machxo2"):
+    """Point this process at the board DB (env wins if already set); call before the first db.engine()/connect."""
+    os.environ.setdefault("PLURIBUS_DB_BACKEND", "sqlite")
+    os.environ["PLURIBUS_SQLITE_PATH"] = board_db(label, family)
+    return os.environ["PLURIBUS_SQLITE_PATH"]
+
+
 def refuse_worktree_corpus(path):
     """Die when `path` is inside a worktree's own corpus/: Diamond outputs are gitignored and are lost when the
     worktree is removed (#216, #235). Builds go to <main checkout>/corpus, as family_db() does for databases."""

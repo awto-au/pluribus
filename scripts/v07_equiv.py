@@ -285,7 +285,7 @@ def stage_lift(a, res):
             # the heavy lock itself (heavy_guard.heavy_lock) and waits for it.
             cfg = str((board / tomllib.loads(s_toml)["bitstreams"]["V07"]["config"]).resolve())
             renv = dict(env, PLURIBUS_VENDOR_KEEP_CONST="1", PLURIBUS_DB_BACKEND="sqlite",
-                        PLURIBUS_SQLITE_PATH=str(REPO / "tmp" / "board_loop" / "V07" / "pluribus.db"))
+                        PLURIBUS_SQLITE_PATH=__import__("dbtools").board_db("V07"))
             rc, _ = run([PY, "scripts/aw2_roundtrip.py", "--board", str(board), "--label", "V07", "--config", cfg,
                          "--prim", "--work", RT_DIR], "keepconst rebuild", 3600, env=renv, stall_s=900)
             if rc:

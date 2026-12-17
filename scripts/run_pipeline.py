@@ -349,6 +349,12 @@ def main():
             sys.exit("--label is required (or --all with --board)")
         labels = [args.label]
 
+    # One label and no explicit DB: the board's own file databases/<family>/board_<label>.db (#248).
+    if len(labels) == 1 and not os.environ.get("PLURIBUS_SQLITE_PATH") and board \
+            and board.get("lifter", "machxo2") == "machxo2":
+        import dbtools
+        os.environ.update(PLURIBUS_DB_BACKEND="sqlite", PLURIBUS_SQLITE_PATH=dbtools.board_db(labels[0], create=True))
+
     # Fleet concurrency (#68).  Every label's pipeline is independent: all
     # scratch and deliverable paths are label-keyed (pipeline_<label>_<stage>.log,
     # <label>.v.prev, out/<label>*), each bitstream's .config lives in its own

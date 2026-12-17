@@ -23,6 +23,7 @@ Log tmp/logs/machxo2_simplify.log.  Work dir tmp/machxo2_simplify/<label>.
 import argparse
 import json
 import logging
+import os
 import re
 import subprocess
 import sys
@@ -381,9 +382,12 @@ def main():
     ap.add_argument("--no-lanes", action="store_true", help="skip spi_registers bit-order lanes (no DB)")
     ap.add_argument("--no-inline", action="store_true")
     ap.add_argument("--words", help="json list of FF word groups (HAL DANA, names with a _reg suffix); "
-                    "default tmp/hal_trial/dana_groups.json when present (FSM extraction needs it)")
+                    "default databases/machxo2/board_<label>.dana_groups.json when present (FSM extraction needs it)")
     ap.add_argument("--no-words", action="store_true")
     a = ap.parse_args()
+    if not a.no_lanes:
+        import dbtools
+        dbtools.use_board_db(a.label)
     work = REPO / "tmp" / "machxo2_simplify" / a.label
     work.mkdir(parents=True, exist_ok=True)
     LOG.parent.mkdir(parents=True, exist_ok=True)
@@ -393,8 +397,11 @@ def main():
     raw = raw_path.read_text()
     rep = dict(label=a.label, raw=str(raw_path), raw_metrics=metrics(raw))
     if not a.words and not a.no_words:
-        a.words = next((str(c) for b in (REPO, *[p for p in REPO.parents if (p / "schema.py").exists()])
-                        if (c := b / "tmp" / "hal_trial" / "dana_groups.json").exists()), None)
+        import dbtools
+        w = dbtools.board_words(a.label)
+        a.words = w if os.path.exists(w) else None
+        if not a.words:
+            log.warning("no DANA words file %s (run scripts/board_regen.py dana stage); FSM extraction needs it", w)
     words = None
     regs = set(re.findall(r"^    reg (\w+)", raw, re.M))
     regs0, idents = regs, ff_names.raw_idents(raw_path)

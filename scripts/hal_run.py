@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 """HAL trial driver (#245): load tmp/hal_trial/V07_gates.v, run DANA word grouping + stats.
 
-Run with the HAL venv python (tmp/tools/hal/venv/bin/python); log: tmp/logs/hal_run.log
+Run with the HAL venv python (<main checkout>/tmp/tools/hal/venv/bin/python):
+  hal_run.py [--label V07] [--hal <hal dir>] [--groups-out <json>]
+In: tmp/hal_trial/<label>/<label>_gates.v (hal_prep.py).  Out: <label>_dana_groups.json beside it, also --groups-out.
+Log: tmp/logs/hal_run.log
 """
+import argparse
 import json
 import logging
 import os
@@ -12,8 +16,13 @@ from collections import Counter
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-HAL = REPO / "tmp/tools/hal"
-OUT = REPO / "tmp/hal_trial"
+_ap = argparse.ArgumentParser()
+_ap.add_argument("--label", default="V07")
+_ap.add_argument("--hal", default=str(REPO / "tmp/tools/hal"))
+_ap.add_argument("--groups-out")
+ARGS = _ap.parse_args()
+HAL = Path(ARGS.hal)
+OUT = REPO / "tmp/hal_trial" / ARGS.label
 os.environ["HAL_BASE_PATH"] = str(HAL / "build")
 sys.path.insert(0, str(HAL / "build/lib"))
 import hal_py  # noqa: E402
@@ -26,7 +35,7 @@ def main():
                         handlers=[logging.FileHandler(REPO / "tmp/logs/hal_run.log", mode="w"), logging.StreamHandler()])
     hal_py.plugin_manager.load_all_plugins()
     t0 = time.monotonic()
-    nl = hal_py.NetlistFactory.load_netlist(OUT / "V07_gates.v", OUT / "pluribus_generic.hgl")
+    nl = hal_py.NetlistFactory.load_netlist(OUT / f"{ARGS.label}_gates.v", OUT / "pluribus_generic.hgl")
     if nl is None:
         raise SystemExit("load failed")
     log.info("loaded in %.1fs: %d gates, %d nets", time.monotonic() - t0, len(nl.get_gates()), len(nl.get_nets()))
@@ -47,7 +56,10 @@ def main():
     log.info("FFs %d; groups %d; groups>=2 bits %d covering %d FFs; size histogram %s", nff, len(sizes), len(words),
              sum(len(g) for g in words), dict(sorted(Counter(sizes).items())))
     dump = [[g.name for g in grp] for grp in groups]
-    json.dump(dump, open(OUT / "dana_groups.json", "w"))
+    for dst in (OUT / f"{ARGS.label}_dana_groups.json", Path(ARGS.groups_out) if ARGS.groups_out else None):
+        if dst:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            json.dump(dump, open(dst, "w"))
     hal_py.plugin_manager.unload_all_plugins()
 
 

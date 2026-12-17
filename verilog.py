@@ -3597,6 +3597,9 @@ def main():
                          "onto each EBR's routed read-address nets so the "
                          "recovered prefill streams out (#49 M4 read-path demo)")
     args = ap.parse_args()
+    if not os.environ.get("PLURIBUS_SQLITE_PATH"):    # no explicit DB: the board's own file (#248)
+        import dbtools
+        dbtools.use_board_db(args.bitstream)
 
     with engine().connect() as conn:
         row = conn.execute(
