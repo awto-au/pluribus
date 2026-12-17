@@ -34,8 +34,8 @@ sys.path.insert(0, str(REPO))
 log = logging.getLogger("name_cones")
 
 BOARD_SOURCES = ("pins_tsv", "fpga_nets_tsv")        # never replaced
-PRIORITY = {"analyst": 100, "spi": 90, "pads": 80, "structure": 60, "llm": 40}   # board TSV = 95 (resolve)
-CONF = {"analyst": "inferred", "spi": "inferred", "pads": "inferred", "structure": "inferred", "llm": "speculative"}
+PRIORITY = {"analyst": 100, "spi": 90, "pads": 80, "derived": 70, "structure": 60, "llm": 40}   # board TSV = 95 (resolve)
+CONF = {"analyst": "inferred", "spi": "inferred", "pads": "inferred", "derived": "inferred", "structure": "inferred", "llm": "speculative"}
 OLLAMA = "http://localhost:11434"
 # Per-call limit: cold model load measured 92 s (gpt-oss:20b, 2026-12-16), warm replies are far shorter; x1.6 of cold.
 # On expiry the group is logged and skipped (no cache row), the run continues.
@@ -75,6 +75,7 @@ class Proposal:
     detail: str = ""
     alias: str = ""      # lift-time positional name this replaced (set by apply_names)
     replaced: str = ""   # lower-priority names this one outranked ("spi X; board Y"), kept in the declaration comment
+    derive: tuple = ()   # (source net, tag, is_net_q): name = <name(source)>_<tag>[_q] once the source is meaning-bearing
 
 
 @dataclass
@@ -313,9 +314,10 @@ def collect_structure(lift):
         base = re.sub(r"_q$", "", ident(base))
         for st, cell in (("sync1", c["stage1_ff"]), ("sync2", c["stage2_ff"])):
             if cell in lift.ffs:
-                props.append(Proposal("cell", cell, f"{base}_{st}", "structure", f"CDC synchroniser stage of {c['src_ff']}"))
+                dv = (s.get("q"), st.upper())
+                props.append(Proposal("cell", cell, f"{base}_{st}", "structure", f"CDC synchroniser stage of {c['src_ff']}", derive=dv))
                 if lift.ffs[cell]["q"]:
-                    props.append(Proposal("net", lift.ffs[cell]["q"], f"{base}_{st}_q", "structure", f"CDC synchroniser stage of {c['src_ff']}"))
+                    props.append(Proposal("net", lift.ffs[cell]["q"], f"{base}_{st}_q", "structure", f"CDC synchroniser stage of {c['src_ff']}", derive=dv))
     # Shift chains
     for chain in lift.shifts:
         head = chain[0]
@@ -323,9 +325,10 @@ def collect_structure(lift):
         base = ident(lift.net_names[d][0]) if named(d) else f"shreg_{suffix_of(head)}"
         base = re.sub(r"_q$", "", base)
         for i, cell in enumerate(chain):
-            props.append(Proposal("cell", cell, f"{base}_sr{i}", "structure", f"shift chain len {len(chain)} head {head}"))
+            dv = (d, f"D{i + 1}")
+            props.append(Proposal("cell", cell, f"{base}_sr{i}", "structure", f"shift chain len {len(chain)} head {head}", derive=dv))
             if lift.ffs[cell]["q"]:
-                props.append(Proposal("net", lift.ffs[cell]["q"], f"{base}_sr{i}_q", "structure", f"shift chain len {len(chain)} head {head}"))
+                props.append(Proposal("net", lift.ffs[cell]["q"], f"{base}_sr{i}_q", "structure", f"shift chain len {len(chain)} head {head}", derive=dv))
     # EBR buses
     for b in lift.ebr_buses:
         if b["net"] and not RE_CONST.match(b["net"]):
@@ -507,8 +510,35 @@ def resolve(lift, props):
         if name in used:
             continue
         used.add(name)
-        out.append(Proposal(p.kind, p.target, name, p.source, p.detail, replaced=replaced[k]))
-    return out
+        out.append(Proposal(p.kind, p.target, name, p.source, p.detail, replaced=replaced[k], derive=p.derive))
+    return derive_names(lift, out)
+
+
+def derive_names(lift, final):
+    """Structure stages whose source signal has a meaning-bearing final name become `<name>_SYNCk` / `<name>_Dk` (source `derived`)."""
+    meaning = ("analyst", "spi", "pads", "derived")
+    nm = {t: n for t, (n, s) in lift.net_names.items() if s in BOARD_SOURCES}
+    nm.update({p.target: p.name for p in final if p.kind == "net" and p.source in meaning})
+    used = {p.name for p in final} | set(nm.values())
+    todo = [p for p in final if p.source == "structure" and p.derive and p.derive[0]]
+    while True:
+        step = [p for p in todo if p.derive[0] in nm]
+        if not step:
+            return final
+        for p in step:
+            todo.remove(p)
+        for p in step:
+            base = re.sub(r"_q$", "", nm[p.derive[0]])
+            name = f"{base}_{p.derive[1]}" + ("_q" if p.kind == "net" else "")
+            if name in used:
+                import db
+                db.die(f"derived name {name!r} ({p.detail}) collides with an existing name")
+            used.discard(p.name)
+            used.add(name)
+            p.detail = f"{p.detail} | was {p.name}"
+            p.name, p.source = name, "derived"
+            if p.kind == "net":
+                nm[p.target] = name
 
 
 def anchor_tail(lift, net):
