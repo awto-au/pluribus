@@ -396,6 +396,10 @@ def main():
     raw_path = find_raw(a.label, a.raw)
     raw = raw_path.read_text()
     rep = dict(label=a.label, raw=str(raw_path), raw_metrics=metrics(raw))
+    rep["duplicate_ffs"] = rtl.duplicate_ffs(raw)     # report only; the RTL keeps every FF (#256)
+    for g in rep["duplicate_ffs"]:
+        log.info("duplicate FFs (same D/clk/CE/reset/init %s): %s", g["d"], ", ".join(g["ffs"]))
+    log.info("duplicate FF groups %d (%d FFs redundant)", len(rep["duplicate_ffs"]), sum(len(g["ffs"]) - 1 for g in rep["duplicate_ffs"]))
     if not a.words and not a.no_words:
         import dbtools
         w = dbtools.board_words(a.label)
