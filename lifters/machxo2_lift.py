@@ -1069,6 +1069,7 @@ class MachXO2Lift:
         self.apply_plc_fixed_conns(dsu, self.load_plc_ramw_conns(), ramw_tiles)
 
         d.clock_fc_applied = self.apply_clock_fixed_conns(dsu, pc)
+        d.eclk_pad_cells = self.eclk_pad_cells
         d.pclk_pad_applied = self.apply_pclk_pad_conns(dsu, pc)
         d.pad_fc_applied = self.apply_pad_fixed_conns(dsu, pc)
         self.apply_device_links(dsu)
@@ -1980,6 +1981,8 @@ class MachXO2Lift:
         if pc is not None:
             from lifters import machxo2_clkprim, machxo2_ioddr
             ecs = machxo2_clkprim.eclksync_sites(pc, nat.db_root, nat.family)
+            self.eclk_pad_cells = self._pad_eclk_clock_cells(dsu, pc, nat, ecs)
+            ecs |= self.eclk_pad_cells
             gear = [(r, c, L, tt, machxo2_clkprim.mux_default(nat.db_root, nat.family, tt, f"ECLK{L}"))
                     for (r, c), tt in pc.tile_type.items() if tt.startswith("PIC_")
                     for L in "AC" if machxo2_ioddr._gear_prim(pc.enums.get((r, c), {}), L, tt)]
@@ -2072,6 +2075,23 @@ class MachXO2Lift:
                 applied += 1
         return applied + self.apply_clock_bridges(dsu, nat)
 
+    _CLK_SINK = re.compile(r"(?:^|_)(?:CLK[0-3]|J?CLK[0-3]|\w*DQSDLLCLK)$")
+
+    def _pad_eclk_clock_cells(self, dsu, pc, nat, known):
+        """Pad-fed ECLKSYNC (no MODE bit) whose JQ output net reaches a slice/DQSDLL clock pin (#216).
+        A router pass-through without the cell never takes ECLKI -> JQ -> CLK from a pad (dp8kc: data sinks only)."""
+        from lifters import machxo2_clkprim
+        out = set()
+        for (r, c, n) in machxo2_clkprim.pad_fed_sites(pc, nat.db_root, nat.family) - known:
+            k = self.gkey(r, c, f"S1_JQ{4 + n}") if (r, c) in pc.tile_type else None
+            if k is None or k not in dsu.p:
+                continue
+            root = dsu.find(k)
+            names = [m[-1] for m in list(dsu.p) if dsu.find(m) == root]
+            if any(self._CLK_SINK.search(str(x)) for x in names):
+                out.add((r, c, n))
+        return out
+
     def _osc_route_through(self, dsu, nat, pc, sinks):
         """OSCH -> GPLL REFCLK0 -> CLKI_PLL of a route-through PLL tile (no PLL cell, #206).
         Only the tile's bit-less REFCLK0 default (JREFCLK0 <- G_JOSC_OSC) reaches CLKI_PLL; a tile with a
@@ -2099,6 +2119,7 @@ class MachXO2Lift:
             n += 3
         return n
 
+    eclk_pad_cells = frozenset()
     clock_pairs = frozenset()   # replaced per apply_clock_fixed_conns call
 
     def apply_device_links(self, dsu):

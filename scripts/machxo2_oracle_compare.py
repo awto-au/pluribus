@@ -574,7 +574,7 @@ def cell_pin_index(C, O, pc, design):
         idx.update(pw)
         idx[("clki",)] = clki
     if "ECLKSYNC" in types:       # ECLKI mux output -> the cell's ECLKI pin
-        for (r, c, n) in machxo2_clkprim.eclksync_sites(pc, dbroot):
+        for (r, c, n) in machxo2_clkprim.eclksync_sites(pc, dbroot) | set(getattr(design, "eclk_pad_cells", ())):
             sk, src = next(((sk_, s_) for (rr, cc, sk_, s_) in pc.arcs
                             if (rr, cc) == (r, c) and sk_.endswith(f"ECLKI{n}")), (None, None))
             if sk:      # the pin wire sits where the hop-prefixed ECLKI sink names it
