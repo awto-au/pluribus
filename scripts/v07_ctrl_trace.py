@@ -28,7 +28,8 @@ REPO = sim_no_ip.REPO
 WORK = REPO / "tmp" / "sim" / "V07_ctrl"
 LOG = REPO / "tmp" / "logs" / "v07_ctrl_trace.log"
 VCO_MHZ = 500.0  # V07 PLL: 25 MHz x CLKFB_DIV 10 x CLKOS3_DIV 2 (INT_DIVD feedback)
-PRE = 288  # REG 06 pre-trigger fill written below (0x0120 strobes)
+PRE = 288  # REG 06 pre-trigger fill (strobes); --pre overrides
+POST = 288  # REG 08 written below; --post overrides
 
 
 def waits_ns(arm, div):
@@ -64,21 +65,35 @@ def frame(*b):
 READ_STATUS = frame(0xA0, 0x00, 0xA0, 0xFF)  # READ bank reg 0x00; spi_rx = last byte
 
 
-RING_EBR = ("ebr_r6c1", "ebr_r6c4", "ebr_r6c7", "ebr_r6c10", "ebr_r6c14", "ebr_r6c17")  # capture ring DP8KC (common WEA)
+RING_EBR = ("ebr_r6c1", "ebr_r6c4", "ebr_r6c7", "ebr_r6c10", "ebr_r6c14", "ebr_r6c17")  # capture ring: 4-bit bank 0..2047 + 9-bit bank 2048..3071 (CS decode)
 
 
-def ring_monitor(n):
-    """Print the first n port-A writes of each ring EBR: RW <ebr> ada=<13b> dia=<9b> (ADC A/B counters known)."""
+def ring_monitor(n, rtl):
+    """Log the first n SELECTED port-A writes (WEA & CEA & CSA == CSDECODE_A): RW <ebr> ada dia a b wa.
+    Also RINGSEL: per clk_main edge with WEA, which banks the chip selects enable (a word in both banks = duplicate)."""
+    def param(e, k):
+        return re.match(rf'{k}\("?(?:0b)?(\w+)"?\)', rtl[rtl.rindex(k, 0, rtl.index(f") {e} (")):]).group(1)
+    dec = {e: int(param(e, "CSDECODE_A"), 2) for e in RING_EBR}
+    wide = {e: param(e, "DATA_WIDTH_A") == "9" for e in RING_EBR}  # bank9 = 9-bit EBRs, bank4 = 4-bit
+    sel = {e: f"(dut.{e}.WEA && dut.{e}.CEA && {{dut.{e}.CSA2,dut.{e}.CSA1,dut.{e}.CSA0}} == 3'd{dec[e]})" for e in RING_EBR}
     L = ["    integer nrw = 0;"]
     for e in RING_EBR:
         ada = "{" + ",".join(f"dut.{e}.ADA{i}" for i in range(12, -1, -1)) + "}"
         dia = "{" + ",".join(f"dut.{e}.DIA{i}" for i in range(8, -1, -1)) + "}"
-        L.append(f"    always @(posedge dut.{e}.CLKA) if (cfg_done && dut.{e}.WEA && dut.{e}.CEA && nrw < {n * len(RING_EBR)}) begin")
-        L.append(f'      nrw = nrw + 1; $display("RW t=%0t {e} ada=%h dia=%h a=%h b=%h", $realtime, {ada}, {dia}, adc_a, adc_b); end')
+        L.append(f"    always @(posedge dut.{e}.CLKA) if (cfg_done && {sel[e]} && nrw < {n * len(RING_EBR)}) begin")
+        L.append(f'      nrw = nrw + 1; $display("RW t=%0t {e} ada=%h dia=%h a=%h b=%h wa=%0d", $realtime, {ada}, {dia}, adc_a, adc_b, wa); end')
+    b4 = " || ".join(sel[e] for e in RING_EBR if not wide[e])
+    b9 = " || ".join(sel[e] for e in RING_EBR if wide[e])
+    we = f"dut.{RING_EBR[0]}.WEA"
+    L.append("    integer nsel4 = 0, nsel9 = 0, nboth = 0, nnone = 0, wamax = 0;")
+    L.append(f"    always @(posedge dut.{RING_EBR[0]}.CLKA) if (cfg_done && {we}) begin")
+    L.append(f"      if (({b4}) && ({b9})) nboth = nboth + 1; else if ({b4}) nsel4 = nsel4 + 1; else if ({b9}) nsel9 = nsel9 + 1; else nnone = nnone + 1;")
+    L.append("      if (wa > wamax) wamax = wa; end")
+    L.append('    final $display("RINGSEL bank4=%0d bank9=%0d both=%0d none=%0d wa_max=%0d", nsel4, nsel9, nboth, nnone, wamax);')
     return "\n".join(L)
 
 
-def build_tb(head_tb, arm, div, window_ns, reg02, reg0e=0x0c, reg17=0, step=True, ring=0):
+def build_tb(head_tb, arm, div, window_ns, reg02, reg0e=0x0c, reg17=0, step=True, ring=0, rtl=""):
     prefill_ns, trig_wait_ns = waits_ns(arm, div)
     s = head_tb.read_text()
     head = s[:s.index("    initial begin\n        $dumpfile")]
@@ -89,7 +104,7 @@ def build_tb(head_tb, arm, div, window_ns, reg02, reg0e=0x0c, reg17=0, step=True
     i = head.index("    always @* ADC_D")
     head = head[:i] + adc_decl + head[i:]  # declared before the pin assigns use them
     tasks = "\n".join(re.findall(r"^    task spi_\w+.*?endtask$", s, re.M | re.S))
-    cfg = [(0x00, [1]), (0x01, [1]), (0x02, [reg02]), (0x03, [0x76, 0x80, 0x8a]), (0x06, [PRE & 0xff, PRE >> 8]), (0x08, [0x20, 1]),
+    cfg = [(0x00, [1]), (0x01, [1]), (0x02, [reg02]), (0x03, [0x76, 0x80, 0x8a]), (0x06, [PRE & 0xff, PRE >> 8]), (0x08, [POST & 0xff, POST >> 8]),
            (0x0e, [reg0e]), (0x0f, list(div.to_bytes(4, "little"))), (0x17, [reg17])]
     stim = "\n".join("  " + frame(0xA8, a, *d) for a, d in cfg)
     return f"""{head}
@@ -117,7 +132,7 @@ def build_tb(head_tb, arm, div, window_ns, reg02, reg0e=0x0c, reg17=0, step=True
     always @(posedge dut.spec_clk_main) begin nclk <= nclk + 1; if ({ff('r4c18_7')}) nstb <= nstb + 1; end
     always @(posedge dut.n3213) if (ctrl && {ff('r2c12_0')} && {ff('r2c12_2')} && dut.n84)
       $display("WBWR adr=%02x dat=%02x", wadr, wdat);
-{ring_monitor(ring) if ring else ""}
+{ring_monitor(ring, rtl) if ring else ""}
 {tasks}
     initial begin : stim
       integer n0, w0, c0, ea, eb;
@@ -127,7 +142,7 @@ def build_tb(head_tb, arm, div, window_ns, reg02, reg0e=0x0c, reg17=0, step=True
       {frame(0xC8, 0x07, arm)}
       ctrl = 0; cfg_done = 1;
       #3000; n0 = nstb; w0 = wa; c0 = nclk; ea = nenca; eb = nencb; #{window_ns};
-      $display("RATE div=%0d clk_main=%0d strobes=%0d wa_adv=%0d", {div}, nclk - c0, nstb - n0, (wa - w0 + 4096) % 4096);
+      $display("RATE div=%0d clk_main=%0d strobes=%0d wa_adv=%0d", {div}, nclk - c0, nstb - n0, (wa - w0 + 3072) % 3072);
       $display("ENC reg0e=%02x enca=%0d encb=%0d", {reg0e}, nenca - ea, nencb - eb);
       #{prefill_ns}; {READ_STATUS} $display("STATUS pre=%02x", spi_rx);
       t_step = $realtime; adc_ramp = {"8'h90" if step else "8'h00"}; #{trig_wait_ns};
@@ -150,10 +165,13 @@ def main():
     ap.add_argument("--reg17", type=lambda x: int(x, 0), default=0, help="TRIG_EDGE (b1 capture hold)")
     ap.add_argument("--no-step", action="store_true", help="hold the ADC at 0x00 (force-trigger check)")
     ap.add_argument("--ring", type=int, default=0, help="log the first N writes per ring EBR (ADC A/B = independent LCG bytes)")
+    ap.add_argument("--pre", type=int, default=PRE, help="REG 06 pre-trigger fill (strobes)")
+    ap.add_argument("--post", type=int, default=POST, help="REG 08 (post-trigger count)")
     ap.add_argument("--rtl", default=str(REPO / "tmp/stage/V07/V07_rtl.v"))
     ap.add_argument("--head-tb", default=str(REPO / "tmp/sim/V07_spireg/tb.v"))
     a = ap.parse_args()
     global RESOLVE
+    globals().update(PRE=a.pre, POST=a.post)
     RESOLVE = ff_names.load("V07", report=Path(a.rtl).with_name("V07_rtl_report.json"))
     LOG.parent.mkdir(parents=True, exist_ok=True)
     log = sim_no_ip.setup_logging()
@@ -164,7 +182,7 @@ def main():
     WORK.mkdir(parents=True, exist_ok=True)
     rtl = Path(a.rtl).read_text()
     (WORK / "rtl.v").write_text(rtl[:rtl.index("\nendmodule\n") + 11])  # aw2 only; stubs replaced by models
-    (WORK / "tb.v").write_text(build_tb(Path(a.head_tb), a.arm, a.div, int(a.window_us * 1000), a.reg02, a.reg0e, a.reg17, not a.no_step, a.ring))
+    (WORK / "tb.v").write_text(build_tb(Path(a.head_tb), a.arm, a.div, int(a.window_us * 1000), a.reg02, a.reg0e, a.reg17, not a.no_step, a.ring, rtl))
     vlib = Path(toolchain.diamond_root()) / "cae_library/simulation/verilog/machxo2"
     r = heavy_guard.guarded(["iverilog", "-g2012", "-y", str(vlib), "-Y", ".v", "-o", str(WORK / "sim.vvp"),
                              "-s", "aw2_tb", str(WORK / "rtl.v"), str(REPO / "scripts/efb_open_model.v"),
@@ -191,6 +209,10 @@ def main():
             ok &= stb == int(m["wa_adv"])
         else:  # single/no CH: observed 1 ring advance per 2 strobes (#251), logged not asserted
             log.info("ring advance per strobe %.2f (REG 0x0e=%02x)", int(m["wa_adv"]) / max(stb, 1), a.reg0e)
+    if a.ring:  # every ring write selects exactly one bank (4-bit 0..2047 / 9-bit 2048..3071): no duplicate storage (#253)
+        rs = re.search(r"^RINGSEL bank4=(\d+) bank9=(\d+) both=(\d+) none=(\d+) wa_max=(\d+)", out, re.M)
+        log.info("%s (expect both=0 none=0)", rs.group(0) if rs else "RINGSEL missing")
+        ok &= rs is not None and rs.group(3) == "0" and rs.group(4) == "0"
     trg = re.search(r"^TRIG reg02=\w+ fired=(\d) latency_ns=(-?\d+)", out, re.M)
     want_trg = not (a.reg02 & 0x02) and not a.no_step
     log.info("%s (expect fired=%d)", trg.group(0) if trg else "TRIG missing", want_trg)

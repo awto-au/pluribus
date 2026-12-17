@@ -25,13 +25,22 @@ MAX_LAG = 40  # writes; covers the DPR16X4C delay line (16 deep) + pipeline
 
 
 def stored_words(rows):
-    """{ebr: [(ada, dia, hist_index)]} keeping the last write per address run; hist = per-write (a, b) history."""
-    by = defaultdict(list)
+    """{ebr: (ws, keep)}: ws = global write timeline [(ada, dia, a, b)] with this EBR's dia (None when another bank
+    was written); keep = this EBR's stored indices (last write of each address run). Lag counts global writes:
+    the two ring banks (CS decode) take turns, so a per-EBR history would skip the other bank's words."""
+    times = sorted({int(t) for t, *_ in rows})
+    pos = {t: i for i, t in enumerate(times)}
+    ab = {}
     for t, e, ada, dia, a, b in rows:
-        by[e].append((int(ada, 16), int(dia, 16), int(a, 16), int(b, 16)))
+        ab[pos[int(t)]] = (int(a, 16), int(b, 16))
+    by = defaultdict(dict)
+    for t, e, ada, dia, a, b in rows:
+        by[e][pos[int(t)]] = (int(ada, 16), int(dia, 16))
     out = {}
-    for e, ws in by.items():
-        keep = [i for i in range(len(ws) - 1) if ws[i + 1][0] != ws[i][0]]  # final run is cut by the log limit: not stored
+    for e, w in by.items():
+        ws = [(*w.get(i, (None, None)), *ab[i]) for i in range(len(times))]
+        idx = sorted(w)
+        keep = [i for n, i in enumerate(idx[:-1]) if idx[n + 1] != i + 1 or w[idx[n + 1]][0] != w[i][0]]  # final write cut by log limit
         out[e] = (ws, keep)
     return out
 
@@ -83,8 +92,7 @@ def main():
         sys.exit(f"no RW lines in {OUT} (trace rc={r.returncode}): {(r.stderr or r.stdout)[-600:]}")
     unexplained = 0
     for e, (ws, keep) in sorted(stored_words(rows).items()):
-        log.info("== %s: %d writes, %d stored words, ada step %s", e, len(ws), len(keep),
-                 sorted({ws[keep[i + 1]][0] - ws[keep[i]][0] for i in range(len(keep) - 1)})[:4])
+        log.info("== %s: %d stored words, ada range %#x..%#x", e, len(keep), min(ws[i][0] for i in keep), max(ws[i][0] for i in keep))
         for k, c in map_bits(ws, keep, a.div + 1).items():
             if c and c[0][0] == "const":
                 log.info("  DIA%d const %s", k, c[0][1])

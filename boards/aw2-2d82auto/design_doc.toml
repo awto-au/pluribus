@@ -58,9 +58,9 @@ source = "pluribus#246 (sim at div=4: 1250 clk_main, 250 strobes, 250 pairs)"
 
 [[claim]]
 section = "capture"
-text = "Data path: every ring data bit (6 DP8KC, 48 bits) is one ADC bit, 18 clk_main after the sample; plain decimation (1 of div+1 samples), not min/max. Both channels: word = {B,A} sample pair, stored twice (4 x 4-bit EBR and 2 x 8-bit EBR, same index). One channel (REG 0x0e = 04/08): word = two consecutive samples of that channel (lags 18 and 18+div+1), ring advances once per 2 strobes."
+text = "Data path: every ring data bit (6 DP8KC, 48 bits) is one ADC bit, 18 clk_main after the sample; plain decimation (1 of div+1 samples), not min/max. Ring = 3072 words, each stored once: 12-bit write counter wraps at 3071; CS decode puts 0..2047 in the 4 x 4-bit EBR bank, 2048..3071 in the 2 x 9-bit bank (0 writes select both). Both channels: word = {B,A} sample pair (6144 bytes = MCU burst max 0x1800). One channel (REG 0x0e = 04/08): word = two consecutive samples of that channel (lags 18 and 18+div+1), ring advances once per 2 strobes."
 evidence = "sim"
-source = "scripts/v07_ring_map.py: independent LCG samples per ADC, every bit uniquely mapped at div 0 and 4, REG 0x0e 0c/04/08 (pluribus#253)"
+source = "scripts/v07_ring_map.py: independent LCG samples per ADC, every bit uniquely mapped at div 0 and 4, REG 0x0e 0c/04/08; v07_ctrl_trace RINGSEL bank-select counts over a full ring lap (pluribus#253)"
 
 [[claim]]
 section = "trigger"
