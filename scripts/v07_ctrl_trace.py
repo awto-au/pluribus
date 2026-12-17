@@ -14,6 +14,7 @@
 Usage: python3.15t scripts/v07_ctrl_trace.py [--arm 0x09] [--div 4] [--window-us 10] [--reg02 0x01] [--reg0e 0x0c] [--reg17 0] [--no-step]
 """
 import argparse
+import os
 import re
 import sys
 from pathlib import Path
@@ -25,7 +26,7 @@ import sim_no_ip  # noqa: E402
 import toolchain  # noqa: E402
 
 REPO = sim_no_ip.REPO
-WORK = REPO / "tmp" / "sim" / "V07_ctrl"
+WORK = (REPO / (os.environ.get("V07_SIM_WORK") or "tmp/sim/V07_ctrl")).resolve()  # $V07_SIM_WORK: one dir per parallel run
 LOG = REPO / "tmp" / "logs" / "v07_ctrl_trace.log"
 VCO_MHZ = 500.0  # V07 PLL: 25 MHz x CLKFB_DIV 10 x CLKOS3_DIV 2 (INT_DIVD feedback)
 PRE = 288  # REG 06 pre-trigger fill (strobes); --pre overrides

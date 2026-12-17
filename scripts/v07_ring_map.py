@@ -11,6 +11,7 @@ Log: tmp/logs/v07_ring_map.log
 """
 import argparse
 import logging
+import os
 import re
 import subprocess
 import sys
@@ -18,7 +19,7 @@ from collections import defaultdict
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-OUT = REPO / "tmp" / "sim" / "V07_ctrl" / "sim.out"
+OUT = (REPO / (os.environ.get("V07_SIM_WORK") or "tmp/sim/V07_ctrl")).resolve() / "sim.out"  # same dir as v07_ctrl_trace
 LOG = REPO / "tmp" / "logs" / "v07_ring_map.log"
 RW = re.compile(r"^RW t=(\d+) (\w+) ada=(\w+) dia=(\w+) a=(\w+) b=(\w+)", re.M)
 MAX_LAG = 40  # writes; covers the DPR16X4C delay line (16 deep) + pipeline
