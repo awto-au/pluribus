@@ -514,6 +514,32 @@ def parse(text):
     return d
 
 
+def duplicate_ffs(text):
+    """FF groups with identical D, clock, CE, reset (+ value) and power-on value (buffer aliases looked through).
+
+    -> [dict(clk, d, ce, lsr, lsrval, init, ffs=[q, ...])], report only; the RTL keeps every FF."""
+    d = parse(text)
+    init = {m.group(1): int(m.group(2)) for m in re.finditer(r"^    reg (\w+)\s*=\s*1'b([01]);", text, re.M)}
+
+    def canon(n):
+        seen = set()
+        while n in d.comb and n not in seen:
+            seen.add(n)
+            nd = d.comb[n]
+            if nd.tt == 0b10 and len(nd.leaves) == 1:
+                n = nd.leaves[0]
+            else:
+                break
+        return n
+
+    groups = {}
+    for f in d.ffs:
+        key = (f.clk, canon(f.d), canon(f.ce) if f.ce else None, canon(f.lsr) if f.lsr else None, f.lsrval, init.get(f.q))
+        groups.setdefault(key, []).append(f.q)
+    return [dict(clk=k[0], d=k[1], ce=k[2], lsr=k[3], lsrval=k[4], init=k[5], ffs=qs)
+            for k, qs in groups.items() if len(qs) > 1 and not k[1].startswith("1'b")]
+
+
 def _parse_always(lines, body, clk, order0):
     ffs, k, n = [], 0, 0
     body = [b for b in body if lines[b].strip()]
@@ -1310,6 +1336,20 @@ class _Cof:
             self._dep[n] = r
         return r
 
+    def state_deps(self, nd, seen=None):
+        """Members of S that node nd's cone reads."""
+        seen = set() if seen is None else seen
+        out = set()
+        for l in nd.leaves:
+            if l in seen:
+                continue
+            seen.add(l)
+            if l in self.S:
+                out.add(l)
+            elif l in self.comb:
+                out |= self.state_deps(self.comb[l], seen)
+        return out
+
     def dep_node(self, nd):
         return any(self.dep(l) for l in nd.leaves)
 
@@ -1379,6 +1419,46 @@ FSM_MAX_BITS = 4          # 2**4 case arms; wider groups stay as scalar always b
 FSM_EVAL_BUDGET = 1 << 17  # states x condition assignments enumerated for the reachable-state table
 
 
+def _sccs(nodes, succ):
+    """Strongly connected components of a small digraph (Tarjan, iterative-safe sizes <= a DANA word)."""
+    idx, low, st, on, out, c = {}, {}, [], set(), [], [0]
+
+    def go(v):
+        idx[v] = low[v] = c[0]
+        c[0] += 1
+        st.append(v)
+        on.add(v)
+        for w in succ.get(v, ()):
+            if w not in idx:
+                go(w)
+                low[v] = min(low[v], low[w])
+            elif w in on:
+                low[v] = min(low[v], idx[w])
+        if low[v] == idx[v]:
+            comp = []
+            while True:
+                w = st.pop()
+                on.discard(w)
+                comp.append(w)
+                if w == v:
+                    break
+            out.append(comp)
+
+    for v in nodes:
+        if v not in idx:
+            go(v)
+    return out
+
+
+def _fsm_candidates(qs, fby, sinks, comb):
+    """Split a DANA word into groups whose bits' next-state cones read each other (strongly connected, size >= 2)."""
+    cf = _Cof(comb, qs)
+    succ = {q: set().union(*(cf.state_deps(nd) for nd in (sinks.get((t, q)) for t in ("d", "ce", "lsr")) if nd is not None)) - {q}
+            for q in qs}
+    comps = [c for c in _sccs(qs, succ) if len(c) >= 2]
+    return [sorted(c, key=lambda q: fby[q].order) for c in sorted(comps, key=lambda c: min(fby[q].order for q in c))]
+
+
 def _plan_fsms(per_group, fby, sinks, comb, words, init, taken, used, tags=None):
     """Small self-feeding FF groups (DANA word, one clock) -> case-style next-state block.
 
@@ -1392,8 +1472,11 @@ def _plan_fsms(per_group, fby, sinks, comb, words, init, taken, used, tags=None)
         if q in fby and q not in taken:
             byw.setdefault(wid, []).append(q)
     fsms, grabbed = [], set()
-    for wid, qs in sorted(byw.items()):
-        qs.sort(key=lambda q: fby[q].order)
+    cands = []
+    for wid, wq in sorted(byw.items()):
+        wq.sort(key=lambda q: fby[q].order)
+        cands += [(wid, c) for c in _fsm_candidates(wq, fby, sinks, comb)]
+    for wid, qs in cands:
         n = len(qs)
         if not (2 <= n <= FSM_MAX_BITS) or len({fby[q].clk for q in qs}) != 1 or any(q in grabbed for q in qs):
             continue

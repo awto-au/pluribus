@@ -1010,6 +1010,33 @@ def pass_lut_naming(bs_id, conn):
 # Pass 9: CDC synchroniser detection
 # ---------------------------------------------------------------------------
 
+def find_synchronisers(all_ffs, loads):
+    """2-FF synchronisers from FF rows (cell, q, d, clk, ce) and loads {net: fanout count}.
+
+    Stage 1: D = a foreign-clock FF's Q directly, CE always on, Q loads only stage 2.  Stage 2: D = stage-1 Q
+    directly (no logic).  -> [(src_ff, src_clk, stage1_ff, stage2_ff, dst_clk)]  (#256)"""
+    always_enabled = {"1'b1", "1b1", "VCC", "vcc", None}
+    ff_by_d = {}
+    for cell, q, d, clk, ce in all_ffs:
+        if d:
+            ff_by_d.setdefault(d, []).append((cell, q, clk, ce))
+    out, seen = [], set()
+    for a_cell, q_a, _d, clk_a, _ce in all_ffs:
+        if not q_a or not clk_a:
+            continue
+        for b_cell, q_b, clk_b, ce_b in ff_by_d.get(q_a, []):
+            if not clk_b or clk_b == clk_a or ce_b not in always_enabled or b_cell in seen or not q_b:
+                continue
+            if loads.get(q_b, 0) != 1:
+                continue    # stage-1 Q used elsewhere = data path, not a synchroniser
+            c = next((c_cell for c_cell, _, clk_c, _ in ff_by_d.get(q_b, []) if clk_c == clk_b), None)
+            if c is None:
+                continue
+            seen.add(b_cell)
+            out.append((a_cell, clk_a, b_cell, c, clk_b))
+    return out
+
+
 def pass_cdc_synchronisers(bs_id, conn):
     """
     Detect the classic 2-FF synchroniser pattern.
@@ -1018,7 +1045,7 @@ def pass_cdc_synchronisers(bs_id, conn):
       FF_A (src domain) → Q_A → FF_B.D  (no intervening LUT)
       FF_B.clk ≠ FF_A.clk  (cross-domain)
       FF_B.ce = '1''b1'    (always enabled)
-      FF_B.Q → (directly or via 1 LUT) → FF_C.D
+      FF_B.Q → FF_C.D directly, and FF_B.Q has no other load
       FF_C.clk = FF_B.clk  (both in destination domain)
 
     FF_B is the stage-1 synchroniser (capture FF), FF_C is stage-2 (re-clock).
@@ -1067,74 +1094,10 @@ def pass_cdc_synchronisers(bs_id, conn):
             ff_by_d.setdefault(d, []).append((cell, q, clk, ce))
         ff_by_cell[cell] = (q, d, clk, ce)
 
-    # LUT index: z → list of (cell, inputs)  — for 1-LUT hop check
-    # (schema column is 'z', not 'z_net')
-    all_luts_z = conn.execute(
-        select(luts.c.cell, luts.c.z)
-        .where(luts.c.bitstream == bs_id)
-    ).fetchall()
-    lut_by_output = {}  # z_net → cell
-    for lut_cell, z_net in all_luts_z:
-        lut_by_output[z_net] = lut_cell
-
-    # Build lut z → input nets for 1-LUT hop via LUT (using luts columns a/b/c/d)
-    all_luts_inputs = conn.execute(
-        select(luts.c.cell, luts.c.a, luts.c.b, luts.c.c, luts.c.d)
-        .where(luts.c.bitstream == bs_id)
-    ).fetchall()
-    lut_inputs = {}  # lut_cell → list of input nets
-    for lut_cell, a, b, c, dd in all_luts_inputs:
-        lut_inputs[lut_cell] = [n for n in (a, b, c, dd) if n is not None]
-
-    always_enabled = {"1'b1", "1b1", "VCC", "vcc", None}
-
-    synchronisers = []   # (src_ff, src_clk, stage1_ff, stage2_ff, dst_clk)
-    seen_stage1  = set()
-
-    for ff_a_cell, q_a, d_a, clk_a, ce_a in all_ffs:
-        if not q_a or not clk_a:
-            continue
-
-        # Find FF_B whose D = Q_A (direct connection, no LUT)
-        candidates_b = ff_by_d.get(q_a, [])
-        for ff_b_cell, q_b, clk_b, ce_b in candidates_b:
-            if not clk_b or clk_b == clk_a:
-                continue   # must be cross-domain
-            if ce_b not in always_enabled:
-                continue   # must be always enabled
-
-            if ff_b_cell in seen_stage1:
-                continue
-
-            # Find FF_C in same domain as FF_B whose D = Q_B directly or via 1 LUT
-            if not q_b:
-                continue
-
-            ff_c_found = None
-
-            # Direct: FF_C.D = Q_B
-            for ff_c_cell, _, clk_c, _ce_c in ff_by_d.get(q_b, []):
-                if clk_c == clk_b:
-                    ff_c_found = ff_c_cell
-                    break
-
-            # Via 1 LUT: q_b is Q of FF_B; a single intervening LUT would have
-            # q_b as one of its inputs and its Z net feeds FF_C.D.
-            if ff_c_found is None:
-                for lut_z, lut_cell in lut_by_output.items():
-                    if q_b in lut_inputs.get(lut_cell, []):
-                        for ff_c_cell, _, clk_c, _ce_c in ff_by_d.get(lut_z, []):
-                            if clk_c == clk_b:
-                                ff_c_found = ff_c_cell
-                                break
-                    if ff_c_found:
-                        break
-
-            if ff_c_found is None:
-                continue
-
-            seen_stage1.add(ff_b_cell)
-            synchronisers.append((ff_a_cell, clk_a, ff_b_cell, ff_c_found, clk_b))
+    nf = schema.net_fanout
+    loads = {r[0]: r[1] for r in conn.execute(
+        select(nf.c.net, func.count()).where(nf.c.bitstream == bs_id).group_by(nf.c.net)).fetchall()}
+    synchronisers = find_synchronisers(all_ffs, loads)
 
     # Insert into cdc_synchronisers
     if synchronisers:

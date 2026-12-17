@@ -132,3 +132,12 @@ def test_spi_reg_check_alias_lookup():
     assert c.resolve_ff("reg_r5c6_5", rtl) == "spec_CTRL_MODE_5"
     assert c.resolve_ff("reg_r5c6_4", rtl) is None
     c.ALIASES.clear()
+
+
+def test_ebr_names_follow_pin_role_not_routing_wire():
+    pins = [dict(block="R6C1", pin="ADA3", dir="in", net="n_addr"), dict(block="R6C1", pin="DIA2", dir="in", net="n_wd"),
+            dict(block="R6C1", pin="DOA4", dir="out", net="n_rd"), dict(block="R6C1", pin="CEA", dir="in", net="n_ce"),
+            dict(block="R6C4", pin="ADA3", dir="in", net="n_rd")]       # read data also fed on as an address elsewhere
+    L = lift(ebr_pins=pins, ebr_buses=[dict(block="R6C1", bus_role="read_data", bit_index=3, port="JB3", net="n_addr")])
+    got = {p.target: p.name for p in N.collect_structure(L) if p.name.startswith("ebr_")}
+    assert got == {"n_addr": "ebr_r6c1_addr_3", "n_wd": "ebr_r6c1_write_data_2", "n_rd": "ebr_r6c1_read_data_4"}

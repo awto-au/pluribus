@@ -91,7 +91,7 @@ class Lift:
     hard_ip: list = field(default_factory=list)    # dict(name, prim, pins)
     cdc: list = field(default_factory=list)        # dict(src_ff, stage1_ff, stage2_ff)
     shifts: list = field(default_factory=list)     # list of [ff cell] in chain order
-    ebr_pins: list = field(default_factory=list)   # dict(block, pin, net)
+    ebr_pins: list = field(default_factory=list)   # dict(block, pin, dir, net)
     ebr_buses: list = field(default_factory=list)  # dict(block, bus_role, bit_index, port, net)
     ffs_by_d: dict = field(default_factory=lambda: defaultdict(list))
     ffs_by_ce: dict = field(default_factory=lambda: defaultdict(list))
@@ -304,6 +304,9 @@ def collect_pads(lift):
     return props
 
 
+EBR_PIN_ROLE = re.compile(r"^(DO|DI|AD)([AB])(\d+)$")
+
+
 def collect_structure(lift):
     props = []
     named = lambda net: net and not lift.is_auto(net)   # noqa: E731
@@ -331,10 +334,20 @@ def collect_structure(lift):
             if lift.ffs[cell]["q"]:
                 props.append(Proposal("net", lift.ffs[cell]["q"], f"{base}_sr{i}_q", "structure", f"shift chain len {len(chain)} head {head}", derive=dv))
     # EBR buses
-    for b in lift.ebr_buses:
-        if b["net"] and not RE_CONST.match(b["net"]):
-            props.append(Proposal("net", b["net"], f"ebr_{b['block'].lower()}_{ident(b['bus_role'])}_{b['bit_index']}", "structure",
-                                  f"EBR {b['block']} {b['port']} ({b['bus_role']})"))
+    # Role from the real pin (ebr_pins), not the routing wire J<letter>: DO* out = read data, DI* = write data, AD* = address.
+    roles = {}
+    for e in sorted(lift.ebr_pins, key=lambda e: (e["block"], e["pin"])):
+        m = EBR_PIN_ROLE.match(e["pin"])
+        if not m or not e["net"] or RE_CONST.match(e["net"]):
+            continue
+        role = {"DO": "read_data", "DI": "write_data", "AD": "addr"}[m.group(1)]
+        if (e.get("dir") == "out") != (role == "read_data"):
+            continue
+        rank = (role != "read_data", e["block"], e["pin"])    # a driven net is read data; else lowest block/pin
+        if e["net"] not in roles or rank < roles[e["net"]][0]:
+            roles[e["net"]] = (rank, e, role, int(m.group(3)))
+    for net, (_, e, role, bit) in sorted(roles.items()):
+        props.append(Proposal("net", net, f"ebr_{e['block'].lower()}_{role}_{bit}", "structure", f"EBR {e['block']} {e['pin']} ({role})"))
     props += _counters(lift)
     return props
 
@@ -594,8 +607,8 @@ def load_lift(conn, bs):
                             "on p.id=b.pattern_id where p.bitstream=:b order by b.pattern_id,b.bit_index"):
         chains[pid].append(cell)
     L.shifts = [v for _k, v in sorted(chains.items()) if len(v) >= 3]     # len 2 = CDC pairs, handled above
-    for block, pin, net in q("select block,pin,net from ebr_pins where bitstream=:b"):
-        L.ebr_pins.append({"block": block, "pin": pin, "net": net})
+    for block, pin, dr, net in q("select block,pin,dir,net from ebr_pins where bitstream=:b"):
+        L.ebr_pins.append({"block": block, "pin": pin, "dir": dr, "net": net})
     for block, role, idx, port, net in q("select block,bus_role,bit_index,port,net from ebr_buses where bitstream=:b order by block,bus_role,bit_index"):
         L.ebr_buses.append({"block": block, "bus_role": role, "bit_index": idx, "port": port, "net": net})
     return L.index()
