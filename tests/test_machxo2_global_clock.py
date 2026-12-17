@@ -92,3 +92,29 @@ def test_clock_pairs_record_dcc_buffer_and_dcc_outputs(L):
 def test_hsbx_tap_and_group_wire_share_one_node(L):
     # Diamond R3C14_HSBX0000 -> R3C15_HSBX0001 is one lift node (scored global_gkey_same_node)
     assert L.gkey(3, 13, "G_HSBX0000") == L.gkey(3, 14, "G_HSBX0001")
+
+
+def test_uvptx_spine_row_resolves_in_every_tap_column(L):
+    # U_/D_VPTX at the spine row, column not carrying spine n -> carrier column's key (#109)
+    from native_trellis.globalise import generate_global_info
+    ud = generate_global_info(L.chip.get_max_row(), L.chip.get_max_col())["ud_conns"]
+    srow = 6
+    for pre in "UD":
+        for n in range(8):
+            for col in range(1, L.chip.get_max_col()):
+                key = L.arc_gkey(srow, col, f"{pre}_VPTX0{n}00")
+                assert key is not None, (pre, n, col)
+                assert n in ud[key[0]] and col - 2 <= key[0] <= col + 1, (pre, n, col, key)
+
+
+def test_uvptx_diamond_case_col1(L):
+    # config arc BRANCH_HPBX0100 <- U_VPTX0100 at (6,1): spine 1 is carried by column 2
+    assert L.arc_gkey(6, 1, "U_VPTX0100") == L.arc_gkey(6, 2, "U_VPTX0100")
+    # fixed DB links (plain gkey) must not invent a wire in a column that lacks the spine
+    assert L.gkey(6, 1, "U_VPTX0100") is None
+
+
+def test_uvptx_is_clock_tree_for_unloaded_prune(L):
+    # U_/D_VPTX sinks must not count as a load, or unused DCC arcs survive pruning (#109)
+    for n in ("U_VPTX0100", "D_VPTX0200"):
+        assert L._TREE.match(n) and L._PRUNABLE.match(n)

@@ -567,6 +567,7 @@ class MachXO2Lift:
         return (hrow, hcol) == want
 
     _VPTX = re.compile(r"G_VPTX0([0-7])00")
+    _UD_VPTX = re.compile(r"[UD]_VPTX0([0-7])00")
     _BRANCH_HPBX = re.compile(r"BRANCH_HPBX0([0-7])00")
 
     def _ud_conns(self):
@@ -594,6 +595,20 @@ class MachXO2Lift:
             return None
         g = self.rg.globalise_net(row, cc, name)
         return (g.loc.x, g.loc.y, g.id) if g.loc.x >= 0 and g.loc.y >= 0 else None
+
+    def arc_gkey(self, row, col, name):
+        """gkey for a decoded arc end. U_/D_VPTX at the spine row in a column not carrying spine n
+        is the carrier's vertical (same tap rule as G_VPTX); fixed links keep plain gkey (#109)."""
+        k = self.gkey(row, col, name)
+        if k is None:
+            m = self._UD_VPTX.fullmatch(name)
+            if m:
+                cc = self._tap_carrier(col, int(m.group(1)))
+                if cc is not None:
+                    g = self.rg.globalise_net(row, cc, name)
+                    if g.loc.x >= 0 and g.loc.y >= 0:
+                        return (g.loc.x, g.loc.y, g.id)
+        return k
 
     def _global_family_key(self, row, col, name):
         if not name.startswith("G_"):
@@ -875,8 +890,8 @@ class MachXO2Lift:
     # Tap/DCC enable bits are shared across spine indices (F26B30: CLKO[0-3]T_DCC; PLC F9B45:
     # BRANCH_HPBX0n00 <- VPTX0n00), so every index decodes as on while Diamond routes only the
     # used ones. An arc into such a wire whose downstream reaches no load is not part of the netlist.
-    _TREE = re.compile(r"^(?:G_|BRANCH_|L_|R_)?(?:CLK[IO]\d[TB]?_DCC|VPRX\d+|HPSX\d+|VPTX\d+|HPBX\d+)$")
-    _PRUNABLE = re.compile(r"^(?:G_|BRANCH_|L_|R_)?(?:CLKO\d[TB]?_DCC|VPTX\d+|HPBX\d+)$")
+    _TREE = re.compile(r"^(?:G_|BRANCH_|L_|R_|U_|D_)?(?:CLK[IO]\d[TB]?_DCC|VPRX\d+|HPSX\d+|VPTX\d+|HPBX\d+)$")
+    _PRUNABLE = re.compile(r"^(?:G_|BRANCH_|L_|R_|U_|D_)?(?:CLKO\d[TB]?_DCC|VPTX\d+|HPBX\d+)$")
 
     def _clock_links(self):
         """Directed (source key, sink key) fixed clock links (DB global conns + DCC buffer), cached."""
@@ -900,7 +915,7 @@ class MachXO2Lift:
         keyed = []
         for arc in pc.arcs:
             r, c, sink, src = arc
-            ks, kd = self.gkey(r, c, sink), self.gkey(r, c, src)
+            ks, kd = self.arc_gkey(r, c, sink), self.arc_gkey(r, c, src)
             keyed.append((arc, ks, kd))
             if ks is None or kd is None:
                 if kd is not None and ks is None:
@@ -971,8 +986,8 @@ class MachXO2Lift:
         for (r, c, sink, source) in pc.arcs:
             if self._PLL_BYPASS.search(sink) and source.endswith("_PLL") and (r, c) not in route_thru:
                 continue    # OUTDIVIDER_MUXA2=REFCLK: CLKI_PLL -> JCLKOP_PLL is inside the PLL bel (input and output are two nets)
-            ks = self.gkey(r, c, sink)
-            kd = self.gkey(r, c, source)
+            ks = self.arc_gkey(r, c, sink)
+            kd = self.arc_gkey(r, c, source)
             # If either side failed to globalise, try pad_fabric_node fallback
             if ks is None:
                 ks = _pad_key_for(r, c, sink)
