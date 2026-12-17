@@ -49,6 +49,7 @@ fin_mhz = 25.0
 pins_tsv       = "../../../awto-2000/fpga/hantek/aw2/aw2-pins.tsv"
 nets_tsv       = "../../../awto-2000/fpga/hantek/aw2/aw2-nets.tsv"
 spi_registers  = "../../../awto-2000/fpga/hantek/aw2/aw2-spi-registers.tsv"
+annotations    = "../../../awto-2000/fpga/hantek/aw2/aw2-annotations.tsv"  # analyst names, portable anchors (#248)
 
 # board_loop.py --rebuild: Diamond round-trip of the lifted Verilog.
 [loop]

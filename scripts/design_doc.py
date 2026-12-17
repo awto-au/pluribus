@@ -21,7 +21,7 @@ from pathlib import Path
 REPO = Path(os.environ.get("PLURIBUS_REPO") or Path(__file__).resolve().parents[1])
 sys.path.insert(0, str(REPO))
 
-CLASSES = ("formal", "sim", "structural", "TSV-only", "llm-speculative")
+CLASSES = ("bench", "formal", "sim", "structural", "TSV-only", "llm-speculative")  # bench = hardware-confirmed
 ORDER_CLASS = {  # vector order evidence (rtl_report order_evidence) -> evidence class
     "formal-arith": "formal", "sim-spi": "sim", "stage": "structural", "copy": "structural"}
 

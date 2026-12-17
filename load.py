@@ -199,7 +199,7 @@ def parse_pins_tsv(path):
                 conf = int(confidence)
             except ValueError as e:
                 die(f"{path}: parse error in row {line!r}: {e}")
-            if direction not in ("in","out","bidir","nc","cfg"):
+            if direction not in ("in","out","bidir","tristate","nc","cfg"):  # tristate: TS output pad (pluribus#250)
                 die(f"{path}: pin {pin}: unknown direction {direction!r}")
             if not (1 <= conf <= 10):
                 die(f"{path}: pin {pin}: confidence {conf} not in 1–10")

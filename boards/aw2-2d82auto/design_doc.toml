@@ -16,12 +16,12 @@ STM32 = { role = "host MCU (SPI slave link: nCS, SN)", evidence = "TSV-only", so
 
 # anchor -> evidence class of the analyst annotation (annotation TSV has no class column).
 [annotation_class]
-"spi:REG02.bit1" = "sim"
-"spi:REG02.bit2" = "sim"  # scripts/v07_reg_bits_check.py (#251)
-"spi:REG02.bit2>fanout_ff[1]" = "sim"  # scripts/v07_reg_bits_check.py (#251)
+"spi:REG02.bit1" = "bench"  # bench 2026-12-17 reg17_trigger_test --matrix force 6/6 (awto-2000#314); sim #251
+"spi:REG02.bit2" = "bench"  # bench 2026-12-17 reg17_trigger_test --matrix force 6/6 (awto-2000#314); sim #251
+"spi:REG02.bit2>fanout_ff[1]" = "bench"  # bench 2026-12-17 reg17_trigger_test --matrix force 6/6 (awto-2000#314); sim #251
 "spi:REG02.bit5" = "structural"
 "spi:REG02.bit7" = "structural"
-"spi:0x17.bit1" = "sim"  # scripts/v07_reg_bits_check.py (#251)
+"spi:0x17.bit1" = "bench"  # bench 2026-12-17 reg17_trigger_test --matrix force 6/6 (awto-2000#314); sim #251
 "spi:0x0e.bit0" = "sim"  # scripts/v07_reg_bits_check.py (#251)
 "spi:0x0e.bit2" = "sim"  # scripts/v07_reg_bits_check.py (#251)
 "spi:0x0e.bit3" = "sim"  # scripts/v07_reg_bits_check.py (#251)
@@ -65,15 +65,15 @@ source = "scripts/v07_ring_map.py: independent LCG samples per ADC, every bit un
 [[claim]]
 section = "trigger"
 text = "REG02 bit 1 holds the trigger hysteresis FF in reset; both edge detectors are downstream, so bit 1 = 1 -> no trigger (TRG fires 11 clk_main after the crossing with bit 1 clear, never with it set)."
-evidence = "sim"
-source = "pluribus#247 (v07_ctrl_trace.py --reg02, fd0bca831)"
+evidence = "bench"
+source = "pluribus#247 (v07_ctrl_trace.py --reg02, fd0bca831) + bench 2026-12-17 6/6 (awto-2000#314, reg17_trigger_test --matrix force)"
 needs = ["spi:REG02.bit1"]
 
 [[claim]]
 section = "trigger"
 text = "REG02 bit 2 sets the force latch (also set by the AUTO timeout): a level, the capture FSM leaves wait-trigger as soon as it arms, with no ADC event."
-evidence = "sim"
-source = "scripts/v07_reg_bits_check.py (#251), vs no-force control"
+evidence = "bench"
+source = "scripts/v07_reg_bits_check.py (#251), vs no-force control + bench 2026-12-17 6/6 (awto-2000#314, reg17_trigger_test --matrix force)"
 needs = ["spi:REG02.bit2"]
 
 [[claim]]
@@ -85,8 +85,8 @@ source = "awto-2000#290 (rtl_cone); TSV marks it 'probably', unbenched"
 [[claim]]
 section = "trigger"
 text = "REG17 bit 1 = capture hold: the capture FSM never leaves wait-trigger, even when TRG fires or force is set (bench: set = trigger never fires)."
-evidence = "sim"
-source = "scripts/v07_reg_bits_check.py (#251); bench #237"
+evidence = "bench"
+source = "scripts/v07_reg_bits_check.py (#251); bench #237 + bench 2026-12-17 6/6 (awto-2000#314, reg17_trigger_test --matrix force)"
 needs = ["spi:0x17.bit1"]
 
 [[claim]]
