@@ -176,7 +176,8 @@ def db_resolver(label, report):
             net = next((net_of(s) or s for s in sums if s), None)
         else:
             net = net_of(ident)
-        return net, (NC.net_anchor_for(lift, net, pin_of, wires) if net else None)
+        a = NC.net_anchor_for(lift, net, pin_of, wires) if net else None
+        return net, (f"wire:{a}" if a and re.match(r"^R\d+C\d+_", a) else a)   # analyst grammar needs the wire: base
     return resolve
 
 

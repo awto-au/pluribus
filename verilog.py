@@ -406,7 +406,9 @@ def load_data(conn, bs_id: int, prim: bool = False) -> dict:
         clock_domains.setdefault(clk_unify.get(clk_net, clk_net), []).append(ff_cell)
 
     # All nets
-    all_nets = [row[0] for row in q("SELECT name FROM nets WHERE bitstream=:bs_id ORDER BY name")]
+    # reach-only seed nets (load.py: net_fanout net == cell, e.g. "EFB") are not design wires
+    seed_nets = {r[0] for r in q("SELECT DISTINCT net FROM net_fanout WHERE bitstream=:bs_id AND net = cell")}
+    all_nets = [row[0] for row in q("SELECT name FROM nets WHERE bitstream=:bs_id ORDER BY name") if row[0] not in seed_nets]
 
     # Bitstream label / device / package
     meta = q("SELECT label, device, package FROM bitstreams WHERE id=:bs_id")[0]
