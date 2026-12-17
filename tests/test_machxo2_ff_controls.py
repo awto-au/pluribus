@@ -205,5 +205,6 @@ def test_emit_ffs_applies_control_inverters():
     assert "if (rst)" in plain and "__inv" not in plain
     inv = _emit("RESET;lsrinv=1;ceinv=1")
     assert "assign rst__inv = ~rst;" in inv and "assign ce__inv = ~ce;" in inv
+    assert "\n    assign rst__inv = ~rst;" in inv   # line-start assign: machxo2_rtl.parse only reads those
     assert "if (rst__inv)" in inv and "else if (ce__inv)" in inv and "if (rst)" not in inv
     assert "assign clk__inv" not in inv

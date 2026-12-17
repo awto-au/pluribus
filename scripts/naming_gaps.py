@@ -114,12 +114,18 @@ def wire_gaps(text, resolve, chain_sums=None):
     end = text.find("\nendmodule", m0.start())
     body = text[m0.start():end]
     code = "\n".join(ln.partition("//")[0] for ln in body.split("\n"))
+    named = set(re.findall(r"^\s+(?:input|output|inout)\s+wire\s+(?:\[\d+:\d+\]\s+)?(\w+)", body, re.M))
+    named |= {d for d, tg in re.findall(r"^\s+(?:reg|wire)\s+(?:\[\d+:\d+\]\s+)?(\w+)\b[^;\n]*;\s*//\s*\[(\w+)\]", body, re.M)
+              if tg in rtl_names.MEANING}
     rows = []
     for m in WIRE.finditer(text, m0.start(), end):
         t = rtl_names.TAG.match(m.group("cm"))
         if t and t.group(1) in rtl_names.MEANING:
             continue
         for ident in m.group("ids").split(", "):
+            inv = re.search(rf"^\s*assign {ident} = ~(\w+);", body, re.M) if ident.endswith("__inv") else None
+            if inv and inv.group(1) in named:   # FF control inverter of a named net (verilog.py, #258)
+                continue
             kind = wire_kind(ident)
             sums = (chain_sums or {}).get(ident)
             net, anchor = resolve(ident, kind, sums)

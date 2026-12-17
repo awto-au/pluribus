@@ -1754,7 +1754,8 @@ def emit_ffs(data: dict) -> list[str]:
     ]
 
     for _k, _base in sorted(_inv_wires.items(), key=lambda kv: kv[1]):
-        lines.append(f"    wire {_base}__inv; assign {_base}__inv = ~{_base};  // FF control inverter (LSRMUX/CEMUX/CLKMUX INV)")
+        lines.append(f"    wire {_base}__inv;  // FF control inverter (LSRMUX/CEMUX/CLKMUX INV)")
+        lines.append(f"    assign {_base}__inv = ~{_base};")   # own line: machxo2_rtl.parse reads `assign` at line start
     if _inv_wires:
         lines.append("")
 

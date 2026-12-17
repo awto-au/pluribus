@@ -117,3 +117,10 @@ def test_prim_tagged_wires_leave_the_wire_gaps():
 endmodule
 """
     assert [r["ident"] for r in G.wire_gaps(rtl, lambda *a: (None, None))] == ["untagged"]
+
+
+def test_inv_wire_follows_its_base():
+    rtl = RTL.replace("    wire u, v;", "    wire clk__inv;\n    wire named_a__inv;\n    wire n7__inv;\n    wire u, v;").replace(
+        "endmodule", "    assign clk__inv = ~clk;\n    assign named_a__inv = ~named_a;\n    assign n7__inv = ~n7;\nendmodule")
+    got = {r["ident"] for r in G.wire_gaps(rtl, lambda *a: (None, None))}
+    assert "n7__inv" in got and not {"clk__inv", "named_a__inv"} & got

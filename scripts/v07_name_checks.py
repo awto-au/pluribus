@@ -52,7 +52,7 @@ def decls():
     """Declared names, and `bits=` lists mapping a bit name to vec[i] (fsm / shift vectors)."""
     declared, bitmap = set(), {}
     for line in RTL_TEXT.splitlines():
-        m = re.match(r"\s*(?:reg|wire)(?:\s+\[\d+:\d+\])?\s+([A-Za-z_]\w*)", line)
+        m = re.match(r"\s*(?:reg|wire|(?:input|output|inout)\s+wire)(?:\s+\[\d+:\d+\])?\s+([A-Za-z_]\w*)", line)
         if m:
             declared.add(m.group(1))
             b = re.search(r"\bbits=([\w,]+)", line)
@@ -673,16 +673,22 @@ def c_wrreg(mut):
 
 @spi("wrsel01", ["SPI_WR_SEL_REG00", "SPI_WR_SEL_REG01", "SPI_WR_SEL_REG12"])
 def c_wrsel(mut):
-    sig, _, fr = sim_frames(["a8:00:01", "a8:01:01", "a8:12:01", "a8:05:01"], ["SPI_WR_SEL_REG00", "SPI_WR_SEL_REG01", "SPI_WR_SEL_REG12", "SPI_WR_ADDR"])
-    bad, cnt = {0: 0, 1: 0, 0x12: 0}, 0
-    for ft, _f in fr:
-        for k in range(10, 215):
+    # REG00/01: LSR = ~nCS (LSRMUX INV, #258) -> select held 0 in-frame, latches last WR_ADDR once CS rises
+    sig, _, fr = sim_frames(["a8:00:01", "a8:01:01", "a8:12:01", "a8:05:01"], ["SPI_WR_SEL_REG00", "SPI_WR_SEL_REG01", "SPI_WR_SEL_REG12", "SPI_WR_ADDR", "FPGA_nCS"])
+    bad, cnt, gap = {0: 0, 1: 0, 0x12: 0}, 0, 0
+    starts = [ft for ft, _f in fr]
+    for i, ft in enumerate(starts):
+        end = starts[i + 1] if i + 1 < len(starts) else ft + 400 * CLK
+        for k in range(10, int((end - ft) // CLK) - 2):
             t = ft + k * CLK
-            a = at(sig, "SPI_WR_ADDR", t)
+            a, ncs = at(sig, "SPI_WR_ADDR", t), at(sig, "FPGA_nCS", t)
             for key, nm in ((0, "SPI_WR_SEL_REG00"), (1, "SPI_WR_SEL_REG01"), (0x12, "SPI_WR_SEL_REG12")):
-                bad[key] += (at(sig, nm, t + CLK) == 1) != (a == key + mut)
+                want = (a == key + mut) and (key == 0x12 or ncs == 1)
+                bad[key] += (at(sig, nm, t + CLK) == 1) != want
             cnt += 1
-    return one("SPI_WR_SEL_REG01", cnt > 500 and sum(bad.values()) == 0, f"REG00/01/12 select == registered (WR_ADDR==k) at {cnt} in-frame samples, mismatches {bad}")
+            gap += ncs == 1
+    return one("SPI_WR_SEL_REG01", cnt > 500 and gap > 50 and sum(bad.values()) == 0,
+               f"REG12 == (WR_ADDR==k); REG00/01 == nCS & (WR_ADDR==k) at {cnt} samples ({gap} CS-high), mismatches {bad}")
 
 
 @spi("regaddr", ["SPI_REG_ADDR_LO2_IS0"])
