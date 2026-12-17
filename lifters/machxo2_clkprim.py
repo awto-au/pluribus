@@ -66,6 +66,18 @@ def _eclksync_in_tile(en, tenums, tarcs):
     return out
 
 
+def pad_fed_sites(pc, dbroot, family="MachXO2"):
+    """{(row, col, n)} of ECLKSYNC sites whose ECLKI mux is pad-fed (JINECK) with no MODE bit: cell or router pass-through."""
+    arcs = _arcs_by_tile(pc)
+    res = set()
+    for (r, c), ttype in pc.tile_type.items():
+        tenums, _fixed = _tile_db(dbroot, family, ttype)
+        for _side, n, mode, src in _eclksync_in_tile(pc.enums.get((r, c), {}), tenums, arcs.get((r, c), [])):
+            if not mode and src and "JINECK" in src:
+                res.add((r, c, int(n)))
+    return res
+
+
 def pin_wires(pc, resolve, dbroot=None, family="MachXO2"):
     """{(row, col, wire): net} of Diamond pin wires a fixed conn ties to a decoded cell:
     - JSTOP<n>_ECLKSYNC <- CIB wire, for an ECLKSYNCA with its MODE bit set (STOP=1);

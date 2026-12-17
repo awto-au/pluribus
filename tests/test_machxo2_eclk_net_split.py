@@ -46,11 +46,12 @@ def test_eclksync_feeding_gearing_splits_input_and_output(lift):
     assert not same(lift, d, (r, c, sink), (r, c, "G_TECLK1"))
 
 
-def test_pad_fed_eclki_reaching_only_fabric_stays_one_net(lift):
-    # eclksynca vs dp8kc_vnd_9 are bit-identical (cell vs router pass-through): not cut without bus consumer or MODE bit
+def test_pad_fed_eclki_reaching_a_clock_pin_is_cut(lift):
+    # eclksynca: pad -> ECLKI -> JQ5 -> slice CLK0; the router never takes this route without the cell (#216)
     pc, d = build(lift, "eclksynca")
     r, c, sink, _src = arc(pc, "ECLKI1")
-    assert same(lift, d, (r, c, sink), (r, c, "G_TECLK1"))
+    assert not same(lift, d, (r, c, sink), (r, c, "G_TECLK1"))
+    assert (r, c, 1) in d.eclk_pad_cells
 
 
 def test_gearing_eclk_default_mux_is_the_edge_clock_bus(lift):
