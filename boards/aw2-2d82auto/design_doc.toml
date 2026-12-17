@@ -97,14 +97,34 @@ needs = ["spi:0x17.bit1"]
 
 [[claim]]
 section = "timebase"
-text = "REG0E bits 2/3 gate the two ADC encode clocks (ODDR RST); bit 0 selects the DPR lane and enables both."
-evidence = "structural"
-source = "pluribus#248 / awto-2000#290"
+text = "REG0E bits 2/3 gate the two ADC encode clocks (ODDR RST, CDC from the SPI domain); bit 0 = INTERLEAVE: swaps the lanes and enables both; encodes ENCA/ENCB run in antiphase."
+evidence = "sim"
+source = "scripts/v07_reg_bits_check.py 12/12 (0x0e 0c/04/08 cases); v07_ring_map.py; antiphase bench-confirmed from ring data (awto-2000#312)"
 needs = ["spi:0x0e.bit0", "spi:0x0e.bit2", "spi:0x0e.bit3"]
 
-[[open]]
-text = "Bench capture time is about 2 x (pre+post) x ns; the lift predicts 1 x. The factor is not in the traced capture path (measurement loop / trigger wait / re-arm). STATUS / capture-done readback timing vs the post counter end is not traced."
-source = "awto-2000#290, pluribus#246"
+[[claim]]
+section = "capture"
+text = "Capture time from a REG17 re-arm to done = (2050 + PRE + POST) strobes when the trigger never fires (AUTO timeout = 2048 strobes in wait-trigger on the short path); the earlier '2 x (pre+post)' bench reading is this timeout, not a capture-path factor."
+evidence = "bench"
+source = "v07_ctrl_trace.py --rearm-auto (2048 strobes at div 4/49) + bench sweep, excess = poll latency (pluribus#254)"
+
+[[claim]]
+section = "capture"
+text = "AUTO timeout: counter cnt_ctr_r2c19 (2047 ticks) runs only with REG17 b0 = 1 while the FSM waits for a trigger; terminal count sets TRIG_FORCE_LATCH. Tick = 1 per strobe after an untriggered capture; after a triggered capture tick = fall of cnt_ctr_r4c4[15] on spec_clk_1 (536.6 ms at 250 MHz)."
+evidence = "bench"
+source = "pluribus#254 (sim 2048 strobes; bench 539-555 ms long path)"
+
+[[claim]]
+section = "capture"
+text = "STATUS bit 0 = TRIGGERED (post-fill reached and not forced, r5c5_D0); bit 5 = ring wrapped since the last REG17 re-arm (r2c18_D0, set at the write-counter wrap)."
+evidence = "bench"
+source = "v07_ctrl_trace.py --ptrs (real/force/stuck cases); bench STATUS 0x13 vs 0x12, b5 PRE edge 1023/1024 (awto-2000#312)"
+
+[[claim]]
+section = "capture"
+text = "EBR roles: r6c1/r6c4/r6c10/r6c17 = ring 4-bit bank (words 0..2047); r6c7/r6c14 = ring 9-bit bank (words 2048..3071); r6c20 = AWG table, PDPW8KC 512 x 18 (12 bits used), written on clk_main, read on spec_clk_1 to DAC_D0..D11."
+evidence = "structural"
+source = "gate EBR width/CSDECODE 690/690 (run 143); ring banks bench-confirmed (awto-2000#312); r6c20 by rtl_cone (pluribus#253)"
 
 [[open]]
 text = "FSM state bits carry llm-stem names; no analyst names on FSM state bits."
