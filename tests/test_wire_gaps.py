@@ -88,3 +88,32 @@ def test_chain_wire_named_from_lsb_sum_net():
     ch4 = R.Chain(idx=7, ccus=[], bits=[{"s": "z_0"}], kind="add", wire="add_7")
     R._name_chain(ch4, {"z_0": "board"}, {"z_0", "z"})   # collision: keep add_7
     assert ch4.wire == "add_7"
+
+
+def test_spec_names_map_to_db_net_and_tags_are_meaning():
+    by_name = {"and4_r2c17_bk1": "n186", "mux_n555_n556": "n551", "clk_main": "n3208"}
+    luts = {"lut_r2c17_Bk1": {"z": "n186"}}
+    look = lambda i: G.net_lookup(i, luts, by_name, {"n9"})
+    assert look("spec_and4_r2c17_bk1") == "n186" and look("spec_mux_n555_n556") == "n551"
+    assert look("spec_clk_main") == "n3208" and look("lut_r2c17_Bk1") == "n186"
+    assert look("n77") == "n77" and look("spec_nope") is None
+    import naming
+    import rtl_names
+    from lifters import machxo2_rtl as R
+    assert naming.source_tag("auto_clock") == "clock" and naming.source_tag("auto") == "auto"
+    assert naming.ident_for("clk_main", "clock", "estimate") == "spec_clk_main"    # identifier kept, tag changes
+    for tag in ("clock", "prim"):
+        assert tag in rtl_names.MEANING and tag in R.MEANING_TAGS and tag in R.RANK and tag in naming.MEANING
+
+
+def test_prim_tagged_wires_leave_the_wire_gaps():
+    rtl = """module top (
+    input wire clk
+);
+    wire efb_spisck_o, efb_spisck_en;  // [prim] EFB.SPISCKO -> BB.I, EFB.SPISCKEN -> BB.T
+    wire spec_clk_main;  // [clock] clk_main
+    wire ADC_ENCB_oddr_q;  // [pads] ODDR Q -> pad
+    wire untagged;
+endmodule
+"""
+    assert [r["ident"] for r in G.wire_gaps(rtl, lambda *a: (None, None))] == ["untagged"]

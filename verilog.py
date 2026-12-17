@@ -873,7 +873,9 @@ def emit_wires(data: dict) -> list[str]:
     if pll_root_nets:
         lines.append("    // PLL output clock roots (driven by the EHXPLLJ instance below)")
         for net in pll_root_nets:
-            lines.append(f"    wire {_sanitise(resolve_net(net, net_name_map, const_net_map))};")
+            nm = _sanitise(resolve_net(net, net_name_map, const_net_map))
+            desc = net_desc_map.get(net)
+            lines.append(f"    wire {nm};" + (f"  // {desc}" if desc else ""))
         lines.append("")
     if clk_unify:
         lines.append(
@@ -1014,8 +1016,9 @@ def emit_efb_spi_pads(data: dict) -> list[str]:
     if not pads:
         return []
     lines = ["    // ── EFB SPI pads: BB per hard-wired pad; T = EN directly (no inverter) (#100)"]
-    for n, _pin, _port, _f in pads:
-        lines.append("    wire " + ", ".join(f"efb_spi{n.lower()}_{s.lower()}" for s, _b in _EFB_SPI_SUFFIX) + ";")
+    for n, pin, _port, _f in pads:
+        lines.append("    wire " + ", ".join(f"efb_spi{n.lower()}_{s.lower()}" for s, _b in _EFB_SPI_SUFFIX)
+                     + f";  // [prim] EFB.SPI{n}O -> BB.I, EFB.SPI{n}EN -> BB.T, BB.O -> EFB.SPI{n}I (pad pin {pin})")
     for n, pin, port, func in pads:
         w = lambda s: f"efb_spi{n.lower()}_{s}"
         lines.append(f"    BB bb_efb_spi{n.lower()} (.I({w('o')}), .T({w('en')}), .O({w('i')}), .B({port}));"
@@ -1097,9 +1100,10 @@ def emit_efb_comment(data: dict) -> list[str]:
         extra = _efb_extra_conns(data)
         if _pll_wb_efb_conns(data):   # declared before the EFB instance uses them; the PLL block comes later
             lines.insert(lines.index("    EFB #("), "    wire " + ", ".join(w for _p, w in _pll_wb_efb_conns(data))
-                         + ";   // PLL <-> EFB hard-wired interface")
+                         + ";   // [prim] EFB.PLLCLKO/PLLRSTO/PLL0STBO/PLLWEO/PLLADRO[4:0]/PLLDATO[7:0] -> PLL.PLLCLK/PLLRST/PLLSTB/PLLWE/PLLADDR/PLLDATI;"
+                         " PLL.PLLDATO[7:0]/PLLACK -> EFB.PLL0DATI[7:0]/PLL0ACKI")
         if any(w == "efb_spiirqo" for _p, w, _d in extra):
-            lines.insert(lines.index("    EFB #("), "    wire efb_spiirqo;  // SPIIRQO: no fabric consumer in the bitstream")
+            lines.insert(lines.index("    EFB #("), "    wire efb_spiirqo;  // [prim] EFB.SPIIRQO -> (no fabric consumer in the bitstream)")
         conns += extra
         wb = _pll_wb_efb_conns(data)
         for i, (pn, wire, d) in enumerate(conns):
@@ -2691,7 +2695,7 @@ def emit_plls(data: dict) -> list[str]:
             cn = (pins.get("CLKINTFB") or {}).get("net")
             fbw = rn(cu.get(cn, cn)) if cn else f"pll_{name.lower()}_clkintfb"
             if not cn:
-                lines.append(f"    wire {fbw};")
+                lines.append(f"    wire {fbw};  // [prim] PLL.CLKINTFB -> PLL.CLKFB (internal feedback)")
             outs["CLKINTFB"] = fbw
             conns = [(p, fbw if p == "CLKFB" else ex) for p, ex in conns]
         lines.append(f"    {attrs}EHXPLLJ #(")
@@ -2816,6 +2820,16 @@ def emit_clkprim_modules(data: dict) -> list[str]:
     return out
 
 
+def _oddr_q_decl(data: dict, name: str, pp) -> tuple[str, str]:
+    """(wire name, declaration) of an IOLOGIC DDR Q: `<pad label>_oddr_q` [pads] when it drives a labelled pad."""
+    lbl = _sanitise({str(r[0]): r[1] for r in data.get("pads", [])}.get(str(pp), "") or "") if pp is not None else ""
+    if lbl in ("", "_"):
+        q = f"oddr_{name.lower()}_q"
+        return q, f"    wire {q};"
+    q = f"{lbl}_oddr_q"
+    return q, f"    wire {q};  // [pads] {name} DDR output register Q -> pad pin {pp} ({lbl})"
+
+
 def emit_oddrs(data: dict) -> list[str]:
     """ODDRXE per IOLOGIC output DDR (issue #127); Q drives the pad via data["oddr_pad_q"]."""
     cells = [h for h in data.get("hard_ip", []) if h[1] in _IOL_PRIMS]
@@ -2858,9 +2872,9 @@ def emit_oddrs(data: dict) -> list[str]:
             nid = name.lower()
             for qp in outs:
                 if to_pad:
-                    q = f"oddr_{nid}_q"
-                    lines.append(f"    wire {q};")
                     pp = pins[qp].get("pad_pin")
+                    q, decl = _oddr_q_decl(data, name, pp)
+                    lines.append(decl)
                     if pp is not None:
                         data["oddr_pad_q"][pp] = q
                     else:
@@ -2882,8 +2896,8 @@ def emit_oddrs(data: dict) -> list[str]:
                 ex = f"~{ex}"
             conns.append(f".{port}({ex})")
         pp = pins["Q"].get("pad_pin")
-        q = f"oddr_{name.lower()}_q"
-        lines.append(f"    wire {q};")
+        q, decl = _oddr_q_decl(data, name, pp)
+        lines.append(decl)
         if pp is not None:
             data["oddr_pad_q"][pp] = q
         else:

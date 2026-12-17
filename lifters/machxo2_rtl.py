@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from itertools import product
 
 # Identifier ownership comes from the `// [source]` tag on a declaration (naming.py), never from the spelling.
-RANK = {"analyst": 5, "board": 4, "spi": 3, "pads": 2, "derived": 1.5, "structure": 1}   # tagged = carries a name worth keeping
+RANK = {"analyst": 5, "board": 4, "spi": 3, "pads": 2, "derived": 1.5, "clock": 1.5, "prim": 1.5, "structure": 1}   # tagged = carries a name worth keeping
 MAXK = 6          # max leaves of an inlined expression (truth table 64 bits)
 MAXLIT = 14       # max literal count of an inlined expression
 
@@ -1600,7 +1600,7 @@ def _fsm_lines(fs):
     return out
 
 
-MEANING_TAGS = ("analyst", "board", "spi", "pads", "derived")
+MEANING_TAGS = ("analyst", "board", "spi", "pads", "derived", "clock", "prim")
 
 
 def stem_of(bits, tags):

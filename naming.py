@@ -6,17 +6,19 @@ This module only maps the stored row to (identifier | None, source tag, comment)
 """
 from dataclasses import dataclass, field
 
-MEANING = ("analyst", "board", "spi", "pads", "derived")      # identifier carries domain meaning
-PREFIXED = ("auto", "board")                       # unconfirmed names of these keep the legacy `spec_` marker
+MEANING = ("analyst", "board", "spi", "pads", "derived", "clock", "prim")      # identifier carries domain meaning
+PREFIXED = ("auto", "board", "clock")                       # unconfirmed names of these keep the legacy `spec_` marker
 
 
 def source_tag(net_source):
-    """net_names.source -> analyst | board | spi | pads | derived | structure | llm | auto."""
+    """net_names.source -> analyst | board | spi | pads | derived | clock | structure | llm | auto."""
     s = net_source or ""
     if s.startswith("name_cones:"):
         return s.split(":", 1)[1]
     if s in ("pins_tsv", "fpga_nets_tsv"):
         return "board"
+    if s == "auto_clock":      # name assigned by the clock pass (reach4)
+        return "clock"
     return "auto"
 
 

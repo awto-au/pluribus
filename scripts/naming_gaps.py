@@ -141,6 +141,17 @@ def wire_gaps(text, resolve, chain_sums=None):
     return rows
 
 
+def net_lookup(ident, luts, by_name, nets_all):
+    """RTL identifier -> DB net id: LUT cell .F, stored net name (unconfirmed names carry a `spec_` marker), or a raw net id."""
+    if ident in luts:
+        return luts[ident]["z"]
+    if ident in by_name:
+        return by_name[ident]
+    if ident.startswith("spec_") and ident[5:] in by_name:
+        return by_name[ident[5:]]
+    return ident if ident in nets_all or re.fullmatch(r"n\d+", ident) else None
+
+
 def db_resolver(label, report):
     """ident -> (net id, anchor) from the DB lift: lut/ofx cell -> .F; nN raw ids; names via net_names; arith via LSB sum."""
     import dbtools
@@ -158,11 +169,7 @@ def db_resolver(label, report):
     nets_all = set(nets)
 
     def net_of(ident):
-        if ident in lift.luts:
-            return lift.luts[ident]["z"]
-        if ident in by_name:
-            return by_name[ident]
-        return ident if ident in nets_all or re.fullmatch(r"n\d+", ident) else None
+        return net_lookup(ident, lift.luts, by_name, nets_all)
 
     def resolve(ident, kind, sums):
         if kind == "arith" and sums is not None:

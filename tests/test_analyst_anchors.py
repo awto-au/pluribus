@@ -118,7 +118,7 @@ endmodule
 
 def test_rtl_metric_counts_by_declaration_tag():
     m = RN.classify(RTL)
-    assert m == dict(total=6, meaning_bearing=2, by_source_analyst=1, by_source_board=0, by_source_spi=0, by_source_pads=1, by_source_derived=0,
+    assert m == dict(total=6, meaning_bearing=2, by_source_analyst=1, by_source_board=0, by_source_spi=0, by_source_pads=1, by_source_derived=0, by_source_clock=0, by_source_prim=0,
                      structure=2, llm=1, positional=1)
 
 
