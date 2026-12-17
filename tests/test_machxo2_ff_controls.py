@@ -181,3 +181,29 @@ def test_rff_model_matches_reference(tmp_path, params, ref):
     assert sub.returncode == 0, sub.stderr
     out = subprocess.run(["vvp", "sim"], cwd=tmp_path, capture_output=True, text=True).stdout
     assert out.splitlines()[0] == "OK", out
+
+
+def test_lifter_dtype_carries_lsr_inverter(L, tmp_path):
+    d = _lift(L, tmp_path, LSRINV)
+    dts = {ff["name"]: ff["dtype"] for ff in d.ffs if ff["lsr"] != "1'b0"}
+    assert dts and all(("lsrinv=1" in v) == ("_B" in n) for n, v in dts.items()), dts
+    assert not any("ceinv" in ff["dtype"] or "clkinv" in ff["dtype"] for ff in d.ffs)
+
+
+def _emit(dtype):
+    import verilog
+    rows = [("c", "clk", "ce", "d", "q", "rst")]
+    nets = {n: n for n in ("clk", "ce", "d", "q", "rst")}
+    data = {"ffs": rows, "luts": [], "net_name_map": {}, "const_net_map": {}, "cell_name_map": {},
+            "cell_clkname_map": {}, "ff_q_wire_map": {"c": "q"}, "port_names": set(),
+            "output_port_names": set(), "pads": [], "ff_dtype_map": {"c": dtype}, "all_nets": nets}
+    return "\n".join(verilog.emit_ffs(data))
+
+
+def test_emit_ffs_applies_control_inverters():
+    plain = _emit("RESET")
+    assert "if (rst)" in plain and "__inv" not in plain
+    inv = _emit("RESET;lsrinv=1;ceinv=1")
+    assert "assign rst__inv = ~rst;" in inv and "assign ce__inv = ~ce;" in inv
+    assert "if (rst__inv)" in inv and "else if (ce__inv)" in inv and "if (rst)" not in inv
+    assert "assign clk__inv" not in inv

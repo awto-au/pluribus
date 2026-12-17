@@ -1564,6 +1564,13 @@ def emit_ffs_prim(data: dict) -> list[str]:
         dd = "1'b0" if dd == "NC" else dd
         en = rn(ce) if ce else "1'b1"
         sr = rn(lsr) if lsr else "1'b0"
+        _fl = (data["ff_dtype_map"].get(cell) or "").split(";")[1:]   # MachXO2 control inverters (#258)
+        if "clkinv=1" in _fl:
+            ck = f"~{ck}"
+        if "ceinv=1" in _fl:
+            en = f"~{en}"
+        if "lsrinv=1" in _fl:
+            sr = f"~{sr}"
         q_conn = f".Q({qw})" if qw else ".Q()"
         name = "u_" + _sanitise(cell)
         dt = (data["ff_dtype_map"].get(cell) or "RESET").split(";")
@@ -1627,6 +1634,37 @@ def emit_ffs(data: dict) -> list[str]:
 
     def rn(net):
         return resolve_net(net, net_name_map, const_net_map)
+
+    # MachXO2 control inverters (ffs.dtype `;lsrinv=1` / `;ceinv=1` / `;clkinv=1`, #258): rewrite the
+    # FF's control net to a `<net>__inv` wire so every emit path below sees the effective polarity.
+    net_name_map = dict(net_name_map)
+    _inv_wires: dict[str, str] = {}
+    _inv_flags = {"lsrinv": 5, "ceinv": 2, "clkinv": 1}   # flag -> index in the (cell, clk, ce, d, q, lsr) row
+
+    def _inv_ctl(net):
+        if net is None:
+            return None
+        base = rn(net)
+        if _VLOG_LITERAL_RE.match(base):
+            return {"1'b0": "1'b1", "1'b1": "1'b0"}.get(base, base)
+        key = "~" + net
+        net_name_map[key] = base + "__inv"
+        _inv_wires[key] = base
+        return key
+
+    if not data.get("is_cyclonev"):
+        _rows = []
+        for row in ffs:
+            fl = (ff_dtype_map.get(row[0]) or "").split(";")[1:]
+            if any(f.startswith(k) for f in fl for k in _inv_flags):
+                row = list(row)
+                for f in fl:
+                    k = f.split("=")[0]
+                    if k in _inv_flags and f.endswith("=1"):
+                        row[_inv_flags[k]] = _inv_ctl(row[_inv_flags[k]])
+                row = tuple(row)
+            _rows.append(row)
+        ffs = _rows
 
     # syn_preserve: LSE (RemoveDupRegs) must not merge duplicate lifted registers.
     pres = " /* synthesis syn_preserve=1 */" if "preserve" in data.get("rtl_opt", ()) else ""
@@ -1714,6 +1752,11 @@ def emit_ffs(data: dict) -> list[str]:
         f"{len(ce_clear_ffs)} CE-gated-clear, {len(active_ffs)} real-D"
         + (f", {len(latch_ffs)} latch (DL/DLC)" if latch_ffs else ""),
     ]
+
+    for _k, _base in sorted(_inv_wires.items(), key=lambda kv: kv[1]):
+        lines.append(f"    wire {_base}__inv; assign {_base}__inv = ~{_base};  // FF control inverter (LSRMUX/CEMUX/CLKMUX INV)")
+    if _inv_wires:
+        lines.append("")
 
     # ── Reg declarations ────────────────────────────────────────────────────
     # Multiple FFs can share the same Q net (bus structure); declare each reg

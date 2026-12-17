@@ -1595,6 +1595,10 @@ class MachXO2Lift:
                     _ff = d.ffs[-1]
                     _ff["dtype"] = _ff["regset"] + (
                         ";ASYNC" if _ff["srmode"] == "ASYNC" and _ff["lsr"] != "1'b0" else "")
+                    # input inverters of used controls (#258): readers apply them (verilog.py)
+                    for _k, _pin in (("lsr_inv", "lsr"), ("ce_inv", "ce"), ("clk_inv", "clk")):
+                        if _ff[_k] and _ff[_pin] not in ("1'b0", "1'b1"):
+                            _ff["dtype"] += f";{_pin}inv=1"
 
         # Force net names for all arc endpoints, including pad nodes that only
         # connect to hard IP (EBR write ports, SPI config port) or drive
