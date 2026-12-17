@@ -151,7 +151,7 @@ def build_tb(head_tb, arm, div, window_ns, reg02, reg0e=0x0c, reg17=0, step=True
     initial adc_ramp = 8'h00;
     always @(posedge {ff('r10c9_7')}) if (t_step > 0 && t_trg == 0) t_trg = $realtime;
     always @(posedge dut.spec_clk_main) begin nclk <= nclk + 1; if ({ff('r4c18_7')}) nstb <= nstb + 1; end
-    always @(posedge dut.n3213) if (ctrl && {ff('r2c12_0')} && {ff('r2c12_2')} && dut.n84)
+    always @(posedge dut.CLK_62M5_WB) if (ctrl && {ff('r2c12_0')} && {ff('r2c12_2')} && dut.WB_ACK)
       $display("WBWR adr=%02x dat=%02x", wadr, wdat);
 {ring_monitor(ring, rtl) if ring else ""}
 {"".join(f'    always @(dut.{x}) if (cfg_done) $display("PROBE t=%0t {x}=%h", $realtime, dut.{x});' + chr(10) for x in probes)}
