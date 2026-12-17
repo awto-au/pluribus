@@ -150,6 +150,16 @@ def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s",
                         handlers=[logging.StreamHandler(), logging.FileHandler(REPO / "tmp" / "logs" / f"board_regen_{L}.log")])
     import dbtools
+    import fcntl
+    # One run per label: a lift rewrites every row, so a concurrent run reads a half-built DB (orphaned annotations).
+    lockf = Path(dbtools.MAIN) / "databases" / "machxo2" / f"board_{L}.regen.lock"
+    lock = open(lockf, "a+")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        lock.seek(0)
+        sys.exit(f"board_regen {L}: another run holds {lockf} ({lock.read().strip() or 'pid unknown'}); not starting")
+    lock.seek(0); lock.truncate(); lock.write(f"pid {os.getpid()} started {time.strftime('%Y-%m-%dT%H:%M:%S%z')}\n"); lock.flush()
     board = Path(a.board).resolve()
     toml = tomllib.loads((board / "board.toml").read_text())
     if toml["board"].get("lifter", "machxo2") != "machxo2":
