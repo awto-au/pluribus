@@ -42,3 +42,16 @@ def summary(c):
     return (f"FF naming: total {c['total']}  meaning-bearing(spi|pads|analyst|board) {c['meaning_bearing']} "
             f"(analyst {c['by_source_analyst']} board {c['by_source_board']} spi {c['by_source_spi']} pads {c['by_source_pads']})  "
             f"structure {c['structure']}  llm(comment only) {c['llm']}  positional {c['positional']}")
+
+
+def ref_map(text):
+    """Bit name -> RTL expression: a scalar reg/wire by its identifier, a word-vector bit (`bits=` tag, index i) as `id[i]`.
+    Lets sims and checks probe by the durable analyst names instead of positional identifiers."""
+    out = {}
+    for m in re.finditer(r"^[ \t]+(?:reg|wire) (?P<w>\[\d+:\d+\] )?(?P<id>\w+)\b[^;]*;(?P<cm>[^\n]*)$", text, re.M):
+        b = re.search(r"\bbits=([\w,\[\]]+)", m.group("cm"))
+        if m.group("w") and b:
+            for i, bn in enumerate(b.group(1).split(",")):
+                out.setdefault(bn, f"{m.group('id')}[{i}]")
+        out.setdefault(m.group("id"), m.group("id"))
+    return out

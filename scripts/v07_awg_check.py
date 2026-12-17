@@ -7,7 +7,7 @@
   A. table: EBR read data == table[addr] >> 4 (low nibble ignored), at one fixed latency
   B. phase: acc[k+1] - acc[k] == AWG_FREQ (mod 2^32); address == acc[31:23]
   C. DAC == (OFFSET[15:4] + (signed12(T) * signed12(AMP[15:4])) >> 11) mod 4096 at one fixed latency per phase (T12 = table>>4); latency must agree across phases
-  E. prescaler cnt_ctr_r4c4: +1 per spec_clk_1, PWM_CH1/CH2 duty = 1 - REG 0x0a/0x0c / 65536, bit 15 falls once per 65536
+  E. prescaler PRESCALE_CNT: +1 per spec_clk_1, PWM_CH1/CH2 duty = 1 - REG 0x0a/0x0c / 65536, bit 15 falls once per 65536
   D. amplitude 0 -> DAC == OFFSET[15:4]; offset sweep shifts DAC 1:1
 - Env: $V07_SIM_WORK (sim dir). Log: tmp/logs/v07_awg_check.log. Needs tmp/sim/V07_spireg/tb.v (head testbench, read only).
 Usage: V07_SIM_WORK=tmp/sim/V07_clk1 python3.15t scripts/v07_awg_check.py [--explore]
@@ -24,23 +24,22 @@ import heavy_guard  # noqa: E402
 import sim_no_ip  # noqa: E402
 import toolchain  # noqa: E402
 from lifters import machxo2_inst_names  # noqa: E402
+import rtl_names  # noqa: E402
+import rtl_names  # noqa: E402
 
 REPO = sim_no_ip.REPO
 WORK = (REPO / (os.environ.get("V07_SIM_WORK") or "tmp/sim/V07_awg")).resolve()
 LOG = REPO / "tmp" / "logs" / "v07_awg_check.log"
 SPI_HALF_NS = 55  # head tb spi_byte half period (tmp/sim/V07_spireg/tb.v)
 
-ACC = ["spec_clk_1__r8c2_D0"] + [f"ctr_r8c11_A_{k}" for k in range(31)]  # acc[0..31]
-ADDR = ["spec_clk_1__r7c19_B0", "spec_clk_1__r8c18_D1", "ebr_r6c20_read_addr_1", "ebr_r6c20_write_data_0",
-        "ebr_r6c20_write_addr_1", "ebr_r6c20_write_addr_0", "ebr_r6c20_read_addr_0", "ebr_r6c20_read_data_0",
-        "ebr_r6c20_write_addr_3"]  # EBR ADR4..ADR12
-# table data bit k -> (EBR DO pin, head FF sr0); PDPW8KC: DI0..8 -> DO9..17, DI9..11 -> DO0..2
-HEAD = ["shift_shreg_r7c14_D0_sr0", "shift_shreg_r3c20_B1_sr0", "shift_shreg_r10c9_C1_sr0", "shift_shreg_r10c9_C0_sr0",
-        "shift_shreg_r7c20_D1_sr0", "shift_shreg_r7c20_D0_sr0", "shift_shreg_r8c20_B1_sr0", "shift_shreg_r8c20_B0_sr0",
-        "shift_shreg_r10c13_A1_sr0", "shift_shreg_r10c13_A0_sr0", "shift_shreg_r3c20_B0_sr0", "shift_AWG_EBR_DO2_OUT"]
-PROD = [f"spec_clk_1__r8c{c}_{p}" for c, p in [(8, "C0"), (8, "C1"), (8, "D0"), (8, "D1"), (9, "A0"), (9, "A1"),
-                                               (9, "B0"), (9, "B1"), (9, "C0"), (9, "C1"), (9, "D0"), (9, "D1")]] + ["spec_clk_1__r8c10_A0"]  # add_25[3..15]
-AMPC = ["spec_clk_1__r10c3_A0", "spec_clk_1__r10c5_A1", "spec_clk_1__r4c6_C1", "spec_clk_1__r5c3_B1"] + ["w_cdc_r8c1_D0_sync1[%d]" % i for i in range(8)]  # amp12 = {HI[7:0], LO[7:4]}
+# probes by analyst name (aw2-annotations), resolved to the current RTL by rtl_names.ref_map in build_tb
+ACC = [f"AWG_PHASE_ACC_{k}" for k in range(32)]                     # acc[0..31]
+ADDR = [f"AWG_TABLE_RADDR_{k}" for k in range(9)]                   # EBR ADR4..ADR12 = acc[31:23] delayed
+HEAD = [f"AWG_TABLE_Q_{k}" for k in range(11)] + ["spec_AWG_EBR_DO2_OUT"]          # table data bit k, head stage
+T2 = [f"AWG_TABLE_Q_{k}_D2" for k in range(11)] + ["AWG_EBR_DO2_OUT_D2"]           # same, 2 stages later
+PROD = [f"AWG_PROD_{k}" for k in range(3, 16)]                     # add_25[3..15]
+PRESC = [f"PRESCALE_CNT_{k}" for k in range(16)]                     # prescaler / PWM sawtooth
+AMPC = [f"AWG_AMP_LO_CLK1_{k}" for k in range(4, 8)] + [f"AWG_AMP_HI_CLK1_{k}" for k in range(8)]  # amp12 = {HI[7:0], LO[7:4]}
 DAC = [f"DAC_D{i}" for i in range(12)]
 
 
@@ -79,6 +78,11 @@ PWM_CLKS = 2 * 65536 + 64
 
 def build_tb(head_tb, words, phases=None, rtl=""):
     tbl_ebr = machxo2_inst_names.lookup(rtl, "ebr_r6c20")   # AWG table EBR, positional name -> current
+    refs = rtl_names.ref_map(rtl)
+    miss = [n for n in ACC + ADDR + HEAD + T2 + PROD + AMPC + PRESC if n not in refs]
+    if miss:
+        sys.exit(f"probe names not in the RTL: {miss[:6]} ({len(miss)})")
+    r = lambda ns: [refs[n] for n in ns]   # noqa: E731
     phases = phases or PHASES
     s = head_tb.read_text()
     head = s[:s.index("    initial begin\n        $dumpfile")]
@@ -102,11 +106,11 @@ def build_tb(head_tb, words, phases=None, rtl=""):
     dacv = "{" + ",".join(DAC[::-1]) + "}"
     return f"""{head}
     reg mon = 0, mon2 = 0;
-    always @(posedge dut.spec_clk_1) if (mon2) $display("P cnt=%h pwm=%b%b", {cat([f"cnt_ctr_r4c4_A_0[{i}]" for i in range(16)])}, PWM_CH2, PWM_CH1);
+    always @(posedge dut.spec_clk_1) if (mon2) $display("P cnt=%h pwm=%b%b", {cat(r(PRESC))}, PWM_CH2, PWM_CH1);
     wire [11:0] dacv = {dacv};
     always @(posedge dut.spec_clk_1) if (mon)
-      $display("S %0t acc=%h adr=%h q=%h t2=%h prod=%h amp=%h dac=%h", $realtime, {cat(ACC)}, {cat(ADDR)}, {cat([h + "[0]" for h in HEAD])},
-               {cat([h + "[2]" for h in HEAD])}, {cat(PROD)}, {cat(AMPC)}, dacv);
+      $display("S %0t acc=%h adr=%h q=%h t2=%h prod=%h amp=%h dac=%h", $realtime, {cat(r(ACC))}, {cat(r(ADDR))}, {cat(r(HEAD))},
+               {cat(r(T2))}, {cat(r(PROD))}, {cat(r(AMPC))}, dacv);
     integer nw = 0;
     always @(posedge dut.spec_clk_main) if (dut.{tbl_ebr}.CSW0) begin nw = nw + 1;
       $display("W %0t n=%0d adw=%h di=%h", $realtime, nw, {{dut.{tbl_ebr}.ADW8,dut.{tbl_ebr}.ADW7,dut.{tbl_ebr}.ADW6,dut.{tbl_ebr}.ADW5,dut.{tbl_ebr}.ADW4,dut.{tbl_ebr}.ADW3,dut.{tbl_ebr}.ADW2,dut.{tbl_ebr}.ADW1,dut.{tbl_ebr}.ADW0}},
