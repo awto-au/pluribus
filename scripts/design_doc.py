@@ -421,23 +421,6 @@ def claims_for(D, d, section):
 
 def sec_trigger(D, d):
     D.h(2, "Trigger path")
-    if d.resolution:
-        s = d.resolution["summary"]
-        D.w(f"Analyst annotations on portable anchors: resolved {s['resolved']}, ambiguous {s['ambiguous']}, orphan {s['orphan']} "
-            f"(file {d.ann_path.name if d.ann_path else None}).")
-        acls = d.cfg.get("annotation_class", {})
-        rows = []
-        for a in d.resolution["annotations"]:
-            cls = acls.get(a["anchor"], "unclassified-annotation")
-            rows.append((a["anchor"], a["name"], a["status"], a.get("target") or "", a["desc"], cls, a["evidence"]))
-            D.claim("trigger", cls if cls in CLASSES else "unclassified-annotation")
-            if cls not in CLASSES:
-                D.gap(f"annotation {a['anchor']} has no evidence class in design_doc.toml [annotation_class]")
-            if a["status"] != "resolved":
-                D.gap(f"annotation {a['anchor']} is {a['status']} on {d.label}")
-        D.table(["anchor", "name", "status", "resolved to", "meaning", "evidence", "source"], rows)
-    else:
-        D.w("annotation resolution report not found."); D.gap("no annotations.resolution.json in the stage dir")
     claims_for(D, d, "trigger")
     claims_for(D, d, "timebase")
 
@@ -584,6 +567,32 @@ def sec_naming(D, d):
     D.table(["kind", "source", "anchors"], [(r["kind"], r["source"], r["n"]) for r in anc])
 
 
+def evidence_class(ev):
+    """Strongest class named in an annotation's evidence column (`sim: ...`, `structural: ...`, `bench: ...`, `|`-joined)."""
+    tags = {part.strip().split(":", 1)[0].strip() for part in ev.split("|")}
+    return next((c for c in ("bench", "formal", "sim", "structural") if c in tags), None)
+
+
+def sec_annotations(D, d):
+    D.h(2, "Analyst annotations")
+    if not d.resolution:
+        D.w("annotation resolution report not found."); D.gap("no annotations.resolution.json in the stage dir"); return
+    s = d.resolution["summary"]
+    D.w(f"Resolved {s['resolved']}, ambiguous {s['ambiguous']}, orphan {s['orphan']} (file {d.ann_path.name if d.ann_path else None}). "
+        "Evidence class: design_doc.toml [annotation_class], else the strongest class named in the evidence column.")
+    acls = d.cfg.get("annotation_class", {})
+    rows = []
+    for a in d.resolution["annotations"]:
+        cls = acls.get(a["anchor"]) or evidence_class(a["evidence"]) or "unclassified-annotation"
+        rows.append((a["anchor"], a["name"], a["status"], a.get("target") or "", a["desc"], cls, a["evidence"]))
+        D.claim("annotations", cls if cls in CLASSES else "unclassified-annotation")
+        if cls not in CLASSES:
+            D.gap(f"annotation {a['anchor']} has no evidence class (evidence column or design_doc.toml [annotation_class])")
+        if a["status"] != "resolved":
+            D.gap(f"annotation {a['anchor']} is {a['status']} on {d.label}")
+    D.table(["anchor", "name", "status", "resolved to", "meaning", "evidence", "source"], rows)
+
+
 def sec_pins(D, d):
     D.h(2, "Pins audit")
     p = d.pins_audit
@@ -660,7 +669,7 @@ def main():
     # body sections write into D; summary is prepended last (it needs the claim tally)
     for fn in (lambda: sec_blocks(D, d, clk), lambda: sec_clocks(D, d, clk), lambda: sec_spi(D, d), lambda: sec_capture(D, d, clk),
                lambda: sec_trigger(D, d), lambda: sec_fsm(D, d), lambda: sec_arith(D, d), lambda: sec_awg(D, d), lambda: sec_595(D, d),
-               lambda: sec_readback(D, d), lambda: sec_naming(D, d), lambda: sec_pins(D, d), lambda: sec_open(D, d)):
+               lambda: sec_readback(D, d), lambda: sec_naming(D, d), lambda: sec_annotations(D, d), lambda: sec_pins(D, d), lambda: sec_open(D, d)):
         fn()
     sec_inputs(D, d)
     sec_summary(D, d, clk, None)
