@@ -235,6 +235,11 @@ def main():
     log.info("%s (expect ENCA %s ENCB %s toggling)", enc.group(0) if enc else "ENC missing", *want_enc)
     ok &= enc is not None and (int(enc.group(1)) > 0, int(enc.group(2)) > 0) == want_enc
     capq = re.search(r"^CAPQ left_wait=(\d)", out, re.M)
+    if a.ptrs:  # STATUS b0 = r5c5_D0: entered post-fill on a real trigger (not force / TRIG_FORCE_LATCH); held after done
+        st = re.search(r"^STATUS done=\w?([0-9a-fx])", out, re.M)
+        want_b0 = want_trg and not (a.reg17 & 0x02)
+        log.info("STATUS done low nibble %s (expect b0=%d)", st.group(1) if st else "missing", want_b0)
+        ok &= st is not None and st.group(1) != "x" and (int(st.group(1), 16) & 1) == want_b0
     want_q = not (a.reg17 & 0x02) and (want_trg or bool(a.reg02 & 0x04))  # hold blocks; real trigger or force
     log.info("%s (expect left_wait=%d)", capq.group(0) if capq else "CAPQ missing", want_q)
     ok &= capq is not None and int(capq.group(1)) == want_q
