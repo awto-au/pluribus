@@ -90,6 +90,8 @@ def build_tb(head_tb, words, phases=None, rtl=""):
     tbl = " ".join(f"spi_byte(8'h{w >> 8:02x}); spi_byte(8'h{w & 255:02x});" for w in words)
     stim = [f"      {frame(0xA8, 0x02, 0x40)}  // AWG_ENABLE", f"      spi_begin; spi_byte(8'h50); spi_byte(8'h00); {tbl} spi_end;  // CMD_AWG_TABLE",
             '      $display("MARK table_done %0t", $realtime);', "      #5000;  // CS-high gap before the next frame (word 0 is still overwritten, logged by check A)"]
+    if os.environ.get("V07_AWG_CLR_CMD"):   # control (#257): clear the stale SPI_CMD during the CS-high gap; word 0 must then survive
+        stim.insert(3, f"      dut.{refs['SPI_CMD_4']} = 1'b0;")
     for tag, amp, off, freq, n in phases:
         stim.append(f"      {frame(0xA8, 0x1c, amp & 255, amp >> 8)}")
         stim.append(f"      {frame(0xA8, 0x1e, off & 255, off >> 8)}")
