@@ -3,7 +3,7 @@
 
   python3.15t scripts/board_loop.py --board boards/aw2-2d82auto --label V07 [--rebuild] [--skip-lift]
 
-Stages (each a subprocess of the repo's own CLIs; scratch DB tmp/board_loop/<label>/pluribus.db):
+Stages (each a subprocess of the repo's own CLIs; DB databases/machxo2/board_<label>.db (dbtools.board_db)):
   lift      scripts/run_pipeline.py (decode, load + pins/nets TSVs, annotate [files], auto_name, verilog)
   name      naming coverage + TSV entries that do not resolve, read from the DB
   template  scripts/machxo2_template_match.py db (machxo2 boards only)
@@ -133,7 +133,9 @@ def main():
     board = Path(a.board).resolve()
     with open(board / "board.toml", "rb") as fh:
         toml = tomllib.load(fh)
-    db_path = work / "pluribus.db"
+    import dbtools
+    os.environ.pop("PLURIBUS_SQLITE_PATH", None)     # the loop DB is the board's own file, never a leaked family DB
+    db_path = Path(dbtools.board_db(a.label, create=True))
     env = dict(os.environ, PLURIBUS_DB_BACKEND="sqlite", PLURIBUS_SQLITE_PATH=str(db_path))
     os.environ.update(PLURIBUS_DB_BACKEND="sqlite", PLURIBUS_SQLITE_PATH=str(db_path))
     summary = {"board": str(board), "label": a.label}

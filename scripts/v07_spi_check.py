@@ -1,7 +1,7 @@
 #!/usr/bin/env python3.15t
 """V07 SPI-path check after a lift (replaces `grep -c SPI V07.v`, which counted stale overlay names; #210).
 
-    python3.15t scripts/v07_spi_check.py [--db tmp/board_loop/V07/pluribus.db] [--v tmp/board_loop/V07/V07.v]
+    python3.15t scripts/v07_spi_check.py [--db databases/machxo2/board_V07.db] [--v tmp/board_loop/V07/V07.v]
 
 Fails (exit 1) unless: every EFB fabric input the SPI/WISHBONE path uses has a net, the SPI pad ports are
 named in V07.v, the EFB SPI block (sel 0x54) is decoded, and the EHXPLLJ that clocks the WISHBONE
@@ -23,7 +23,7 @@ PAD_PORTS = ["spi_cs_n", "spi_sck", "spi_miso", "spi_mosi"]
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--db", default=os.path.join(REPO, "tmp/board_loop/V07/pluribus.db"))
+    ap.add_argument("--db", default=None)
     ap.add_argument("--v", default=os.path.join(REPO, "tmp/board_loop/V07/V07.v"))
     a = ap.parse_args()
     os.makedirs(os.path.join(REPO, "tmp/logs"), exist_ok=True)
@@ -31,7 +31,8 @@ def main():
                         handlers=[logging.FileHandler(os.path.join(REPO, "tmp/logs/v07_spi_check.log")),
                                   logging.StreamHandler(sys.stdout)])
     log = logging.getLogger()
-    c = sqlite3.connect(f"file:{a.db}?mode=ro", uri=True)
+    import dbtools
+    c = sqlite3.connect(f"file:{a.db or dbtools.board_db('V07')}?mode=ro", uri=True)
     ports = {re.sub(r"^J", "", p): n for p, n in c.execute("SELECT port, net FROM hard_cell_ports WHERE cell='EFB'")}
     fails = [f"EFB {p}: no net" for p in EFB_INPUTS + EFB_OUTPUTS if not ports.get(p)]
     v = open(a.v).read()

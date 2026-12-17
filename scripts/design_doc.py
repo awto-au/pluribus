@@ -106,10 +106,9 @@ class Data:
         self.regcheck = json.loads(rcp.read_text()) if rcp.exists() else None
         if a.db:
             os.environ["PLURIBUS_SQLITE_PATH"] = a.db
-        elif "PLURIBUS_SQLITE_PATH" not in os.environ:
-            p = REPO / "tmp" / "board_loop" / a.label / "pluribus.db"
-            if p.exists():
-                os.environ["PLURIBUS_SQLITE_PATH"] = str(p)
+        else:
+            import dbtools
+            dbtools.use_board_db(a.label)
         os.environ.setdefault("PLURIBUS_DB_BACKEND", "sqlite")
         import db
         if db.BACKEND != "sqlite":

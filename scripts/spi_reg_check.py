@@ -4,7 +4,7 @@
     python3.15t scripts/spi_reg_check.py --board boards/aw2-2d82auto --label V07 \
         --config tmp/v7/FPGA_V07.bin.config
 
-  - Needs the lifted DB: PLURIBUS_SQLITE_PATH=tmp/board_loop/<label>/pluribus.db
+  - Needs the lifted DB: dbtools.board_db(label) = databases/machxo2/board_<label>.db (set automatically)
   - Expectations: `expect` JSON-list column + bit_fields[].expect of board.toml [files] spi_registers.
   - Drive: SPI frames on the pads (CS/SCK/MOSI) -> the EFB instance the LIFT emits; the EFB is a
     behavioural model (scripts/efb_open_model.v): every result is a "model check".
@@ -544,6 +544,8 @@ def eval_reset_derived(e, bits, ev, mk, padnet, vals):
     if not vals or any(p is None for p in pads) or any(f"rd_{v}" not in mk for v in vals):
         return [(b, "FAIL", "sweep windows or pad nets missing from sim output") for b in bits]
     ins = e["inputs"]
+    mask = sum(1 << i for i in ins)
+    vals = [v for v in vals if not v & ~mask]    # this entry's own combinations only
     sig = {}
     for v in vals:
         w = (mk[f"rd_{v}"]["S"] + SETTLE_NS, mk[f"rd_{v}"]["E"])
@@ -713,6 +715,8 @@ def main():
     ap.add_argument("--sck-half-ns", type=int, default=55)
     args = ap.parse_args()
     log = setup_logging()
+    import dbtools
+    dbtools.use_board_db(args.label)
     import sim_no_ip as sim
     from boardpath import resolve_board_path
     board_dir = Path(args.board)
@@ -747,8 +751,10 @@ def main():
     rd = next((it for it in items if it["expect"].get("kind") == "reset_derived"), None)
     sweep, sweep_vals = None, []
     if rd:
-        ins = rd["expect"]["inputs"]
-        sweep_vals = sorted({sum(((c >> k) & 1) << b for k, b in enumerate(ins)) for c in range(1 << len(ins))})
+        # union of every reset_derived entry on the same register (their input sets may differ)
+        sweep_vals = sorted({sum(((c >> k) & 1) << b for k, b in enumerate(it["expect"]["inputs"]))
+                             for it in items if it["expect"].get("kind") == "reset_derived" and it["base"] == rd["base"]
+                             for c in range(1 << len(it["expect"]["inputs"]))})
         sweep = (rd["base"], sweep_vals)
     dd = next((it for it in items if it["expect"].get("kind") == "dds_freq"), None)
     nets = awg_ebr_nets(pr["rtl"]) if dd else None

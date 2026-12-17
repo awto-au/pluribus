@@ -12,7 +12,7 @@ Writes (default DIR = board.toml [release] dir / <label> / <YYYYMMDD-HHMMSS>-<co
   <label>_rtl.v, <label>_rtl_report.json, names.anchored.tsv, nets.anchored.tsv, <label>_design.md   from staging tmp/stage/<label>/
                     (machxo2_simplify.py, name_cones.py), when present; replacement_diff report/result likewise
   manifest.json     commit, gate run + headline, check results, equivalence status, notes
-Inputs: loop dir <main checkout>/tmp/board_loop/<label>/ (pluribus.db, <label>.v, summary.json), the board's
+Inputs: loop dir <main checkout>/tmp/board_loop/<label>/ (<label>.v, summary.json), loop DB dbtools.board_db(label), the board's
 decoded .config, the machxo2 gate DB (dbtools.family_db).  Notes: board.toml [release.<label>] notes = [...].
 Provenance rules: gate verdicts of the latest full run (scripts/machxo2_report.resolve) + provenance/proof_kinds.RULES.
 Log: tmp/logs/board_release.log
@@ -262,11 +262,11 @@ def lift_context(board_dir, label, loop_dir=None, gate_db=None):
     gate = gate_info(gate_db or dbtools.family_db("machxo2"))
     dpins = device_pins(gate["conn"], b["device"], b["package"])
     cfgpads = config_pads(config_path(board_dir, cfg, label, main_co), b["device"])
-    lc = sqlite3.connect(f"file:{loop / 'pluribus.db'}?mode=ro", uri=True)
+    lc = sqlite3.connect(f"file:{dbtools.board_db(label)}?mode=ro", uri=True)
     lc.row_factory = sqlite3.Row
     bs = lc.execute("select id from bitstreams where label=?", (label,)).fetchone()
     if not bs:
-        sys.exit(f"board_release: label {label} not in {loop / 'pluribus.db'}")
+        sys.exit(f"board_release: label {label} not in {dbtools.board_db(label)}")
     bs = bs[0]
     padmap = {r["pin"]: dict(r) for r in lc.execute("select * from pad_map where bitstream=?", (bs,))}
     tri = {r["pin"] for r in lc.execute("select pin from pad_tristate where bitstream=?", (bs,))}
@@ -357,6 +357,7 @@ def main():
     ap.add_argument("--label", required=True)
     ap.add_argument("--out")
     ap.add_argument("--loop-dir", help="board_loop output dir (default <main checkout>/tmp/board_loop/<label>)")
+    ap.add_argument("--stage-dir", help="staged RTL/report/design-doc dir (default <main checkout>/tmp/stage/<label>)")
     ap.add_argument("--gate-db", help="machxo2 gate DB (default dbtools.family_db('machxo2'))")
     a = ap.parse_args()
     (REPO / "tmp" / "logs").mkdir(parents=True, exist_ok=True)
@@ -384,7 +385,7 @@ def main():
     if prim.exists():
         (out / f"{a.label}_prim.v").write_text(prim.read_text())
 
-    stage = stage_dir(main_co, a.label)
+    stage = Path(a.stage_dir) if a.stage_dir else stage_dir(main_co, a.label)
     staged = copy_staged(stage, out, a.label)
     rdiff = copy_replacement_diff(main_co, stage, out)
     simp = simplify_summary(read_json(stage / f"{a.label}_rtl_report.json"))

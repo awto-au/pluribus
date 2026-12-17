@@ -702,6 +702,8 @@ def main():
     (REPO / "tmp/logs").mkdir(parents=True, exist_ok=True)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s",
                         handlers=[logging.FileHandler(REPO / "tmp/logs/name_cones.log"), logging.StreamHandler(sys.stdout)])
+    import dbtools
+    dbtools.use_board_db(a.bitstream)
     import db
     import schema
     from sqlalchemy import text
