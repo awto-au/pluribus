@@ -99,7 +99,7 @@ def ring_monitor(n, rtl):
     return "\n".join(L)
 
 
-def build_tb(head_tb, arm, div, window_ns, reg02, reg0e=0x0c, reg17=0, step=True, ring=0, rtl="", ptrs=False):
+def build_tb(head_tb, arm, div, window_ns, reg02, reg0e=0x0c, reg17=0, step=True, ring=0, rtl="", ptrs=False, extra_ns=0, probes=()):
     prefill_ns, trig_wait_ns = waits_ns(arm, div)
     post_ns = 2 * int(prefill_ns * POST / PRE)  # single channel: 2 strobes per word
     ptrs = (f"      #{post_ns}; {READ_STATUS} $display(\"STATUS done=%02x sm=%b wa=%0d\", spi_rx, sm, wa);\n"
@@ -144,6 +144,7 @@ def build_tb(head_tb, arm, div, window_ns, reg02, reg0e=0x0c, reg17=0, step=True
     always @(posedge dut.n3213) if (ctrl && {ff('r2c12_0')} && {ff('r2c12_2')} && dut.n84)
       $display("WBWR adr=%02x dat=%02x", wadr, wdat);
 {ring_monitor(ring, rtl) if ring else ""}
+{"".join(f'    always @(dut.{x}) if (cfg_done) $display("PROBE t=%0t {x}=%h", $realtime, dut.{x});' + chr(10) for x in probes)}
 {tasks}
     initial begin : stim
       integer n0, w0, c0, ea, eb; reg [7:0] lo;
@@ -156,7 +157,7 @@ def build_tb(head_tb, arm, div, window_ns, reg02, reg0e=0x0c, reg17=0, step=True
       $display("RATE div=%0d clk_main=%0d strobes=%0d wa_adv=%0d", {div}, nclk - c0, nstb - n0, (wa - w0 + 3072) % 3072);
       $display("ENC reg0e=%02x enca=%0d encb=%0d", {reg0e}, nenca - ea, nencb - eb);
       #{prefill_ns}; {READ_STATUS} $display("STATUS pre=%02x", spi_rx);
-      t_step = $realtime; adc_ramp = {"8'h90" if step else "8'h00"}; #{trig_wait_ns};
+      t_step = $realtime; adc_ramp = {"8'h90" if step else "8'h00"}; #{trig_wait_ns + extra_ns};
       $display("TRIG reg02=%02x fired=%0d latency_ns=%0d", {reg02}, t_trg > 0, t_trg > 0 ? t_trg - t_step : -1);
       #{prefill_ns}; {READ_STATUS} $display("STATUS post=%02x", spi_rx);
       $display("CAPQ left_wait=%0d rel_step_ns=%0d", t_q > 0, t_q > 0 ? t_q - t_step : 0);
@@ -178,6 +179,8 @@ def main():
     ap.add_argument("--ring", type=int, default=0, help="log the first N writes per ring EBR (ADC A/B = independent LCG bytes)")
     ap.add_argument("--pre", type=int, default=PRE, help="REG 06 pre-trigger fill (strobes)")
     ap.add_argument("--post", type=int, default=POST, help="REG 08 (post-trigger count)")
+    ap.add_argument("--probe", default="", help="comma list of RTL signals: PROBE line on every change after config")
+    ap.add_argument("--extra-us", type=float, default=0, help="extra wait after the trigger step (REG17 AUTO timeout runs)")
     ap.add_argument("--ptrs", action="store_true", help="after the post-fill, read REG01 trigger / REG03 end address (PTR lines)")
     ap.add_argument("--rtl", default=str(REPO / "tmp/stage/V07/V07_rtl.v"))
     ap.add_argument("--head-tb", default=str(REPO / "tmp/sim/V07_spireg/tb.v"))
@@ -194,14 +197,14 @@ def main():
     WORK.mkdir(parents=True, exist_ok=True)
     rtl = Path(a.rtl).read_text()
     (WORK / "rtl.v").write_text(rtl[:rtl.index("\nendmodule\n") + 11])  # aw2 only; stubs replaced by models
-    (WORK / "tb.v").write_text(build_tb(Path(a.head_tb), a.arm, a.div, int(a.window_us * 1000), a.reg02, a.reg0e, a.reg17, not a.no_step, a.ring, rtl, a.ptrs))
+    (WORK / "tb.v").write_text(build_tb(Path(a.head_tb), a.arm, a.div, int(a.window_us * 1000), a.reg02, a.reg0e, a.reg17, not a.no_step, a.ring, rtl, a.ptrs, int(a.extra_us * 1000), [x for x in a.probe.split(',') if x]))
     vlib = Path(toolchain.diamond_root()) / "cae_library/simulation/verilog/machxo2"
     r = heavy_guard.guarded(["iverilog", "-g2012", "-y", str(vlib), "-Y", ".v", "-o", str(WORK / "sim.vvp"),
                              "-s", "aw2_tb", str(WORK / "rtl.v"), str(REPO / "scripts/efb_open_model.v"),
                              str(REPO / "scripts/pll_model.v"), str(WORK / "tb.v")], "iverilog", log)
     if r.returncode != 0:
         sys.exit(f"compile failed: {(r.stderr or r.stdout)[-2000:]}")
-    out = sim_no_ip.run_vvp(WORK / "sim.vvp", WORK, 7000 + a.window_us + sum(waits_ns(a.arm, a.div)) / 1000 * (1 + 2 * POST / PRE * a.ptrs), log)
+    out = sim_no_ip.run_vvp(WORK / "sim.vvp", WORK, 7000 + a.window_us + sum(waits_ns(a.arm, a.div)) / 1000 * (1 + 2 * POST / PRE * a.ptrs) + a.extra_us * 1.25, log)
     if out is None:
         sys.exit("vvp timed out")
     (WORK / "sim.out").write_text(out)
