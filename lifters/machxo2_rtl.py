@@ -1096,7 +1096,7 @@ def prefer_net_names(text):
     return "\n".join(out), ren
 
 
-def emit(text, words=None, lanes=None, vectors=True, **kw):
+def emit(text, words=None, lanes=None, vectors=True, demote=(), **kw):
     text, ren = prefer_net_names(text)
     if ren:
         lanes = [(n, [ren.get(q, q) for q in qs]) for n, qs in lanes or []]
@@ -1130,10 +1130,12 @@ def emit(text, words=None, lanes=None, vectors=True, **kw):
         mi = RE_REG_INIT.match(lines[j])
         if mi:
             init[mi.group(1)] = int(mi.group(2))
-    ff_text, ff_stats, vecs = _emit_ffs(ffs, sinks, chains, refs, words, lanes, comb, init, vectors, d.tags)
+    ff_text, ff_stats, vecs = _emit_ffs(ffs, sinks, chains, refs, words, lanes, comb, init, vectors, d.tags,
+                                       demote)
     vm = _VecMap(vecs, d.tags)
     stats.update(ff_stats)
-    stats["vectors"] = [dict(name=v["name"], kind=v["kind"], bits=v["bits"]) for v in vecs if v["kind"] != "fsm"]
+    stats["vectors"] = [dict(name=v["name"], kind=v["kind"], bits=v["bits"], order=vec_order(v, vecs), src=v.get("src"),
+                             off=v.get("off")) for v in vecs if v["kind"] != "fsm"]
     stats["vector_bits"] = sum(len(v["bits"]) for v in vecs if v["kind"] != "fsm")
     out_comb, wires = [], []
     for ch in chains:
@@ -1233,8 +1235,8 @@ class _VecMap:
             n = len(v["bits"])
             bits = "".join(str(init.get(q, 0)) for q in reversed(v["bits"]))
             src = ",".join(self.tags.get(q, "-") for q in v["bits"])
-            out.append(f"    reg [{n - 1}:0] {v['name']} = {n}'b{bits};  // {v['kind']}, {n} bits  src={src}"
-                       f"  bits={','.join(v['bits'])}")
+            out.append(f"    reg [{n - 1}:0] {v['name']} = {n}'b{bits};  // {v['kind']}, {n} bits  order={vec_order(v, self.vecs)}{' (stage order, not a numeric word)' if v['kind'] == 'shift' else ''}"
+                       f"  src={src}  bits={','.join(v['bits'])}")
         return out
 
     def line(self, l):
@@ -1271,6 +1273,19 @@ class _VecMap:
             else:
                 parts.append(f"{nm}[{hi}]" if hi == lo else f"{nm}[{hi}:{lo}]")
         return parts[0] if len(parts) == 1 else "{" + ", ".join(parts) + "}"
+
+
+ORDER_EVIDENCE = {"cnt": "formal-arith", "sum": "formal-arith", "spi": "sim-spi", "shift": "stage"}
+
+
+def vec_order(v, vecs):
+    """Evidence string for the bit order of vector v (see _plan_vectors); copies inherit from their source."""
+    if v["kind"] == "copy":
+        src = next((u for u in vecs if u["name"] == v.get("src")), None)
+        return f"copy-of:{v.get('src')}+{v.get('off', 0)}({vec_order(src, vecs) if src else '?'})"
+    if v["kind"] == "shift":
+        return "stage"
+    return ORDER_EVIDENCE.get(v["kind"], "none")
 
 
 def _short(q):
@@ -1495,23 +1510,24 @@ def stem_of(bits, tags):
     return stems.pop() if len(stems) == 1 else None
 
 
-def _plan_vectors(per_group, lanes, used, tags=None):
-    """Word vectors, only where the bit order is proven.  -> (vecs, at {q: (name, idx)}).
+def _plan_vectors(per_group, lanes, used, tags=None, demote=()):
+    """Word vectors, only where the bit order is checked (evidence: ORDER_EVIDENCE; the checks live in machxo2_simplify).  -> (vecs, at {q: (name, idx)}).
 
     kinds: cnt/sum (CCU2 chain bit position), shift (shift position), spi (spi_registers bit_fields), copy (bit j of
-    a proven vector loaded into bit i of a same-control-set group, so bit order carries over)."""
+    a vector loaded into bit i of a same-control-set group, so bit order carries over).
+    demote: vector names that stay scalar (failed their order check)."""
     vecs, at = [], {}
 
-    def add(kind, name, bits):
+    def add(kind, name, bits, **extra):
         if len(bits) < 2 or len(set(bits)) != len(bits) or any(q in at for q in bits):
             return False
         stem = stem_of(bits, tags or {})
         if stem and stem not in used:
             name = stem
-        if name in used:
+        if name in used or name in demote:
             return False
         used.add(name)
-        vecs.append(dict(kind=kind, name=name, bits=list(bits)))
+        vecs.append(dict(kind=kind, name=name, bits=list(bits), **extra))
         for i, q in enumerate(bits):
             at[q] = (name, i)
         return True
@@ -1542,7 +1558,7 @@ def _plan_vectors(per_group, lanes, used, tags=None):
                     if it is not None and it[0] == run[-1][0] + 1:
                         run.append(it)
                         continue
-                    if len(run) >= 2 and add("copy", f"w_{_short(run[0][1])}", [q for _, q in run]):
+                    if len(run) >= 2 and add("copy", f"w_{_short(run[0][1])}", [q for _, q in run], src=u, off=run[0][0]):
                         changed = True
                     run = [it] if it is not None else []
     return vecs, at
@@ -1583,7 +1599,8 @@ def _merge_copies(stmts, at):
     return out
 
 
-def _emit_ffs(ffs, sinks, chains, refs, words=None, lanes=None, comb=None, init=None, vectors=True, tags=None):
+def _emit_ffs(ffs, sinks, chains, refs, words=None, lanes=None, comb=None, init=None, vectors=True, tags=None,
+              demote=()):
     st = dict(ff_groups=0, shift_regs=0, counters=0, vector_assigns=0)
     chain_by_wire = {ch.wire: ch for ch in chains}
     groups = {}
@@ -1597,7 +1614,7 @@ def _emit_ffs(ffs, sinks, chains, refs, words=None, lanes=None, comb=None, init=
     for key, fl in sorted(groups.items(), key=lambda kv: min(f.order for f in kv[1])):
         per_group.append((key, fl, _vectorise(fl, chain_by_wire, refs, st)))
     used = {f.q for f in ffs} | set(comb or ())
-    vecs, at = _plan_vectors(per_group, lanes, used, tags) if vectors else ([], {})
+    vecs, at = _plan_vectors(per_group, lanes, used, tags, demote) if vectors else ([], {})
     fby = {f.q: f for f in ffs}
     fsms, grabbed = (_plan_fsms(per_group, fby, sinks, comb or {}, words, init or {}, set(at), used, tags)
                      if vectors else ([], set()))

@@ -269,3 +269,33 @@ def test_ff_names_chain(tmp_path):
                                        '[{"name": "BAR", "bits": ["BAR_0", "BAR_1"]}], "fsms": []}}')
     r = ff_names.load("X", raw=raw, report=tmp_path / "rep.json")
     assert r("spec_reg_r10c11_5") == "BAR[1]" and r("reg_r1c1_0") is None
+
+
+def test_order_evidence_counter_and_copy_reversed_control_fails(tmp_path):
+    if shutil.which("yosys") is None:
+        pytest.skip("yosys not installed")
+    import machxo2_simplify as ms
+    body, st, _ = m.emit(NETLIST)
+    (cv,) = [v for v in st["vectors"] if v["kind"] == "cnt"]
+    assert "order=formal-arith" in body and cv["order"] == "formal-arith"
+    demote, ctl = ms.order_checks(NETLIST, body, tmp_path, st)
+    assert not demote and ctl[cv["name"]]["arith"] and ctl[cv["name"]]["reversed_fails"]
+    # the same property on the bit-reversed vector must fail
+    rv = [dict(name=cv["name"], bits=cv["bits"][::-1])] + [dict(name=f["name"], bits=f["bits"]) for f in st["fsms"]]
+    (tmp_path / "x").mkdir()
+    assert not ms.check_equiv(NETLIST, body, tmp_path / "x", "rev", vecs=rv)["all_proven"]
+    # copy: src is a spi lane; dst order is bound to it, reversed wrapper fails
+    body2, st2, _ = m.emit(NETLIST_VEC, words=VEC_WORDS, lanes=VEC_LANES)
+    d2, c2 = ms.order_checks(NETLIST_VEC, body2, tmp_path, st2)
+    assert not d2 and c2["w_c0"]["reversed_fails"]
+    assert [v["order"] for v in st2["vectors"] if v["kind"] == "copy"] == ["copy-of:spi_lane+0(sim-spi)"]
+
+
+def test_unchecked_vectors_demoted_to_scalar():
+    import machxo2_simplify as ms
+    assert not ms.is_arith("    v <= {a, b};\n    v <= w;", "v")
+    assert ms.is_arith("    if (r) v <= 4'd0;\n    else v <= v + 4'd1;", "v")
+    assert ms.is_arith("    v <= {a, b} + {c,\n d};", "v")
+    assert not ms.is_arith("    v <= {a + b, c};", "v")
+    body, st, _ = m.emit(NETLIST_VEC, words=VEC_WORDS, lanes=VEC_LANES, demote={"spi_lane"})
+    assert not st["vectors"] and "reg [1:0] spi_lane" not in body      # copy follows its demoted source

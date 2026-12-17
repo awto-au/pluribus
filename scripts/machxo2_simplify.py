@@ -69,6 +69,28 @@ def spi_lanes(label, regs, idents=None):
     return lanes
 
 
+def spi_evidence(label, lanes, regs, idents=None):
+    """Keep only spi lanes whose every bit k has a spi_reg_check ff_level PASS at host bit index k on the same FF.
+
+    -> (kept lanes, demoted [dict(name, missing bits)], report path or None).  Report: tmp/spi_reg_check/<label>/report.json
+    (this checkout, else the main checkout).  No report -> every lane is demoted."""
+    path = next((c for b in (REPO, *[p for p in REPO.parents if (p / "schema.py").exists()])
+                 if (c := b / "tmp" / "spi_reg_check" / label / "report.json").exists()), None)
+    if path is None:
+        return [], [dict(name=n, missing="no spi_reg_check report") for n, _ in lanes], None
+    res = json.loads(path.read_text())["results"]
+    passed = set()
+    for r in res:
+        m = re.match(r"(\S+) follows bit", r.get("detail", ""))
+        if r.get("kind") == "ff_level" and r.get("status") == "PASS" and m and isinstance(r.get("bit"), int):
+            passed.add((ff_ident(m.group(1), regs, idents), r["bit"]))
+    kept, dem = [], []
+    for n, qs in lanes:
+        miss = [k for k, q in enumerate(qs) if (q, k) not in passed]
+        (dem if miss else kept).append(dict(name=n, missing=miss) if miss else (n, qs))
+    return kept, dem, str(path)
+
+
 def ff_ident(name, regs, idents=None):
     """Raw register identifier of a positional FF name (evidence `reg_r5c5_7`, DANA `spec_reg_r5c5_7_reg`); else the name."""
     k = ff_names.key_of(name)
@@ -176,6 +198,63 @@ def check_equiv(raw_text, simp_text, work, tag="equiv", vecs=None):
     else:
         res.update(total=None, proven=None, n_unproven=None)
     return res
+
+
+def is_arith(body, name):
+    """True when some `name <= expr` of the whole vector has a top-level + or - in expr (reset/load branches excluded by `any`)."""
+    for m in re.finditer(r"\b" + re.escape(name) + r"\s*<=\s*([^;]*);", body):
+        rhs, depth, top = m.group(1), 0, []
+        for ch in rhs:
+            depth += ch in "([{"
+            depth -= ch in ")]}"
+            top.append(ch if depth == 0 else " ")
+        if re.search(r"\s[+-]\s", "".join(top)):
+            return True
+    return False
+
+
+def order_checks(raw, body, work, st):
+    """Order evidence for the emitted vectors.  -> (demote set, controls {name: dict}).
+
+    cnt/sum: the output must assign the whole vector through + / - (`v <= v + 1`, `v <= a + b`: the equiv proves the
+    property on the vector as declared); negative control = same output against a gold wrapper with that vector
+    bit-reversed, which must FAIL.  A `sum` whose statement has no arithmetic is a plain copy = order-blind -> demoted.
+    copy: reversed gold wrapper against the unchanged output must FAIL (dst[i] <= src[i+off] is order-bound); the source
+    vector must itself survive.  spi lanes are filtered beforehand (spi_evidence); shift is `stage`, no numeric claim."""
+    from concurrent.futures import ThreadPoolExecutor
+    vecs = st["vectors"]
+    fs = [dict(name=f["name"], bits=f["bits"]) for f in st["fsms"]]
+
+    def one(v):
+        if v["kind"] not in ("cnt", "sum", "copy"):
+            return v["name"], None
+        r = dict(kind=v["kind"], arith=is_arith(body, v["name"]))
+        if v["kind"] != "copy" and not r["arith"]:
+            r["reversed_fails"] = None
+            return v["name"], r
+        w = work / f"ctl_{v['name']}"
+        w.mkdir(exist_ok=True)
+        rv = [dict(name=u["name"], bits=(u["bits"][::-1] if u["name"] == v["name"] else u["bits"])) for u in vecs] + fs
+        eq = check_equiv(raw, body, w, "rev", vecs=rv)
+        r.update(reversed_fails=not eq["all_proven"], unproven=len(eq["unproven"]))
+        return v["name"], r
+    ctl, demote = {}, set()
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        for name, r in ex.map(one, vecs):
+            if r is None:
+                continue
+            ctl[name] = r
+            if not r["reversed_fails"]:
+                demote.add(name)
+    changed = True
+    while changed:
+        changed = False
+        for v in vecs:
+            if v["kind"] == "copy" and v["name"] not in demote and v.get("src") in demote:
+                demote.add(v["name"])
+                ctl[v["name"]]["source_demoted"] = v["src"]
+                changed = True
+    return demote, ctl
 
 
 def categorize(names, ports):
@@ -329,13 +408,16 @@ def main():
         rep["word_feedback_candidates"] = [dict(word=w, bits=b, self_feeding_bits=h) for w, b, h in rtl.word_feedback(raw, words)]
         log.info("word groups %d; self-feeding (state/counter/shift candidates) %d", rep["word_groups"], len(rep["word_feedback_candidates"]))
     lanes = [] if a.no_lanes else spi_lanes(a.label, regs, idents)
+    lanes, spi_dem, spi_rep = spi_evidence(a.label, lanes, regs, idents)
     rep["spi_lanes"] = [dict(name=n, bits=q) for n, q in lanes]
+    rep["spi_lanes_demoted"] = dict(reason="no ff_level PASS at host bit index k for every bit k", report=spi_rep, lanes=spi_dem)
     log.info("spi lanes %d", len(lanes))
     # try progressively fewer transforms until the proof is complete
     ladder = [dict(), dict(vectors=False), dict(vectors=False, do_inline=False), dict(do_inline=False, do_ccu=False), dict(do_inline=False, do_ccu=False, do_alias=False)]
     if a.no_inline:
         ladder = ladder[1:]
     chosen = None
+    controls, order_demoted = {}, {}
     for opts in ladder:
         t0 = time.monotonic()
         body, st, chains = rtl.emit(raw, words=words, lanes=lanes, **opts)
@@ -345,6 +427,22 @@ def main():
             break
         eq = check_equiv(raw, body, work, vecs=vec_list(st))
         log.info("equiv %s: %s", opts or "all", {k: v for k, v in eq.items() if k != "unproven"})
+        if eq["all_proven"] and opts.get("vectors", True):
+            demoted_all = {}
+            for it in range(4):       # demotion can rename/merge later vectors; iterate to a fixed point
+                demote, ctl = order_checks(raw, body, work, st)
+                demoted_all.update({n: ctl[n] for n in demote})
+                controls.update(ctl)
+                if not demote:
+                    break
+                opts = dict(opts, demote=set(opts.get("demote", ())) | demote)
+                body, st, chains = rtl.emit(raw, words=words, lanes=lanes, **opts)
+                eq = check_equiv(raw, body, work, "equiv", vecs=vec_list(st))
+                log.info("order demotion %d: %s -> equiv %s", it, sorted(demote), eq["all_proven"])
+                if not eq["all_proven"]:
+                    break
+            controls = {k: v for k, v in controls.items() if k in {u["name"] for u in st["vectors"]} or k in demoted_all}
+            order_demoted.update(demoted_all)
         if eq["all_proven"]:
             chosen = (opts, body, st, chains, eq)
             break
@@ -372,6 +470,20 @@ def main():
                                by_kind={k: sum(1 for v in st["vectors"] if v["kind"] == k)
                                         for k in sorted({v["kind"] for v in st["vectors"]})})
     rep["fsms"] = st["fsms"]
+    ev = {}
+    for v in st["vectors"]:
+        cls = v["order"].split(":")[0].split("(")[0] if v["kind"] != "copy" else "copy"
+        e = ev.setdefault(cls, dict(vectors=0, bits=0))
+        e["vectors"] += 1
+        e["bits"] += len(v["bits"])
+    rep["order_evidence"] = dict(
+        classes=ev, vectors=[dict(name=v["name"], kind=v["kind"], bits=len(v["bits"]), order=v["order"]) for v in st["vectors"]],
+        negative_controls=controls,
+        demoted_to_scalar=[dict(name=n, reason=(f"copy source {c['source_demoted']} demoted" if "source_demoted" in c
+                                       else "no arithmetic on the whole vector (order-blind copy)" if c.get("reversed_fails") is None
+                                       else "reversed wrapper still equivalent"), kind=c["kind"]) for n, c in order_demoted.items()],
+        spi_lanes_demoted=spi_dem)
+    log.info("order evidence: %s; demoted %s", ev, sorted(order_demoted))
     if eq:
         rep["per_output"] = {"proven": eq["proven"], "undecided": eq["n_unproven"], "diverges": 0,
                              "total": eq["total"]}
