@@ -5,7 +5,7 @@
 
 Stages, in order (each a subprocess; fail fast on the first error):
   lift      board_loop.py (decode, load, annotate, auto_name, verilog, naming + template coverage); --skip-lift reuses the DB
-  names     name_cones.py (board.toml [files] annotations when set)
+  names     name_cones.py (--annotations, else board.toml [files] annotations when set)
   verilog   verilog.py -> tmp/board_loop/<label>/<label>.v (DB-driven names)
   dana      hal_prep.py + hal_run.py (HAL venv) -> word groups stored beside the DB (dbtools.board_words); --no-dana skips
   simplify  machxo2_simplify.py (words file from the DB sibling), yosys equivalence
@@ -143,6 +143,7 @@ def main():
     ap.add_argument("--control", action="store_true", help="simplify: also prove a mutated copy is rejected")
     ap.add_argument("--no-dana", action="store_true", help="skip the DANA word-group stage (FSM extraction then needs an existing words file)")
     ap.add_argument("--workers", type=int, default=0)
+    ap.add_argument("--annotations", help="analyst annotation TSV for names + doc (overrides board.toml [files] annotations)")
     a = ap.parse_args()
     L = a.label
     for d in ("tmp/logs", f"tmp/board_regen/{L}", f"tmp/board_loop/{L}"):
@@ -180,10 +181,11 @@ def main():
     hal = Path(dbtools.MAIN) / "tmp" / "tools" / "hal"
     hal = hal if hal.exists() else REPO / "tmp" / "tools" / "hal"
 
+    ann = ["--annotations", str(Path(a.annotations).resolve())] if a.annotations else []
     loop = [PY, "scripts/board_loop.py", "--board", str(board), "--label", L] + (["--skip-lift"] if a.skip_lift else []) \
         + (["--workers", str(a.workers)] if a.workers else [])
     stages = [("lift", loop, hl_lift, [REPO / "tmp" / "logs" / f"board_loop_{L}.log"]),
-              ("names", [PY, "scripts/name_cones.py", "--bitstream", L, "--board", str(board)],
+              ("names", [PY, "scripts/name_cones.py", "--bitstream", L, "--board", str(board)] + ann,
 hl_names, [REPO / "tmp" / "logs" / "name_cones.log"]),
               ("verilog", vcmd, hl_verilog, [])]
     if not a.no_dana:
@@ -196,7 +198,7 @@ hl_names, [REPO / "tmp" / "logs" / "name_cones.log"]),
                 [REPO / "tmp" / "logs" / "spi_reg_check.log"]),
                ("pins", [PY, "scripts/pins_audit.py", "--board", str(board), "--label", L, "--loop-dir", str(raw.parent),
                          "--out", str(REPO / "tmp" / "stage" / L)], grep_last(r"pins audit"), []),
-               ("doc", [PY, "scripts/design_doc.py", "--board", str(board), "--label", L], grep_last(r"^wrote "), [])]
+               ("doc", [PY, "scripts/design_doc.py", "--board", str(board), "--label", L] + ann, grep_last(r"^wrote "), [])]
     if a.release:
         stages.append(("release", [PY, "scripts/board_release.py", "--board", str(board), "--label", L, "--loop-dir", str(raw.parent),
                                    "--stage-dir", str(REPO / "tmp" / "stage" / L)], grep_last(r"release "), []))
