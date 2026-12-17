@@ -625,7 +625,24 @@ class Chain:
     ys: list = None
     width: int = 0
     wire: str = None
+    tag: str = None                               # declaration tag of the wire name when taken from a sum net
     flags: dict = field(default_factory=dict)
+
+
+def _name_chain(ch, tags, taken):
+    """Carry-chain wire takes its name from the LSB sum net (compare: carry-out) when that net has a meaning-bearing tag."""
+    if ch.kind == "const" or not ch.wire:
+        return
+    s = ch.cout if ch.kind == "compare" else next((b["s"] for b in ch.bits if b["s"]), None)
+    tag = tags.get(s)
+    if tag not in RANK or tag == "structure":
+        return
+    base = re.sub(r"_?\d+$", "", s)
+    name = base if base and base != s else f"{s}_vec"
+    if name in taken or (ch.kind == "sub" and f"{name}_ge" in taken):
+        return
+    taken.add(name)
+    ch.wire, ch.tag = name, tag
 
 
 def build_chains(d, readers):
@@ -844,11 +861,13 @@ def transform(text, do_inline=True, do_ccu=True, do_alias=True):
         for c, pins in saved:
             if c in leftover:
                 c.pins = pins
+        taken_ids = set(re.findall(r"\w+", "\n".join(d.lines)))
         for ch in chains0:
             def used_s(net):
                 return bool(net) and readers.get(net, 0) > 0
             cout_used = bool(ch.cout) and readers.get(ch.cout, 0) > 0
             finish_chain(ch, used_s, cout_used)
+            _name_chain(ch, d.tags, taken_ids)
             if ch.kind == "const":
                 if ch.cout:
                     s_sub[ch.cout] = _sig_str(ch.cin)
@@ -1145,11 +1164,13 @@ def emit(text, words=None, lanes=None, vectors=True, demote=(), **kw):
         ch.cin_s = subst(_sig_str(ch.cin))
     # ---- which chain wires are fully consumed by a vector FF assignment (counter / vector add)
     refs = {}
+    cw = [w for ch in chains for w in (ch.wire, f"{ch.wire}_ge")]
+    cw_re = re.compile(r"\b(" + "|".join(map(re.escape, sorted(cw, key=len, reverse=True))) + r")\b" if cw else r"(?!)")
     texts = [_expr_of(nd) for nd in comb.values()] + [_expr_of(nd) for nd in sinks.values()]
     texts += [subst(l) for i, l in enumerate(lines[d.start + 1:d.end], d.start + 1) if i not in d.drop_idx]
     texts += [ch.expr for ch in chains]
     for t in texts:
-        for m in re.finditer(r"\b((?:add|sub|cmp)_\d+(?:_ge)?)\b", strip_comment(t)):
+        for m in cw_re.finditer(strip_comment(t)):
             refs[m.group(1)] = refs.get(m.group(1), 0) + 1
     init = {}
     for j in d.reg_idx:
@@ -1169,13 +1190,13 @@ def emit(text, words=None, lanes=None, vectors=True, demote=(), **kw):
             continue
         w = ch.width
         if ch.kind == "compare":
-            wires.append(f"    wire {ch.wire};")
+            wires.append(f"    wire {ch.wire};" + (f"  // [{ch.tag}] carry-out of the comparator chain" if ch.tag else ""))
             out_comb.append(f"    assign {ch.wire} = {ch.expr};  // carry-chain comparator, {w} bits")
         else:
-            wires.append(f"    wire [{w}:0] {ch.wire};")
+            wires.append(f"    wire [{w}:0] {ch.wire};" + (f"  // [{ch.tag}] sums of the carry chain, named from its LSB sum net" if ch.tag else ""))
             out_comb.append(f"    assign {ch.wire} = {ch.expr};  // carry chain: {ch.kind}, {w} bits")
             if ch.kind == "sub" and refs.get(f"{ch.wire}_ge"):
-                wires.append(f"    wire {ch.wire}_ge;")
+                wires.append(f"    wire {ch.wire}_ge;" + (f"  // [derived] carry-out (no borrow) of {ch.wire}" if ch.tag else ""))
                 out_comb.append(f"    assign {ch.wire}_ge = ~{ch.wire}[{w}];")
     muxes = 0
     for net in sorted(comb):
@@ -1757,11 +1778,11 @@ def _vectorise(fl, chain_by_wire, refs, st):
     fl = sorted(fl, key=lambda f: f.order)
     taken, stmts = set(), []
     byq = {f.q: f for f in fl}
-    pat = re.compile(r"^((?:add)_\d+)\[(\d+)\]$")
+    pat = re.compile(r"^(\w+)\[(\d+)\]$")
     by_chain = {}
     for f in fl:
         m = pat.match(f.dx)
-        if m and m.group(1) in chain_by_wire:
+        if m and m.group(1) in chain_by_wire and chain_by_wire[m.group(1)].kind in ("add", "addc"):
             by_chain.setdefault(m.group(1), []).append((int(m.group(2)), f))
     for w, items in by_chain.items():
         items.sort(key=lambda t: t[0])

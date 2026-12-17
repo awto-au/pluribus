@@ -100,6 +100,7 @@ class Lift:
     ff_by_q: dict = field(default_factory=dict)
     lut_by_z: dict = field(default_factory=dict)
     exprs: dict = field(default_factory=dict)      # lut cell -> symbolic expr
+    wire_nets: dict = field(default_factory=dict)  # RrCc_WIRE -> {nets} (arc sink and source side; wire: anchors)
 
     def index(self):
         self.ffs_by_d.clear()
@@ -611,6 +612,10 @@ def load_lift(conn, bs):
         L.ebr_pins.append({"block": block, "pin": pin, "dir": dr, "net": net})
     for block, role, idx, port, net in q("select block,bus_role,bit_index,port,net from ebr_buses where bitstream=:b order by block,bus_role,bit_index"):
         L.ebr_buses.append({"block": block, "bus_role": role, "bit_index": idx, "port": port, "net": net})
+    for r, c, sw, sn, xw, xn in q("select tile_row,tile_col,sink_wire,sink_net,source_wire,source_net from arcs where bitstream=:b"):
+        for w, n in ((sw, sn), (xw, xn)):
+            if w and n:
+                L.wire_nets.setdefault(f"R{r}C{c}_{w}", set()).add(n)
     return L.index()
 
 

@@ -476,7 +476,7 @@ def main():
     if naming:
         rep["naming"] = naming
     rep.update(transforms=opts or "all", emit_stats=st, out_metrics=metrics(body), equiv=eq,
-               chains=[dict(kind=c.kind, bits=c.width) for c in chains])
+               chains=[dict(kind=c.kind, bits=c.width, wire=c.wire, sums=[b["s"] for b in c.bits]) for c in chains])
     rep["word_vectors"] = dict(vectors=len(st["vectors"]), bits=st["vector_bits"],
                                by_kind={k: sum(1 for v in st["vectors"] if v["kind"] == k)
                                         for k in sorted({v["kind"] for v in st["vectors"]})})

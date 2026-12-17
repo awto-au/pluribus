@@ -7,6 +7,7 @@ Anchor grammar:  <base>[><step>]...[@<cone-hash prefix>]
   base (portable, re-resolved on every lift):
     spi:[BANK:]REGhh.bitN | spi:NAME.bitN | spi:0xNN.bitN   the FF behind that register bit (spi_registers ff_level)
     pin:N                                                    the net of pad N
+    wire:RrCc_WIRE                                           the net on that routing wire (arc sink or source side)
   base (version-local: placement differs between bitstreams):
     ff_r5c6_A0 | lut_r1c1_Ak0 | dpram_...  a cell id;  <cell>.Q | <cell>.F  its output net
   step:
@@ -22,6 +23,7 @@ from collections import deque
 NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 RE_STEP = re.compile(r"^(fanout_ff|fanin_ff)(?:\[(\d+)\])?$")
 RE_SPI = re.compile(r"^spi:(?:(\w+):)?(\w+)\.bit(\d+)$")
+RE_WIRE = re.compile(r"^wire:(R\d+C\d+_\w+)$")
 RE_CONST = re.compile(r"^\d+'b[01]$")
 
 
@@ -45,7 +47,7 @@ def read_annotations(path):
 
 
 def version_local(anchor):
-    return not (anchor.startswith("spi:") or anchor.startswith("pin:"))
+    return not (anchor.startswith("spi:") or anchor.startswith("pin:"))   # wire: is placement-local
 
 
 def _net_of_cell(lift, cell):
@@ -130,6 +132,15 @@ def resolve_one(lift, spi_bits, anchor):
             r["note"] = f"pad {base[4:]} not in this lift"
             return r
         kind, cur = "net", net
+    elif base.startswith("wire:"):
+        wm = RE_WIRE.match(base)
+        nets = sorted(getattr(lift, "wire_nets", {}).get(wm.group(1), ())) if wm else []
+        if not nets:
+            r["note"] = f"no net on routing wire {base[5:]!r} in this lift"
+            return r
+        if len(nets) > 1:
+            return dict(r, status="ambiguous", note=f"wire {base[5:]} carries {len(nets)} nets {nets[:4]}")
+        kind, cur = "net", nets[0]
     elif re.match(r"^\w+\.[QF]$", base):
         cell = base[:-2]
         net = _net_of_cell(lift, cell) if (cell in lift.ffs or cell in lift.luts) else None

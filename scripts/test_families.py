@@ -21,6 +21,7 @@ FAMILIES: dict[str, dict] = {
             "tests/test_name_cones.py",
             "tests/test_name_derive.py",
             "tests/test_analyst_anchors.py",
+            "tests/test_wire_gaps.py",
             "tests/test_lut_convention.py",
             "tests/test_vendor_keep_const.py",
             "tests/test_board_release.py",
