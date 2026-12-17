@@ -65,6 +65,12 @@ def frame(*b):
 READ_STATUS = frame(0xA0, 0x00, 0xA0, 0xFF)  # READ bank reg 0x00; spi_rx = last byte
 
 
+def read16(reg, tag):
+    """READ bank 16-bit LE register (REG01 trigger addr, REG03 end addr; aw2-spi-registers.tsv): PTR <tag>=<hex>."""
+    return ("spi_begin; spi_byte(8'ha0); " f"spi_byte(8'h{reg:02x}); spi_byte(8'ha0); spi_byte(8'hff); lo = spi_rx; "
+            f'spi_byte(8\'hff); spi_end; $display("PTR {tag}=%04h sm=%b wa=%0d", {{spi_rx, lo}}, sm, wa);')
+
+
 RING_EBR = ("ebr_r6c1", "ebr_r6c4", "ebr_r6c7", "ebr_r6c10", "ebr_r6c14", "ebr_r6c17")  # capture ring: 4-bit bank 0..2047 + 9-bit bank 2048..3071 (CS decode)
 
 
@@ -93,14 +99,19 @@ def ring_monitor(n, rtl):
     return "\n".join(L)
 
 
-def build_tb(head_tb, arm, div, window_ns, reg02, reg0e=0x0c, reg17=0, step=True, ring=0, rtl=""):
+def build_tb(head_tb, arm, div, window_ns, reg02, reg0e=0x0c, reg17=0, step=True, ring=0, rtl="", ptrs=False):
     prefill_ns, trig_wait_ns = waits_ns(arm, div)
+    post_ns = 2 * int(prefill_ns * POST / PRE)  # single channel: 2 strobes per word
+    ptrs = (f"      #{post_ns}; {READ_STATUS} $display(\"STATUS done=%02x sm=%b wa=%0d\", spi_rx, sm, wa);\n"
+            f"      {read16(0x01, 'trig')}\n      {read16(0x03, 'end')}\n") if ptrs else ""
     s = head_tb.read_text()
     head = s[:s.index("    initial begin\n        $dumpfile")]
     head = head.replace("always @(posedge XTAL_IN) adc_ramp <= adc_ramp + 8'd1;", "")
     head = re.sub(r"always @\* (ADC_D(\d)([AB])) = adc_ramp\[\d\];", lambda m: f"always @* {m.group(1)} = adc_{m.group(3).lower()}[{m.group(2)}];", head)  # D7 = MSB
     adc_decl = ("    reg [7:0] cnt_a, cnt_b;\n"
-                f"    wire [7:0] adc_a = {'cnt_a' if ring else 'adc_ramp'}, adc_b = {'cnt_b' if ring else 'adc_ramp'};\n")
+                "    reg [7:0] hold_a = 8'h93, hold_b = 8'h93;  // real ADC: output only moves on its encode edge (bench 0x0e=00 -> 0x93)\n"
+                "    always @(posedge ADC_ENCA) hold_a <= adc_ramp;\n    always @(posedge ADC_ENCB) hold_b <= adc_ramp;\n"
+                f"    wire [7:0] adc_a = {'cnt_a' if ring else 'hold_a'}, adc_b = {'cnt_b' if ring else 'hold_b'};\n")
     i = head.index("    always @* ADC_D")
     head = head[:i] + adc_decl + head[i:]  # declared before the pin assigns use them
     tasks = "\n".join(re.findall(r"^    task spi_\w+.*?endtask$", s, re.M | re.S))
@@ -111,7 +122,7 @@ def build_tb(head_tb, arm, div, window_ns, reg02, reg0e=0x0c, reg17=0, step=True
     wire [7:0] wadr = {vec(WADR)};
     wire [7:0] wdat = {vec(WDAT)};
     wire [11:0] wa = {vec(WA)};
-    // ADC model: --ring -> A/B independent LCG bytes per encode edge (sample identity in ring data); else both = adc_ramp
+    // ADC model: --ring -> A/B independent LCG bytes per encode edge; else adc_ramp sampled on each encode edge
     reg [31:0] lf_a = 32'h0000ace1, lf_b = 32'h12345678;  // --ring: independent LCGs (no shift structure); bits 23:16 = sample
     always @(posedge ADC_ENCA) lf_a <= lf_a * 32'd1103515245 + 32'd12345;
     always @(posedge ADC_ENCB) lf_b <= lf_b * 32'd1664525 + 32'd1013904223;
@@ -135,7 +146,7 @@ def build_tb(head_tb, arm, div, window_ns, reg02, reg0e=0x0c, reg17=0, step=True
 {ring_monitor(ring, rtl) if ring else ""}
 {tasks}
     initial begin : stim
-      integer n0, w0, c0, ea, eb;
+      integer n0, w0, c0, ea, eb; reg [7:0] lo;
       #5000;
 {stim}
       ctrl = 1;
@@ -149,7 +160,7 @@ def build_tb(head_tb, arm, div, window_ns, reg02, reg0e=0x0c, reg17=0, step=True
       $display("TRIG reg02=%02x fired=%0d latency_ns=%0d", {reg02}, t_trg > 0, t_trg > 0 ? t_trg - t_step : -1);
       #{prefill_ns}; {READ_STATUS} $display("STATUS post=%02x", spi_rx);
       $display("CAPQ left_wait=%0d rel_step_ns=%0d", t_q > 0, t_q > 0 ? t_q - t_step : 0);
-      $finish;
+{ptrs}      $finish;
     end
 endmodule
 """
@@ -167,6 +178,7 @@ def main():
     ap.add_argument("--ring", type=int, default=0, help="log the first N writes per ring EBR (ADC A/B = independent LCG bytes)")
     ap.add_argument("--pre", type=int, default=PRE, help="REG 06 pre-trigger fill (strobes)")
     ap.add_argument("--post", type=int, default=POST, help="REG 08 (post-trigger count)")
+    ap.add_argument("--ptrs", action="store_true", help="after the post-fill, read REG01 trigger / REG03 end address (PTR lines)")
     ap.add_argument("--rtl", default=str(REPO / "tmp/stage/V07/V07_rtl.v"))
     ap.add_argument("--head-tb", default=str(REPO / "tmp/sim/V07_spireg/tb.v"))
     a = ap.parse_args()
@@ -182,14 +194,14 @@ def main():
     WORK.mkdir(parents=True, exist_ok=True)
     rtl = Path(a.rtl).read_text()
     (WORK / "rtl.v").write_text(rtl[:rtl.index("\nendmodule\n") + 11])  # aw2 only; stubs replaced by models
-    (WORK / "tb.v").write_text(build_tb(Path(a.head_tb), a.arm, a.div, int(a.window_us * 1000), a.reg02, a.reg0e, a.reg17, not a.no_step, a.ring, rtl))
+    (WORK / "tb.v").write_text(build_tb(Path(a.head_tb), a.arm, a.div, int(a.window_us * 1000), a.reg02, a.reg0e, a.reg17, not a.no_step, a.ring, rtl, a.ptrs))
     vlib = Path(toolchain.diamond_root()) / "cae_library/simulation/verilog/machxo2"
     r = heavy_guard.guarded(["iverilog", "-g2012", "-y", str(vlib), "-Y", ".v", "-o", str(WORK / "sim.vvp"),
                              "-s", "aw2_tb", str(WORK / "rtl.v"), str(REPO / "scripts/efb_open_model.v"),
                              str(REPO / "scripts/pll_model.v"), str(WORK / "tb.v")], "iverilog", log)
     if r.returncode != 0:
         sys.exit(f"compile failed: {(r.stderr or r.stdout)[-2000:]}")
-    out = sim_no_ip.run_vvp(WORK / "sim.vvp", WORK, 7000 + a.window_us + sum(waits_ns(a.arm, a.div)) / 1000, log)
+    out = sim_no_ip.run_vvp(WORK / "sim.vvp", WORK, 7000 + a.window_us + sum(waits_ns(a.arm, a.div)) / 1000 * (1 + 2 * POST / PRE * a.ptrs), log)
     if out is None:
         sys.exit("vvp timed out")
     (WORK / "sim.out").write_text(out)
@@ -214,7 +226,8 @@ def main():
         log.info("%s (expect both=0 none=0)", rs.group(0) if rs else "RINGSEL missing")
         ok &= rs is not None and rs.group(3) == "0" and rs.group(4) == "0"
     trg = re.search(r"^TRIG reg02=\w+ fired=(\d) latency_ns=(-?\d+)", out, re.M)
-    want_trg = not (a.reg02 & 0x02) and not a.no_step
+    src_clocked = bool(a.reg0e & (0x05 if a.reg02 & 0x01 else 0x09))  # REG02 b0: CH1 source; a stopped ADC holds its output
+    want_trg = not (a.reg02 & 0x02) and not a.no_step and src_clocked
     log.info("%s (expect fired=%d)", trg.group(0) if trg else "TRIG missing", want_trg)
     ok &= trg is not None and int(trg.group(1)) == want_trg
     enc = re.search(r"^ENC reg0e=\w+ enca=(\d+) encb=(\d+)", out, re.M)
