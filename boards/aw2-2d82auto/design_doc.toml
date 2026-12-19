@@ -120,6 +120,18 @@ source = "v07_ctrl_trace.py --rearm-auto (2048 strobes at div 4/49) + bench swee
 
 [[claim]]
 section = "capture"
+text = "REG08 = post-trigger fill (end - trigger = REG08 - 1 words); REG06 = pre-trigger fill (sim only: REG06 HI moves the wait-trigger time, end - trigger unchanged). The #237 'REG06 = post' note is wrong. rd 06/08 do not echo the written value."
+evidence = "bench"
+source = "bench 2026-12-17 runs A/B (REG06/REG08 swap, awto-2000#312); scripts/v07_spi_fields_check.py; pre-fill length not benched"
+
+[[claim]]
+section = "capture"
+text = "A REG17 write starts a capture; CTRL 0x07 alone does not re-arm (STATUS b1 stays set, REG01 unchanged): CTRL 0x07 only loads the arm/table value."
+evidence = "bench"
+source = "bench 2026-12-17 (awto-2000#312); v07_ctrl_trace.py --rearm-auto"
+
+[[claim]]
+section = "capture"
 text = "AUTO timeout: counter cnt_ctr_r2c19 (2047 ticks) runs only with REG17 b0 = 1 while the FSM waits for a trigger; terminal count sets TRIG_FORCE_LATCH. Tick = 1 per strobe after an untriggered capture; after a triggered capture tick = fall of cnt_ctr_r4c4[15] on spec_clk_1 (536.6 ms at 250 MHz)."
 evidence = "bench"
 source = "pluribus#254 (sim 2048 strobes; bench 539-555 ms long path)"
